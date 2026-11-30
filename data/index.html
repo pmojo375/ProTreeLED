@@ -1,316 +1,551 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LED Christmas Tree Control</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box;}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Oxygen,Ubuntu,Cantarell,sans-serif;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);min-height:100vh;padding:20px;color:#333;}
-.container{max-width:1200px;margin:0 auto;}
-header{background:rgba(255,255,255,0.95);padding:20px;border-radius:10px;margin-bottom:20px;box-shadow:0 4px 6px rgba(0,0,0,0.1);}
-header h1{color:#667eea;margin-bottom:10px;}
-.status-indicator{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ccc;margin-right:8px;vertical-align:middle;}
-.status-indicator.connected{background:#4caf50;box-shadow:0 0 8px #4caf50;}
-.card{background:rgba(255,255,255,0.95);padding:20px;border-radius:10px;margin-bottom:20px;box-shadow:0 4px 6px rgba(0,0,0,0.1);}
-.card h2{color:#667eea;margin-bottom:15px;font-size:1.3em;}
-.form-group{margin-bottom:15px;}
-.form-group label{display:block;margin-bottom:5px;font-weight:500;color:#555;}
-.form-row{display:flex;gap:10px;align-items:center;}
-.form-row select,.form-row input[type="text"]{flex:1;padding:8px;border:1px solid #ddd;border-radius:5px;font-size:14px;}
-.form-row-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
-.form-row-2 input{width:100%;padding:8px;border:1px solid #ddd;border-radius:5px;}
-button{background:#667eea;color:white;border:none;padding:8px 16px;border-radius:5px;cursor:pointer;font-size:14px;transition:background 0.3s;}
-button:hover{background:#5568d3;}
-button:active{transform:scale(0.98);}
-.led-groups{display:flex;flex-direction:column;gap:15px;}
-.led-group-item{display:flex;flex-direction:column;gap:8px;}
-.led-group-item label{font-weight:500;color:#555;}
-.color-picker-section{background:rgba(255,255,255,0.95);padding:20px;border-radius:10px;margin-bottom:20px;box-shadow:0 4px 6px rgba(0,0,0,0.1);}
-.color-picker-section h2{color:#667eea;margin-bottom:15px;font-size:1.3em;}
-.color-picker-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;}
-.color-picker-item{display:flex;flex-direction:column;gap:10px;}
-.color-picker-item[data-modes]{display:none;}
-.color-picker-item[data-modes].active{display:flex;}
-.color-picker-wrapper{display:flex;gap:10px;align-items:center;}
-.color-picker-wrapper input[type="color"]{width:60px;height:40px;border:none;border-radius:5px;cursor:pointer;}
-.color-preview{padding:8px 12px;border-radius:5px;font-weight:500;min-width:100px;text-align:center;color:#333;border:1px solid #ddd;}
-.color-preview.dark-text{color:#fff;}
-.preset-colors{display:flex;gap:5px;flex-wrap:wrap;}
-.preset-color-btn{width:30px;height:30px;border-radius:5px;cursor:pointer;border:2px solid #ddd;transition:transform 0.2s;}
-.preset-color-btn:hover{transform:scale(1.1);border-color:#667eea;}
-.range-group{display:flex;align-items:center;gap:10px;}
-.range-group label{min-width:120px;margin-bottom:0;}
-.range-group input[type="range"]{flex:1;}
-.range-value{min-width:40px;text-align:right;font-weight:500;color:#667eea;}
-input[type="range"]{cursor:pointer;}
-input[type="number"]{padding:8px;border:1px solid #ddd;border-radius:5px;width:100%;}
-.checkbox-group{display:flex;align-items:center;gap:8px;}
-.checkbox-group input[type="checkbox"]{width:18px;height:18px;cursor:pointer;}
-.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;}
-.card p{color:#666;font-size:0.9em;margin-top:5px;}
-#micRMSValue{font-size:1.5em;font-weight:bold;color:#667eea;}
-.mode-specific{display:none;}
-.mode-specific.active{display:block;}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132720">
+  <title>ProTreeLED · Tree controls</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #e8f3ec;
+      --muted: #aec2b8;
+      --accent: #82dfad;
+      --field: #101a14;
+      --line: #374c42;
+      font: 100%/1.5 system-ui, sans-serif;
+      color: var(--ink);
+      background: #0e1411;
+      accent-color: var(--accent);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #132720; color: var(--ink); border-bottom: 4px solid #d4aa5d; }
+    .wrap { width: min(100% - 2rem, 60rem); margin-inline: auto; }
+    header .wrap, footer, .row, .setting-line { display: flex; align-items: center; gap: .75rem; }
+    header .wrap { justify-content: space-between; padding-block: 1.25rem; flex-wrap: wrap; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.75rem, 5vw, 2.6rem); letter-spacing: -.055em; line-height: 1.1; }
+    h1 span { color: #f4c978; }
+    h2, summary { font-size: 1.16rem; font-weight: 680; }
+    .status { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+    .status::before { content: ''; width: .62rem; height: .62rem; background: #edba6c; border-radius: 50%; }
+    .status.online::before { background: #94e3ae; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin-top: 1.25rem; }
+    .stack { display: grid; align-content: start; gap: 1rem; min-width: 0; }
+    section, details { background: #19231e; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: .85rem; }
+    .primary { border-top: .3rem solid var(--accent); }
+    section > * + *, details[open] > * + * { margin-top: .85rem; }
+    summary { cursor: pointer; padding-block: .15rem; }
+    label { font-weight: 560; }
+    .row > input, .row > select { flex: 1; min-width: 0; }
+    button, input, select { font: inherit; }
+    button, select, input[type=text], input[type=number], input[type=color] { min-height: 44px; border-radius: .45rem; }
+    select, input[type=text], input[type=number] { border: 1px solid #728a7b; background: var(--field); color: var(--ink); padding: .45rem .6rem; width: 100%; }
+    button { cursor: pointer; padding: .45rem .95rem; background: var(--accent); border: 1px solid transparent; color: var(--field); font-weight: 630; }
+    button:disabled, fieldset:disabled button { cursor: default; opacity: .55; }
+    :focus-visible { outline: 3px solid #ffcb75; outline-offset: 2px; }
+    .setting-line { justify-content: space-between; }
+    .setting-value, #micRMSValue, .hex { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .setting-value { background: #2a3b31; border-radius: .35rem; padding: .05rem .5rem; }
+    input[type=range] { width: 100%; margin: 0; height: 36px; display: block; }
+    input[type=checkbox] { width: 1.25rem; height: 1.25rem; }
+    .toggle { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+    .hint, footer { font-size: .875rem; color: var(--muted); }
+    .colors, .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .color-slot { min-width: 0; }
+    .picker { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
+    input[type=color] { width: 48px; padding: .1rem; border: 1px solid var(--line); background: var(--field); }
+    .presets { display: flex; flex-wrap: wrap; margin-top: .25rem; }
+    .swatch { display: grid; place-items: center; width: 32px; min-height: 40px; background: transparent; padding: 0; }
+    .swatch::before { content: ''; width: 21px; height: 21px; border-radius: 50%; border: 1px solid #aabbb1; background: var(--swatch); }
+    .swatch[aria-pressed=true]::before { outline: 2px solid var(--ink); outline-offset: 2px; }
+    footer { flex-wrap: wrap; padding-block: 1rem 1.5rem; }
+    footer a { color: var(--accent); padding-block: .5rem; }
+    [hidden] { display: none !important; }
+    @media (max-width: 44rem) { .columns { grid-template-columns: 1fr; } }
+    @media (max-width: 34rem) { .colors { grid-template-columns: 1fr; } }
+  </style>
 </head>
 <body>
-<div class="container">
-<header>
-<h1>LED Christmas Tree Control</h1>
-<p><span class="status-indicator" id="statusIndicator"></span><span id="statusText">Connecting...</span></p>
-</header>
+  <header><div class="wrap">
+    <h1>ProTree<span>LED</span></h1>
+    <span class="status" id="status" role="status">Connecting…</span>
+  </div></header>
+  <main class="wrap">
+    <fieldset id="controls" disabled aria-label="Tree controls">
+      <div class="columns">
+        <div class="stack">
+          <section class="primary">
+            <h2><label for="mode">Animation</label></h2>
+            <div class="row">
+            <select id="mode" data-key="Mode">
+              <option value="0">Normal</option>
+              <option value="1">Color Waves</option>
+              <option value="2">Twinkling Stars</option>
+              <option value="3">Candy Cane</option>
+              <option value="4">Rising Sparkles</option>
+              <option value="5">Twinkle Fox</option>
+              <option value="6">Fire</option>
+              <option value="7">Set Range</option>
+              <option value="8">Group Test</option>
+              <option value="9">Aurora Borealis</option>
+              <option value="10">Spiral Rings</option>
+              <option value="11">Expanding Rings</option>
+              <option value="12">Chasing Rings</option>
+              <option value="13">Gradient Rings</option>
+              <option value="14">Twinkling Rings</option>
+              <option value="15">Wave Rings</option>
+              <option value="16">Single Ring Test</option>
+              <option value="17">Breathing</option>
+              <option value="18">Audio Amplitude</option>
+              <option value="19">FFT Equalizer</option>
+              <option value="20">Audio Color Spectrum</option>
+            </select>
+              <button id="applyMode">Apply</button>
+            </div>
+            <div>
+              <div class="setting-line"><label for="brightness">Brightness</label><span class="setting-value" id="brightnessValue">128</span></div>
+              <input type="range" id="brightness" data-key="Brightness" min="0" max="255" step="1" value="128">
+            </div>
+          </section>
+          <section data-modes="0,2,3,12,18" hidden>
+            <h2>Colors</h2>
+            <div class="colors">
+              <div class="color-slot" data-modes="0,2,3,12,18" hidden>
+                <label for="Color1">Color 1</label>
+                <div class="picker"><input type="color" id="Color1" data-key="Color 1" value="#ff0000"><span class="hex"></span></div>
+                <div class="presets"></div>
+              </div>
+              <div class="color-slot" data-modes="0,3,18" hidden>
+                <label for="Color2">Color 2</label>
+                <div class="picker"><input type="color" id="Color2" data-key="Color 2" value="#00ff00"><span class="hex"></span></div>
+                <div class="presets"></div>
+              </div>
+              <div class="color-slot" data-modes="0,18" hidden>
+                <label for="Color3">Color 3</label>
+                <div class="picker"><input type="color" id="Color3" data-key="Color 3" value="#0000ff"><span class="hex"></span></div>
+                <div class="presets"></div>
+              </div>
+              <div class="color-slot" data-modes="0" hidden>
+                <label for="Color4">Color 4</label>
+                <div class="picker"><input type="color" id="Color4" data-key="Color 4" value="#ffffff"><span class="hex"></span></div>
+                <div class="presets"></div>
+              </div>
+            </div>
+          </section>
+          <section data-modes="1,10,11,13,14,15,16,17" hidden>
+            <h2>Palette</h2>
+            <label for="palette">Effect palette</label>
+            <div class="row">
+            <select id="palette" data-key="Palette">
+              <option value="0">Rainbow</option>
+              <option value="1">Rainbow Stripe</option>
+              <option value="2">Cloud</option>
+              <option value="3">Lava</option>
+              <option value="4">Ocean</option>
+              <option value="5">Forest</option>
+              <option value="6">Party</option>
+              <option value="7">Heat</option>
+              <option value="8">Retro</option>
+              <option value="9">Blue White</option>
+              <option value="10">Fairy Lights</option>
+              <option value="11">Red Green White</option>
+              <option value="12">Red White</option>
+              <option value="13">Snow</option>
+              <option value="14">Holly</option>
+              <option value="15">Ice</option>
+            </select>
+              <button id="applyPalette">Apply</button>
+            </div>
+          </section>
+          <section data-modes="8" hidden>
+            <h2>LED groups</h2>
+            <p class="hint">Enter LED numbers or inclusive ranges, such as 0-9, 12, 15-19. Send an empty group to clear it.</p>
+            <form data-group="1">
+              <label for="group1Input">Group 1 · white</label>
+              <div class="row"><input type="text" id="group1Input" autocomplete="off"><button>Send</button></div>
+            </form>
+            <form data-group="2">
+              <label for="group2Input">Group 2 · red</label>
+              <div class="row"><input type="text" id="group2Input" autocomplete="off"><button>Send</button></div>
+            </form>
+            <form data-group="3">
+              <label for="group3Input">Group 3 · blue</label>
+              <div class="row"><input type="text" id="group3Input" autocomplete="off"><button>Send</button></div>
+            </form>
+            <form data-group="4">
+              <label for="group4Input">Group 4 · green</label>
+              <div class="row"><input type="text" id="group4Input" autocomplete="off"><button>Send</button></div>
+            </form>
+            <form data-group="5">
+              <label for="group5Input">Group 5 · yellow</label>
+              <div class="row"><input type="text" id="group5Input" autocomplete="off"><button>Send</button></div>
+            </form>
+          </section>
+          <section data-modes="7" hidden>
+            <h2>LED range</h2>
+            <form id="rangeForm">
+              <div class="pair">
+                <label>First LED<input type="number" id="startRange" data-key="Start Range" min="0" max="399" required></label>
+                <label>End (exclusive)<input type="number" id="endRange" data-key="End Range" min="0" max="400" required></label>
+              </div>
+              <p class="hint">For LEDs 0 through 9, enter 0 and 10.</p>
+              <button>Apply range</button>
+            </form>
+          </section>
+          <section data-modes="5" hidden>
+            <h2>Twinkle</h2>
+            <div>
+              <div class="setting-line"><label for="twinkleSpeed">Twinkle Speed</label><span class="setting-value" id="twinkleSpeedValue">4</span></div>
+              <input type="range" id="twinkleSpeed" data-key="Twinkle Speed" min="0" max="8" step="1" value="4">
+            </div>
+            <div>
+              <div class="setting-line"><label for="twinkleDensity">Twinkle Density</label><span class="setting-value" id="twinkleDensityValue">4</span></div>
+              <input type="range" id="twinkleDensity" data-key="Twinkle Density" min="0" max="8" step="1" value="4">
+            </div>
+            <label class="toggle"><input type="checkbox" id="coolLikeState" data-key="Cool Like"> Cool like incandescent lights</label>
+            <label class="toggle"><input type="checkbox" id="autoBgState" data-key="Auto Bg"> Automatic background color</label>
+          </section>
+          <section data-modes="9" hidden>
+            <h2>Aurora Borealis</h2>
+            <div>
+              <div class="setting-line"><label for="auroraSpeed">Aurora Speed</label><span class="setting-value" id="auroraSpeedValue">3</span></div>
+              <input type="range" id="auroraSpeed" data-key="Aurora Speed" min="1" max="20" step="1" value="3">
+            </div>
+            <div>
+              <div class="setting-line"><label for="auroraIntensity">Aurora Intensity</label><span class="setting-value" id="auroraIntensityValue">200</span></div>
+              <input type="range" id="auroraIntensity" data-key="Aurora Intensity" min="50" max="255" step="1" value="200">
+            </div>
+            <div>
+              <div class="setting-line"><label for="auroraWaveCount">Wave Count</label><span class="setting-value" id="auroraWaveCountValue">3</span></div>
+              <input type="range" id="auroraWaveCount" data-key="Aurora Wave Count" min="1" max="10" step="1" value="3">
+            </div>
+            <div>
+              <div class="setting-line"><label for="auroraColorRange">Color Range</label><span class="setting-value" id="auroraColorRangeValue">60</span></div>
+              <input type="range" id="auroraColorRange" data-key="Aurora Color Range" min="20" max="120" step="1" value="60">
+            </div>
+          </section>
+          <section data-modes="10,11,12,13,14,15,16,17" hidden>
+            <h2>Ring settings</h2>
+            <div>
+              <div class="setting-line"><label for="ringIntensity">Ring Intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
+              <input type="range" id="ringIntensity" data-key="Ring Intensity" min="50" max="255" step="1" value="200">
+            </div>
+            <div data-modes="10,11,12,13,14,15" hidden>
+              <div class="setting-line"><label for="ringSpeed">Ring Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
+              <input type="range" id="ringSpeed" data-key="Ring Speed" min="1" max="30" step="1" value="5">
+            </div>
+            <div data-modes="16" hidden>
+              <div class="setting-line"><label for="testRingNumber">Test Ring Number</label><span class="setting-value" id="testRingNumberValue">20</span></div>
+              <input type="range" id="testRingNumber" data-key="Test Ring Number" min="0" max="50" step="1" value="20">
+              <p class="hint">Ring to display in Single Ring Test mode</p>
+            </div>
+          </section>
+          <section data-modes="10,11,12,13,14,15,16" hidden>
+            <h2>Tree geometry</h2>
+            <div>
+              <div class="setting-line"><label for="treeHeight">Tree Height (inches)</label><span class="setting-value" id="treeHeightValue">84</span></div>
+              <input type="range" id="treeHeight" data-key="Tree Height" min="24" max="120" step="1" value="84">
+              <p class="hint">Physical height of tree (84 inches = 7 feet)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="treeTaperRatio">Tree Taper Ratio</label><span class="setting-value" id="treeTaperRatioValue">30</span></div>
+              <input type="range" id="treeTaperRatio" data-key="Tree Taper Ratio" min="10" max="100" step="1" value="30">
+              <p class="hint">Top diameter as % of bottom (30% = narrow top)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="bottomRingLEDs">Bottom Ring LEDs</label><span class="setting-value" id="bottomRingLEDsValue">75</span></div>
+              <input type="range" id="bottomRingLEDs" data-key="Bottom Ring LEDs" min="20" max="150" step="1" value="75">
+              <p class="hint">Target LEDs per ring in bottom zone (50-100 typical)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="middleRingLEDs">Middle Ring LEDs</label><span class="setting-value" id="middleRingLEDsValue">20</span></div>
+              <input type="range" id="middleRingLEDs" data-key="Middle Ring LEDs" min="5" max="50" step="1" value="20">
+              <p class="hint">Target LEDs per ring in middle zone (~20 typical)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="topRingLEDs">Top Ring LEDs</label><span class="setting-value" id="topRingLEDsValue">15</span></div>
+              <input type="range" id="topRingLEDs" data-key="Top Ring LEDs" min="5" max="50" step="1" value="15">
+              <p class="hint">Target LEDs per ring in top zone (~15 typical)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="topZoneHeight">Top Zone Height (%)</label><span class="setting-value" id="topZoneHeightValue">25</span></div>
+              <input type="range" id="topZoneHeight" data-key="Top Zone Height" min="10" max="50" step="1" value="25">
+              <p class="hint">Height ratio for top zone (25% = top quarter of tree)</p>
+            </div>
+          </section>
+          <section data-modes="17" hidden>
+            <h2>Breathing</h2>
+            <div>
+              <div class="setting-line"><label for="breathingRate">Breathing Rate</label><span class="setting-value" id="breathingRateValue">30</span></div>
+              <input type="range" id="breathingRate" data-key="Breathing Rate" min="1" max="100" step="1" value="30">
+              <p class="hint">Speed of breathing cycle (higher = faster)</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="breathingVariability">Variability</label><span class="setting-value" id="breathingVariabilityValue">10</span></div>
+              <input type="range" id="breathingVariability" data-key="Breathing Variability" min="0" max="50" step="1" value="10">
+              <p class="hint">Random variation in breathing timing</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="breathHoldTime">Breath Hold Time</label><span class="setting-value" id="breathHoldTimeValue">20</span></div>
+              <input type="range" id="breathHoldTime" data-key="Breath Hold Time" min="0" max="100" step="1" value="20">
+              <p class="hint">Time to hold at peak brightness (0 = no hold)</p>
+            </div>
+          </section>
+          <section data-modes="18,19,20" hidden>
+            <h2>Audio response</h2>
+            <div>
+              <div class="setting-line"><label for="audioMinAmplitude">Min Amplitude</label><span class="setting-value" id="audioMinAmplitudeValue">5</span></div>
+              <input type="range" id="audioMinAmplitude" data-key="Audio Min Amplitude" min="1" max="100" step="1" value="5">
+              <p class="hint">Minimum threshold - lower = more sensitive</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="audioMaxAmplitude">Max Amplitude</label><span class="setting-value" id="audioMaxAmplitudeValue">1500</span></div>
+              <input type="range" id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="100" max="5000" step="1" value="1500">
+              <p class="hint">Maximum threshold - lower = more sensitive</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="audioSmoothing">Smoothing (%)</label><span class="setting-value" id="audioSmoothingValue">70</span></div>
+              <input type="range" id="audioSmoothing" data-key="Audio Smoothing" min="0" max="100" step="1" value="70">
+              <p class="hint">Smoothing factor (higher = smoother, less responsive)</p>
+            </div>
+            <div data-modes="20" hidden>
+              <div class="setting-line"><label for="audioColorSpeed">Color Speed</label><span class="setting-value" id="audioColorSpeedValue">30</span></div>
+              <input type="range" id="audioColorSpeed" data-key="Audio Color Speed" min="1" max="100" step="1" value="30">
+              <p class="hint">Color shift speed for Audio Color Spectrum mode (mode 20)</p>
+            </div>
+            <div data-modes="20" hidden>
+              <div class="setting-line"><label for="audioWaveSpeed">Wave Speed</label><span class="setting-value" id="audioWaveSpeedValue">50</span></div>
+              <input type="range" id="audioWaveSpeed" data-key="Audio Wave Speed" min="1" max="100" step="1" value="50">
+              <p class="hint">Wave speed multiplier for Audio Color Spectrum mode (mode 20)</p>
+            </div>
+          </section>
+          <section data-modes="1" hidden>
+            <h2>Color waves</h2>
+            <label class="toggle"><input type="checkbox" id="incgHueState" data-key="Increment gHue"> Cycle the hue</label>
+          </section>
+        </div>
+        <div class="stack">
+          <section>
+            <h2>Timing</h2>
+            <div>
+              <div class="setting-line"><label for="fps">FPS</label><span class="setting-value" id="fpsValue">30</span></div>
+              <input type="range" id="fps" data-key="FPS" min="1" max="66" step="1" value="30">
+            </div>
+            <div>
+              <div class="setting-line"><label for="fps_variability">FPS Variability</label><span class="setting-value" id="fps_variabilityValue">0</span></div>
+              <input type="range" id="fps_variability" data-key="FPS Variability" min="0" max="66" step="1" value="0">
+            </div>
+            <div data-modes="0" hidden>
+              <div class="setting-line"><label for="fadeAmount">Fade Amount</label><span class="setting-value" id="fadeAmountValue">128</span></div>
+              <input type="range" id="fadeAmount" data-key="Fade Amount" min="0" max="255" step="1" value="128">
+            </div>
+          </section>
+          <details>
+            <summary>Audio-reactive brightness</summary>
+            <label class="toggle"><input type="checkbox" id="autoBrightnessEnabled" data-key="Auto Brightness Enabled"> Adjust brightness with the microphone</label>
+            <div>
+              <div class="setting-line"><label for="autoBrightnessMinBrightness">Min Brightness</label><span class="setting-value" id="autoBrightnessMinBrightnessValue">50</span></div>
+              <input type="range" id="autoBrightnessMinBrightness" data-key="Auto Brightness Min Brightness" min="0" max="255" step="1" value="50">
+              <p class="hint">Minimum brightness value (0-255) - never goes below this</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="autoBrightnessMaxBrightness">Max Brightness</label><span class="setting-value" id="autoBrightnessMaxBrightnessValue">255</span></div>
+              <input type="range" id="autoBrightnessMaxBrightness" data-key="Auto Brightness Max Brightness" min="0" max="255" step="1" value="255">
+              <p class="hint">Maximum brightness value (0-255) - never goes above this</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="autoBrightnessMinAmplitude">Min Amplitude Threshold</label><span class="setting-value" id="autoBrightnessMinAmplitudeValue">10</span></div>
+              <input type="range" id="autoBrightnessMinAmplitude" data-key="Auto Brightness Min Amplitude" min="0" max="10000" step="1" value="10">
+              <p class="hint">Amplitude value that triggers minimum brightness</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="autoBrightnessMaxAmplitude">Max Amplitude Threshold</label><span class="setting-value" id="autoBrightnessMaxAmplitudeValue">1000</span></div>
+              <input type="range" id="autoBrightnessMaxAmplitude" data-key="Auto Brightness Max Amplitude" min="0" max="10000" step="1" value="1000">
+              <p class="hint">Amplitude value that triggers maximum brightness</p>
+            </div>
+          </details>
+          <section>
+            <h2>Microphone</h2>
+            <div class="setting-line"><span>RMS amplitude</span><span id="micRMSValue">—</span></div>
+          </section>
+        </div>
+      </div>
+    </fieldset>
+    <footer aria-label="Controller tools">
+      <a href="/logs">Live logs</a>
+      <a href="/chart">Chart</a>
+      <a href="/upload">Upload files</a>
+    </footer>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const controls = byId('controls');
+    const fields = new Map(Array.from(controls.querySelectorAll('[data-key]'),
+      field => [field.dataset.key, field]));
+    const modeSections = controls.querySelectorAll('[data-modes]');
+    let socket;
 
-<div class="card">
-<h2>Mode Selection</h2>
-<div class="form-group">
-<label for="mode">Function Mode</label>
-<div class="form-row">
-<select id="mode" onchange="updateModeVisibility(this.value)">
-<option value="0">Normal</option><option value="1">Color Waves</option><option value="2">Twinkling Stars</option><option value="3">Candy Cane</option><option value="4">Rising Sparkles</option><option value="5">Twinkle Fox</option><option value="6">Fire</option><option value="7">Set Range</option><option value="8">Group Test</option><option value="9">Aurora Borealis</option><option value="10">Spiral Rings</option><option value="11">Expanding Rings</option><option value="12">Chasing Rings</option><option value="13">Gradient Rings</option><option value="14">Twinkling Rings</option><option value="15">Wave Rings</option><option value="16">Single Ring Test</option><option value="17">Breathing</option><option value="18">Audio Amplitude</option><option value="19">FFT Equalizer</option><option value="20">Audio Color Spectrum</option>
-</select>
-<button onclick="sendMode()">Apply</button>
-</div>
-</div>
-</div>
-
-<div class="card">
-<h2>Microphone Test</h2>
-<div class="form-group">
-<label>RMS Amplitude</label>
-<div><div id="micRMSValue">0.00</div><p>Audio level from I2S microphone</p></div>
-</div>
-</div>
-
-<div class="card mode-specific" data-modes="8">
-<h2>LED Groups</h2>
-<div class="led-groups">
-<div class="led-group-item"><label for="group1Input">Group 1</label><div class="form-row"><input type="text" id="group1Input" placeholder="e.g., 0-50, 55, 60-65"><button onclick="sendGroup(1)">Send</button></div></div>
-<div class="led-group-item"><label for="group2Input">Group 2</label><div class="form-row"><input type="text" id="group2Input" placeholder="e.g., 0-50, 55, 60-65"><button onclick="sendGroup(2)">Send</button></div></div>
-<div class="led-group-item"><label for="group3Input">Group 3</label><div class="form-row"><input type="text" id="group3Input" placeholder="e.g., 0-50, 55, 60-65"><button onclick="sendGroup(3)">Send</button></div></div>
-<div class="led-group-item"><label for="group4Input">Group 4</label><div class="form-row"><input type="text" id="group4Input" placeholder="e.g., 0-50, 55, 60-65"><button onclick="sendGroup(4)">Send</button></div></div>
-<div class="led-group-item"><label for="group5Input">Group 5</label><div class="form-row"><input type="text" id="group5Input" placeholder="e.g., 0-50, 55, 60-65"><button onclick="sendGroup(5)">Send</button></div></div>
-</div>
-</div>
-
-<div class="card mode-specific" data-modes="1,5,6,10,11,12,13,14">
-<h2>Color Palette</h2>
-<div class="form-group">
-<label for="palette">Palette Selection</label>
-<div class="form-row">
-<select id="palette">
-<option value="0">RainbowColors</option><option value="1">RainbowStripeColors</option><option value="2">CloudColors</option><option value="3">LavaColors</option><option value="4">OceanColors</option><option value="5">ForestColors</option><option value="6">PartyColors</option><option value="7">HeatColors</option><option value="8">Retro</option><option value="9">Blue White</option><option value="10">Fairy Lifhts</option><option value="11">Red Green White</option><option value="12">Red White</option><option value="13">Snow</option><option value="14">Holly</option><option value="15">Ice</option>
-</select>
-<button onclick="sendPalette()">Apply</button>
-</div>
-</div>
-</div>
-
-<div class="color-picker-section mode-specific" data-modes="0,2,3,18">
-<h2>Color Selection</h2>
-<div class="color-picker-group">
-<div class="color-picker-item" data-modes="0,2,3,18"><label for="Color1">Color 1</label><div class="color-picker-wrapper"><input type="color" id="Color1" value="#ff0000" onchange="updateColorPreview(1,this.value);changeColor(1,this.value)"><div class="color-preview" id="preview1">#FF0000</div></div><div class="preset-colors"><div class="preset-color-btn" onclick="setColor(1,'#ff0000')" title="Red"></div><div class="preset-color-btn" onclick="setColor(1,'#00ff00')" title="Green"></div><div class="preset-color-btn" onclick="setColor(1,'#0000ff')" title="Blue"></div><div class="preset-color-btn" onclick="setColor(1,'#ffff00')" title="Yellow"></div><div class="preset-color-btn" onclick="setColor(1,'#ff00ff')" title="Magenta"></div><div class="preset-color-btn" onclick="setColor(1,'#00ffff')" title="Cyan"></div></div></div>
-<div class="color-picker-item" data-modes="0,3,18"><label for="Color2">Color 2</label><div class="color-picker-wrapper"><input type="color" id="Color2" value="#00ff00" onchange="updateColorPreview(2,this.value);changeColor(2,this.value)"><div class="color-preview" id="preview2">#00FF00</div></div><div class="preset-colors"><div class="preset-color-btn" onclick="setColor(2,'#ff0000')" title="Red"></div><div class="preset-color-btn" onclick="setColor(2,'#00ff00')" title="Green"></div><div class="preset-color-btn" onclick="setColor(2,'#0000ff')" title="Blue"></div><div class="preset-color-btn" onclick="setColor(2,'#ffff00')" title="Yellow"></div><div class="preset-color-btn" onclick="setColor(2,'#ff00ff')" title="Magenta"></div><div class="preset-color-btn" onclick="setColor(2,'#00ffff')" title="Cyan"></div></div></div>
-<div class="color-picker-item" data-modes="0,18"><label for="Color3">Color 3</label><div class="color-picker-wrapper"><input type="color" id="Color3" value="#0000ff" onchange="updateColorPreview(3,this.value);changeColor(3,this.value)"><div class="color-preview" id="preview3">#0000FF</div></div><div class="preset-colors"><div class="preset-color-btn" onclick="setColor(3,'#ff0000')" title="Red"></div><div class="preset-color-btn" onclick="setColor(3,'#00ff00')" title="Green"></div><div class="preset-color-btn" onclick="setColor(3,'#0000ff')" title="Blue"></div><div class="preset-color-btn" onclick="setColor(3,'#ffff00')" title="Yellow"></div><div class="preset-color-btn" onclick="setColor(3,'#ff00ff')" title="Magenta"></div><div class="preset-color-btn" onclick="setColor(3,'#00ffff')" title="Cyan"></div></div></div>
-<div class="color-picker-item" data-modes="0"><label for="Color4">Color 4</label><div class="color-picker-wrapper"><input type="color" id="Color4" value="#ffffff" onchange="updateColorPreview(4,this.value);changeColor(4,this.value)"><div class="color-preview" id="preview4">#FFFFFF</div></div><div class="preset-colors"><div class="preset-color-btn" onclick="setColor(4,'#ff0000')" title="Red"></div><div class="preset-color-btn" onclick="setColor(4,'#00ff00')" title="Green"></div><div class="preset-color-btn" onclick="setColor(4,'#0000ff')" title="Blue"></div><div class="preset-color-btn" onclick="setColor(4,'#ffff00')" title="Yellow"></div><div class="preset-color-btn" onclick="setColor(4,'#ff00ff')" title="Magenta"></div><div class="preset-color-btn" onclick="setColor(4,'#00ffff')" title="Cyan"></div></div></div>
-</div>
-</div>
-
-<div class="card">
-<h2>Performance Settings</h2>
-<div class="form-group"><div class="range-group"><label for="fps">FPS</label><input type="range" id="fps" min="1" max="66" value="30" oninput="updateRangeValue('fps',this.value);changeSetting('FPS',this.value)"><span class="range-value" id="fpsValue">30</span></div></div>
-<div class="form-group"><div class="range-group"><label for="brightness">Brightness</label><input type="range" id="brightness" min="0" max="255" value="128" oninput="updateRangeValue('brightness',this.value);changeSetting('Brightness',this.value)"><span class="range-value" id="brightnessValue">128</span></div></div>
-<div class="form-group mode-specific" data-modes="0"><div class="range-group"><label for="fadeAmount">Fade Amount</label><input type="range" id="fadeAmount" min="0" max="255" value="128" oninput="updateRangeValue('fadeAmount',this.value);changeSetting('Fade Amount',this.value)"><span class="range-value" id="fadeAmountValue">128</span></div></div>
-<div class="form-group"><div class="range-group"><label for="fps_variability">FPS Variability</label><input type="range" id="fps_variability" min="0" max="66" value="0" oninput="updateRangeValue('fps_variability',this.value);changeSetting('FPS Variability',this.value)"><span class="range-value" id="fps_variabilityValue">0</span></div></div>
-</div>
-
-<div class="card mode-specific" data-modes="5">
-<h2>Twinkle Settings</h2>
-<div class="form-group"><div class="range-group"><label for="twinkleSpeed">Twinkle Speed</label><input type="range" id="twinkleSpeed" min="0" max="8" value="4" oninput="updateRangeValue('twinkleSpeed',this.value);changeSetting('Twinkle Speed',this.value)"><span class="range-value" id="twinkleSpeedValue">4</span></div></div>
-<div class="form-group"><div class="range-group"><label for="twinkleDensity">Twinkle Density</label><input type="range" id="twinkleDensity" min="0" max="8" value="4" oninput="updateRangeValue('twinkleDensity',this.value);changeSetting('Twinkle Density',this.value)"><span class="range-value" id="twinkleDensityValue">4</span></div></div>
-</div>
-
-<div class="card mode-specific" data-modes="10,11,12,13,14,15,16">
-<h2>Ring Pattern Settings</h2>
-<div class="form-group"><div class="range-group"><label for="ringSpeed">Ring Speed</label><input type="range" id="ringSpeed" min="1" max="30" value="5" oninput="updateRangeValue('ringSpeed',this.value);changeSetting('Ring Speed',this.value)"><span class="range-value" id="ringSpeedValue">5</span></div></div>
-<div class="form-group"><div class="range-group"><label for="ringIntensity">Ring Intensity</label><input type="range" id="ringIntensity" min="50" max="255" value="200" oninput="updateRangeValue('ringIntensity',this.value);changeSetting('Ring Intensity',this.value)"><span class="range-value" id="ringIntensityValue">200</span></div></div>
-<div class="form-group"><div class="range-group"><label for="treeHeight">Tree Height (inches)</label><input type="range" id="treeHeight" min="24" max="120" value="84" step="1" oninput="updateRangeValue('treeHeight',this.value);changeSetting('Tree Height',this.value)"><span class="range-value" id="treeHeightValue">84</span></div><p>Physical height of tree (84 inches = 7 feet)</p></div>
-<div class="form-group"><div class="range-group"><label for="treeTaperRatio">Tree Taper Ratio</label><input type="range" id="treeTaperRatio" min="10" max="100" value="30" step="1" oninput="updateRangeValue('treeTaperRatio',this.value);changeSetting('Tree Taper Ratio',this.value)"><span class="range-value" id="treeTaperRatioValue">30</span></div><p>Top diameter as % of bottom (30% = narrow top)</p></div>
-<div class="form-group mode-specific" data-modes="16"><div class="range-group"><label for="testRingNumber">Test Ring Number</label><input type="range" id="testRingNumber" min="0" max="50" value="20" step="1" oninput="updateRangeValue('testRingNumber',this.value);changeSetting('Test Ring Number',this.value)"><span class="range-value" id="testRingNumberValue">20</span></div><p>Ring to display in Single Ring Test mode</p></div>
-<div class="form-group"><div class="range-group"><label for="bottomRingLEDs">Bottom Ring LEDs</label><input type="range" id="bottomRingLEDs" min="20" max="150" value="75" step="1" oninput="updateRangeValue('bottomRingLEDs',this.value);changeSetting('Bottom Ring LEDs',this.value)"><span class="range-value" id="bottomRingLEDsValue">75</span></div><p>Target LEDs per ring in bottom zone (50-100 typical)</p></div>
-<div class="form-group"><div class="range-group"><label for="middleRingLEDs">Middle Ring LEDs</label><input type="range" id="middleRingLEDs" min="5" max="50" value="20" step="1" oninput="updateRangeValue('middleRingLEDs',this.value);changeSetting('Middle Ring LEDs',this.value)"><span class="range-value" id="middleRingLEDsValue">20</span></div><p>Target LEDs per ring in middle zone (~20 typical)</p></div>
-<div class="form-group"><div class="range-group"><label for="topRingLEDs">Top Ring LEDs</label><input type="range" id="topRingLEDs" min="5" max="50" value="15" step="1" oninput="updateRangeValue('topRingLEDs',this.value);changeSetting('Top Ring LEDs',this.value)"><span class="range-value" id="topRingLEDsValue">15</span></div><p>Target LEDs per ring in top zone (~15 typical)</p></div>
-<div class="form-group"><div class="range-group"><label for="topZoneHeight">Top Zone Height (%)</label><input type="range" id="topZoneHeight" min="10" max="50" value="25" step="1" oninput="updateRangeValue('topZoneHeight',this.value);changeSetting('Top Zone Height',this.value)"><span class="range-value" id="topZoneHeightValue">25</span></div><p>Height ratio for top zone (25% = top quarter of tree)</p></div>
-</div>
-
-<div class="card mode-specific" data-modes="17">
-<h2>Breathing Settings</h2>
-<div class="form-group"><div class="range-group"><label for="breathingRate">Breathing Rate</label><input type="range" id="breathingRate" min="1" max="100" value="30" step="1" oninput="updateRangeValue('breathingRate',this.value);changeSetting('Breathing Rate',this.value)"><span class="range-value" id="breathingRateValue">30</span></div><p>Speed of breathing cycle (higher = faster)</p></div>
-<div class="form-group"><div class="range-group"><label for="breathingVariability">Variability</label><input type="range" id="breathingVariability" min="0" max="50" value="10" step="1" oninput="updateRangeValue('breathingVariability',this.value);changeSetting('Breathing Variability',this.value)"><span class="range-value" id="breathingVariabilityValue">10</span></div><p>Random variation in breathing timing</p></div>
-<div class="form-group"><div class="range-group"><label for="breathHoldTime">Breath Hold Time</label><input type="range" id="breathHoldTime" min="0" max="100" value="20" step="1" oninput="updateRangeValue('breathHoldTime',this.value);changeSetting('Breath Hold Time',this.value)"><span class="range-value" id="breathHoldTimeValue">20</span></div><p>Time to hold at peak brightness (0 = no hold)</p></div>
-</div>
-
-<div class="card mode-specific" data-modes="9">
-<h2>Aurora Borealis Settings</h2>
-<div class="form-group"><div class="range-group"><label for="auroraSpeed">Aurora Speed</label><input type="range" id="auroraSpeed" min="1" max="20" value="3" oninput="updateRangeValue('auroraSpeed',this.value);changeSetting('Aurora Speed',this.value)"><span class="range-value" id="auroraSpeedValue">3</span></div></div>
-<div class="form-group"><div class="range-group"><label for="auroraIntensity">Aurora Intensity</label><input type="range" id="auroraIntensity" min="50" max="255" value="200" oninput="updateRangeValue('auroraIntensity',this.value);changeSetting('Aurora Intensity',this.value)"><span class="range-value" id="auroraIntensityValue">200</span></div></div>
-<div class="form-group"><div class="range-group"><label for="auroraWaveCount">Wave Count</label><input type="range" id="auroraWaveCount" min="1" max="10" value="3" oninput="updateRangeValue('auroraWaveCount',this.value);changeSetting('Aurora Wave Count',this.value)"><span class="range-value" id="auroraWaveCountValue">3</span></div></div>
-<div class="form-group"><div class="range-group"><label for="auroraColorRange">Color Range</label><input type="range" id="auroraColorRange" min="20" max="120" value="60" oninput="updateRangeValue('auroraColorRange',this.value);changeSetting('Aurora Color Range',this.value)"><span class="range-value" id="auroraColorRangeValue">60</span></div></div>
-</div>
-
-<div class="card mode-specific" data-modes="18,19,20">
-<h2>Audio Visualization Settings</h2>
-<div class="form-group"><div class="range-group"><label for="audioMinAmplitude">Min Amplitude</label><input type="range" id="audioMinAmplitude" min="1" max="100" value="5" step="1" oninput="updateRangeValue('audioMinAmplitude',this.value);changeSetting('Audio Min Amplitude',this.value)"><span class="range-value" id="audioMinAmplitudeValue">5</span></div><p>Minimum threshold - lower = more sensitive</p></div>
-<div class="form-group"><div class="range-group"><label for="audioMaxAmplitude">Max Amplitude</label><input type="range" id="audioMaxAmplitude" min="100" max="5000" value="1500" step="50" oninput="updateRangeValue('audioMaxAmplitude',this.value);changeSetting('Audio Max Amplitude',this.value)"><span class="range-value" id="audioMaxAmplitudeValue">1500</span></div><p>Maximum threshold - lower = more sensitive</p></div>
-<div class="form-group"><div class="range-group"><label for="audioSmoothing">Smoothing (%)</label><input type="range" id="audioSmoothing" min="0" max="100" value="70" step="1" oninput="updateRangeValue('audioSmoothing',this.value);changeSetting('Audio Smoothing',this.value)"><span class="range-value" id="audioSmoothingValue">70</span></div><p>Smoothing factor (higher = smoother, less responsive)</p></div>
-<div class="form-group mode-specific" data-modes="20"><div class="range-group"><label for="audioColorSpeed">Color Speed</label><input type="range" id="audioColorSpeed" min="1" max="100" value="30" step="1" oninput="updateRangeValue('audioColorSpeed',this.value);changeSetting('Audio Color Speed',this.value)"><span class="range-value" id="audioColorSpeedValue">30</span></div><p>Color shift speed for Audio Color Spectrum mode (mode 20)</p></div>
-<div class="form-group mode-specific" data-modes="20"><div class="range-group"><label for="audioWaveSpeed">Wave Speed</label><input type="range" id="audioWaveSpeed" min="1" max="100" value="50" step="1" oninput="updateRangeValue('audioWaveSpeed',this.value);changeSetting('Audio Wave Speed',this.value)"><span class="range-value" id="audioWaveSpeedValue">50</span></div><p>Wave speed multiplier for Audio Color Spectrum mode (mode 20)</p></div>
-</div>
-
-<div class="card">
-<h2>Auto Brightness Settings</h2>
-<p>Automatically adjust brightness based on audio amplitude for all modes. Works with the base brightness setting.</p>
-<div class="form-group"><div class="checkbox-group"><input type="checkbox" id="autoBrightnessEnabled"><label for="autoBrightnessEnabled">Enable Auto Brightness</label></div><button onclick="sendCheckbox('autoBrightnessEnabled','Auto Brightness Enabled')">Apply</button></div>
-<div class="form-group"><div class="range-group"><label for="autoBrightnessMinBrightness">Min Brightness</label><input type="range" id="autoBrightnessMinBrightness" min="0" max="255" value="50" step="1" oninput="updateRangeValue('autoBrightnessMinBrightness',this.value);changeSetting('Auto Brightness Min Brightness',this.value)"><span class="range-value" id="autoBrightnessMinBrightnessValue">50</span></div><p>Minimum brightness value (0-255) - never goes below this</p></div>
-<div class="form-group"><div class="range-group"><label for="autoBrightnessMaxBrightness">Max Brightness</label><input type="range" id="autoBrightnessMaxBrightness" min="0" max="255" value="255" step="1" oninput="updateRangeValue('autoBrightnessMaxBrightness',this.value);changeSetting('Auto Brightness Max Brightness',this.value)"><span class="range-value" id="autoBrightnessMaxBrightnessValue">255</span></div><p>Maximum brightness value (0-255) - never goes above this</p></div>
-<div class="form-group"><div class="range-group"><label for="autoBrightnessMinAmplitude">Min Amplitude Threshold</label><input type="range" id="autoBrightnessMinAmplitude" min="0" max="10000" value="10" step="10" oninput="updateRangeValue('autoBrightnessMinAmplitude',this.value);changeSetting('Auto Brightness Min Amplitude',this.value)"><span class="range-value" id="autoBrightnessMinAmplitudeValue">10</span></div><p>Amplitude value that triggers minimum brightness</p></div>
-<div class="form-group"><div class="range-group"><label for="autoBrightnessMaxAmplitude">Max Amplitude Threshold</label><input type="range" id="autoBrightnessMaxAmplitude" min="0" max="10000" value="1000" step="50" oninput="updateRangeValue('autoBrightnessMaxAmplitude',this.value);changeSetting('Auto Brightness Max Amplitude',this.value)"><span class="range-value" id="autoBrightnessMaxAmplitudeValue">1000</span></div><p>Amplitude value that triggers maximum brightness</p></div>
-</div>
-
-<div class="grid-2">
-<div class="card mode-specific" data-modes="7">
-<h2>Range Control</h2>
-<div class="form-group">
-<div class="form-row-2">
-<div><label for="startRange">Start Range</label><input type="number" id="startRange" placeholder="Start"></div>
-<div><label for="endRange">End Range</label><input type="number" id="endRange" placeholder="End"></div>
-</div>
-<button onclick="sendRange()">Apply Range</button>
-</div>
-</div>
-
-<div class="card mode-specific" data-modes="1,5">
-<h2>Advanced Options</h2>
-<div class="form-group mode-specific" data-modes="1"><div class="checkbox-group"><input type="checkbox" id="incgHueState" checked><label for="incgHueState">Enable gHue Increment</label></div><button onclick="sendCheckbox('incgHueState','Increment gHue')">Apply</button></div>
-<div class="form-group mode-specific" data-modes="5"><div class="checkbox-group"><input type="checkbox" id="coolLikeState" checked><label for="coolLikeState">Cool Like Incandescent</label></div><button onclick="sendCheckbox('coolLikeState','Cool Like')">Apply</button></div>
-<div class="form-group mode-specific" data-modes="5"><div class="checkbox-group"><input type="checkbox" id="autoBgState" checked><label for="autoBgState">Auto Background Color</label></div><button onclick="sendCheckbox('autoBgState','Auto Bg')">Apply</button></div>
-</div>
-</div>
-</div>
-
-<script>
-var socket;
-var msgHandlers={
-'Mode':(v)=>{document.getElementById('mode').value=v;updateModeVisibility(v);},
-'Start Range':(v)=>document.getElementById('startRange').value=v,
-'End Range':(v)=>document.getElementById('endRange').value=v,
-'Palette':(v)=>document.getElementById('palette').value=v,
-'Increment gHue':(v)=>document.getElementById('incgHueState').checked=v==1,
-'Color 1':(v)=>{document.getElementById('Color1').value=v;updateColorPreview(1,v);},
-'Color 2':(v)=>{document.getElementById('Color2').value=v;updateColorPreview(2,v);},
-'Color 3':(v)=>{document.getElementById('Color3').value=v;updateColorPreview(3,v);},
-'Color 4':(v)=>{document.getElementById('Color4').value=v;updateColorPreview(4,v);},
-'FPS':(v)=>{document.getElementById('fps').value=v;updateRangeValue('fps',v);},
-'Fade Amount':(v)=>{document.getElementById('fadeAmount').value=v;updateRangeValue('fadeAmount',v);},
-'Brightness':(v)=>{document.getElementById('brightness').value=v;updateRangeValue('brightness',v);},
-'FPS Variability':(v)=>{document.getElementById('fps_variability').value=v;updateRangeValue('fps_variability',v);},
-'Twinkle Speed':(v)=>{document.getElementById('twinkleSpeed').value=v;updateRangeValue('twinkleSpeed',v);},
-'Twinkle Density':(v)=>{document.getElementById('twinkleDensity').value=v;updateRangeValue('twinkleDensity',v);},
-'Aurora Speed':(v)=>{document.getElementById('auroraSpeed').value=v;updateRangeValue('auroraSpeed',v);},
-'Aurora Intensity':(v)=>{document.getElementById('auroraIntensity').value=v;updateRangeValue('auroraIntensity',v);},
-'Aurora Wave Count':(v)=>{document.getElementById('auroraWaveCount').value=v;updateRangeValue('auroraWaveCount',v);},
-'Aurora Color Range':(v)=>{document.getElementById('auroraColorRange').value=v;updateRangeValue('auroraColorRange',v);},
-'Ring Speed':(v)=>{document.getElementById('ringSpeed').value=v;updateRangeValue('ringSpeed',v);},
-'Ring Intensity':(v)=>{document.getElementById('ringIntensity').value=v;updateRangeValue('ringIntensity',v);},
-'Tree Height':(v)=>{document.getElementById('treeHeight').value=v;updateRangeValue('treeHeight',v);},
-'Tree Taper Ratio':(v)=>{document.getElementById('treeTaperRatio').value=v;updateRangeValue('treeTaperRatio',v);},
-'Test Ring Number':(v)=>{document.getElementById('testRingNumber').value=v;updateRangeValue('testRingNumber',v);},
-'Bottom Ring LEDs':(v)=>{document.getElementById('bottomRingLEDs').value=v;updateRangeValue('bottomRingLEDs',v);},
-'Middle Ring LEDs':(v)=>{document.getElementById('middleRingLEDs').value=v;updateRangeValue('middleRingLEDs',v);},
-'Top Ring LEDs':(v)=>{document.getElementById('topRingLEDs').value=v;updateRangeValue('topRingLEDs',v);},
-'Top Zone Height':(v)=>{document.getElementById('topZoneHeight').value=v;updateRangeValue('topZoneHeight',v);},
-'Breathing Rate':(v)=>{document.getElementById('breathingRate').value=v;updateRangeValue('breathingRate',v);},
-'Breathing Variability':(v)=>{document.getElementById('breathingVariability').value=v;updateRangeValue('breathingVariability',v);},
-'Breath Hold Time':(v)=>{document.getElementById('breathHoldTime').value=v;updateRangeValue('breathHoldTime',v);},
-'Audio Min Amplitude':(v)=>{document.getElementById('audioMinAmplitude').value=v;updateRangeValue('audioMinAmplitude',v);},
-'Audio Max Amplitude':(v)=>{document.getElementById('audioMaxAmplitude').value=v;updateRangeValue('audioMaxAmplitude',v);},
-'Audio Smoothing':(v)=>{document.getElementById('audioSmoothing').value=v;updateRangeValue('audioSmoothing',v);},
-'Audio Color Speed':(v)=>{document.getElementById('audioColorSpeed').value=v;updateRangeValue('audioColorSpeed',v);},
-'Audio Wave Speed':(v)=>{document.getElementById('audioWaveSpeed').value=v;updateRangeValue('audioWaveSpeed',v);},
-'Auto Brightness Enabled':(v)=>document.getElementById('autoBrightnessEnabled').checked=(v=='true'||v==1||v===true),
-'Auto Brightness Min Brightness':(v)=>{document.getElementById('autoBrightnessMinBrightness').value=v;updateRangeValue('autoBrightnessMinBrightness',v);},
-'Auto Brightness Max Brightness':(v)=>{document.getElementById('autoBrightnessMaxBrightness').value=v;updateRangeValue('autoBrightnessMaxBrightness',v);},
-'Auto Brightness Min Amplitude':(v)=>{document.getElementById('autoBrightnessMinAmplitude').value=v;updateRangeValue('autoBrightnessMinAmplitude',v);},
-'Auto Brightness Max Amplitude':(v)=>{document.getElementById('autoBrightnessMaxAmplitude').value=v;updateRangeValue('autoBrightnessMaxAmplitude',v);},
-'Cool Like':(v)=>document.getElementById('coolLikeState').checked=v==1,
-'Auto Bg':(v)=>document.getElementById('autoBgState').checked=v==1,
-'Mic RMS':(v)=>document.getElementById('micRMSValue').textContent=parseFloat(v).toFixed(2)
-};
-
-function updateStatus(c){var i=document.getElementById('statusIndicator'),s=document.getElementById('statusText');if(c){i.classList.add('connected');s.textContent='Connected';}else{i.classList.remove('connected');s.textContent='Disconnected';}}
-function updateRangeValue(id,v){document.getElementById(id+'Value').textContent=v;}
-function changeSetting(type,v){sendMessage(type,v);}
-function changeColor(n,v){sendMessage('Color '+n,v);}
-function sendMessage(type,value){socket.send(JSON.stringify({type:type,value:value}));}
-function initWebSocket(){
-socket=new WebSocket('ws://'+window.location.hostname+'/ws_control');
-socket.onopen=function(){console.log('WebSocket connected');updateStatus(true);};
-socket.onclose=function(){console.log('WebSocket disconnected');updateStatus(false);setTimeout(initWebSocket,2000);};
-socket.onerror=function(e){console.log('WebSocket error:',e);updateStatus(false);};
-socket.onmessage=function(e){var m=JSON.parse(e.data);if(msgHandlers[m.type])msgHandlers[m.type](m.value);};
-}
-function unpackGroup(input){const r=input.split(',');let u=[];r.forEach(x=>{x=x.trim();if(x.includes('-')){const[s,e]=x.split('-').map(Number);for(let i=s;i<=e;i++)u.push(i);}else u.push(Number(x));});return u;}
-function sendGroup(n){const i=document.getElementById('group'+n+'Input').value;sendMessage('Group'+n,unpackGroup(i));}
-function updateModeVisibility(mode){
-  mode=parseInt(mode);
-  document.querySelectorAll('.mode-specific').forEach(function(el){
-    const modes=el.getAttribute('data-modes');
-    if(modes){
-      const modeList=modes.split(',').map(m=>parseInt(m.trim()));
-      if(modeList.includes(mode)){
-        el.classList.add('active');
-      }else{
-        el.classList.remove('active');
+    function showMode(value) {
+      for (const section of modeSections) {
+        section.hidden = !section.dataset.modes.split(',').includes(String(value));
       }
     }
-  });
-  document.querySelectorAll('.color-picker-item[data-modes]').forEach(function(el){
-    const modes=el.getAttribute('data-modes');
-    if(modes){
-      const modeList=modes.split(',').map(m=>parseInt(m.trim()));
-      if(modeList.includes(mode)){
-        el.classList.add('active');
-      }else{
-        el.classList.remove('active');
+
+    function send(type, value) {
+      if (controls.disabled || socket?.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ type, value }));
+      return true;
+    }
+
+    function displayValue(field) {
+      if (field.type === 'range') {
+        byId(field.id + 'Value').textContent = field.value;
+      } else if (field.type === 'color') {
+        const slot = field.closest('.color-slot');
+        slot.querySelector('.hex').textContent = field.value.toUpperCase();
+        for (const preset of slot.querySelectorAll('.swatch')) {
+          preset.setAttribute('aria-pressed', String(preset.value === field.value));
+        }
       }
     }
-  });
-}
-function sendMode(){
-  const mode=document.getElementById('mode').value;
-  sendMessage('Mode',mode);
-  updateModeVisibility(mode);
-}
-function sendRange(){sendMessage('Start Range',document.getElementById('startRange').value);setTimeout(()=>sendMessage('End Range',document.getElementById('endRange').value),100);}
-function sendPalette(){sendMessage('Palette',document.getElementById('palette').value);}
-function sendCheckbox(id,type){
-  const value = document.getElementById(id).checked;
-  if (type === 'Auto Brightness Enabled') {
-    sendMessage(type, value ? 'true' : 'false');
-  } else {
-    sendMessage(type, value);
-  }
-}
-function hexToRgb(h){var r=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(h);return r?{r:parseInt(r[1],16),g:parseInt(r[2],16),b:parseInt(r[3],16)}:null;}
-function getLuminance(h){var r=hexToRgb(h);return r?(0.299*r.r+0.587*r.g+0.114*r.b)/255:0;}
-function updateColorPreview(n,h){var p=document.getElementById('preview'+n);p.style.backgroundColor=h;p.textContent=h.toUpperCase();p.classList.toggle('dark-text',getLuminance(h)<=0.5);}
-function setColor(n,h){document.getElementById('Color'+n).value=h;updateColorPreview(n,h);changeColor(n,h);}
-window.onload=function(){
-initWebSocket();
-for(let i=1;i<=4;i++)updateColorPreview(i,document.getElementById('Color'+i).value);
-['fps','brightness','fadeAmount','fps_variability','twinkleSpeed','twinkleDensity','auroraSpeed','auroraIntensity','auroraWaveCount','auroraColorRange','ringSpeed','ringIntensity','treeHeight','treeTaperRatio','testRingNumber','bottomRingLEDs','middleRingLEDs','topRingLEDs','topZoneHeight','breathingRate','breathingVariability','breathHoldTime','audioMinAmplitude','audioMaxAmplitude','audioSmoothing','audioColorSpeed','audioWaveSpeed','autoBrightnessMinBrightness','autoBrightnessMaxBrightness','autoBrightnessMinAmplitude','autoBrightnessMaxAmplitude'].forEach(id=>updateRangeValue(id,document.getElementById(id).value));
-updateModeVisibility(document.getElementById('mode').value);
-};
-</script>
+
+    function connect() {
+      const url = new URL('/ws_control', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(url);
+      socket.onmessage = ({ data }) => {
+        let message;
+        try { message = JSON.parse(data); } catch { return; }
+        if (!message || typeof message !== 'object') return;
+        const { type, value } = message;
+        if (type === 'Mic RMS') {
+          const level = Number.parseFloat(value);
+          if (Number.isFinite(level)) byId('micRMSValue').textContent = level.toFixed(2);
+          return;
+        }
+        const field = fields.get(type);
+        if (!field) return;
+        if (field.type === 'checkbox') {
+          field.checked = ['true', '1'].includes(String(value));
+        } else {
+          field.value = value;
+          displayValue(field);
+        }
+        if (type === 'Mode') {
+          showMode(value);
+          controls.disabled = false;
+          byId('status').textContent = 'Connected';
+          byId('status').classList.add('online');
+        }
+      };
+      socket.onclose = () => {
+        controls.disabled = true;
+        byId('micRMSValue').textContent = '—';
+        byId('status').classList.remove('online');
+        byId('status').textContent = 'Reconnecting…';
+        setTimeout(connect, 2000);
+      };
+    }
+
+    byId('applyMode').onclick = () => {
+      const mode = byId('mode').value;
+      if (send('Mode', mode)) showMode(mode);
+    };
+    byId('applyPalette').onclick = () => send('Palette', byId('palette').value);
+
+    const presets = {
+      Red: '#ff0000', Green: '#00ff00', Blue: '#0000ff',
+      Yellow: '#ffff00', Magenta: '#ff00ff', Cyan: '#00ffff'
+    };
+    for (const field of fields.values()) {
+      if (field.type === 'color') {
+        const tray = field.closest('.color-slot').querySelector('.presets');
+        for (const [name, hex] of Object.entries(presets)) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'swatch';
+          button.value = hex;
+          button.title = name;
+          button.setAttribute('aria-label', field.dataset.key + ': ' + name);
+          button.style.setProperty('--swatch', hex);
+          button.onclick = () => {
+            field.value = hex;
+            displayValue(field);
+            send(field.dataset.key, hex);
+          };
+          tray.append(button);
+        }
+      }
+      displayValue(field);
+    }
+
+    // Keep paired limits in the same order the firmware enforces.
+    const pairedLimits = new Map([
+      [byId('autoBrightnessMinBrightness'), byId('autoBrightnessMaxBrightness')],
+      [byId('autoBrightnessMinAmplitude'), byId('autoBrightnessMaxAmplitude')]
+    ]);
+
+    controls.addEventListener('input', ({ target }) => {
+      for (const [min, max] of pairedLimits) {
+        if ((target === min || target === max) && min.valueAsNumber > max.valueAsNumber) {
+          target.value = target === min ? max.value : min.value;
+        }
+      }
+      displayValue(target);
+      if (target.type === 'text' || target.type === 'number') target.setCustomValidity('');
+      if (target.id === 'startRange') byId('endRange').setCustomValidity('');
+    });
+    controls.addEventListener('change', ({ target }) => {
+      const key = target.dataset.key;
+      if (target.type === 'checkbox') {
+        send(key, String(target.checked));
+      } else if (target.type === 'range' || target.type === 'color') {
+        // The firmware subtracts the incoming variability from 66 when writing it.
+        const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
+        send(key, value);
+      }
+    });
+
+    byId('rangeForm').onsubmit = event => {
+      event.preventDefault();
+      const start = byId('startRange');
+      const end = byId('endRange');
+      if (end.valueAsNumber < start.valueAsNumber) {
+        end.setCustomValidity('The end must be at or after the first LED.');
+        end.reportValidity();
+        return;
+      }
+      send('Start Range', start.value);
+      send('End Range', end.value);
+    };
+
+    // Match the 400-pixel strip in ledFunctions.h. Group ranges include both ends.
+    const ledCount = Number(byId('endRange').max);
+    for (const form of controls.querySelectorAll('form[data-group]')) {
+      form.onsubmit = event => {
+        event.preventDefault();
+        const input = form.querySelector('input');
+        const leds = new Set();
+        const list = input.value.trim();
+        for (const token of list ? list.split(',') : []) {
+          const match = token.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+          const first = match ? Number(match[1]) : NaN;
+          const last = match ? Number(match[2] ?? match[1]) : NaN;
+          if (!match || first > last || last >= ledCount) {
+            input.setCustomValidity('Use LED numbers 0–' + (ledCount - 1) + ' and ascending ranges.');
+            input.reportValidity();
+            return;
+          }
+          for (let led = first; led <= last; led++) leds.add(led);
+        }
+        send('Group' + form.dataset.group, [...leds]);
+      };
+    }
+    showMode(byId('mode').value);
+    connect();
+  </script>
 </body>
 </html>
