@@ -19,7 +19,9 @@ std::map<uint32_t, std::vector<uint8_t>> partial;
 constexpr size_t maxCommandBytes = NUM_LEDS * 7 + 128;
 
 bool readCommand(uint32_t id, const AwsFrameInfo& info, uint8_t* data, size_t len, JsonDocument& doc) {
-  if (info.index == 0 && info.num == 0) {
+  // Complete text frames can arrive without the library resetting info.num.
+  // A text opcode starts a message; subsequent frames use WS_CONTINUATION.
+  if (info.index == 0 && info.opcode != 0) {
     partial.erase(id);
     if (info.opcode != WS_TEXT || info.len > maxCommandBytes) return false;
     if (info.final && len == info.len) return !deserializeJson(doc, data, len);
@@ -184,6 +186,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     // Act based on the type of message
     if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, 20L);
+      sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
     } else if (type == "Increment gHue") {
       if (value == "true") {
         inc_gHueState = true;
