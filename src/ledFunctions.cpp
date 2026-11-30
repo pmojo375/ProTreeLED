@@ -1,3 +1,4 @@
+#include "ringCalibration.h"
 #include <ledFunctions.h>
 #include <atomic>
 
@@ -535,7 +536,13 @@ float getLEDHeight(int index) {
 
 void prepareRingMap() {
     if (!ringMapDirty.exchange(false)) return;
-    ringCount = 0;
+    ringStart[0] = 0;
+    ringCount = copyMeasuredEnds(ringStart + 1);
+    if (ringCount) {
+        for (int r = 0; r < ringCount; ++r)
+            for (int i = ringStart[r]; i < ringStart[r + 1]; ++i) ringMap[i] = r;
+        return;
+    }
     int previousZone = -1;
     for (int i = 0; i < NUM_LEDS; ++i) {
         float height = getLEDHeight(i) / treeHeight;

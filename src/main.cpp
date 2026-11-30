@@ -1,3 +1,4 @@
+#include "ringCalibration.h"
 #include <Arduino.h>
 #include <wifi_config.h>
 #include <ArduinoOTA.h>
@@ -34,6 +35,12 @@ void ledControlTask(void *parameter) {
     const AudioFrame audio = latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
+    if (previewCalibration()) {
+      FastLED.setBrightness(brightness);
+      FastLED.show();
+      vTaskDelay(1);
+      continue;
+    }
     if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
         chooseNextColorPalette(gTargetPalette);

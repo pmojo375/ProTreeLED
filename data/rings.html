@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#132720">
+  <title>Ring calibration · ProTreeLED</title>
+  <style>
+    :root { color-scheme:dark; font:100%/1.5 system-ui,sans-serif; color:#e8f3ec; background:#0e1411 }
+    main { max-width:32rem; margin:auto; padding:1rem }
+    a { color:#82dfad } section { background:#19231e; padding:1.2rem; border-radius:.8rem; margin:1rem 0 }
+    button,input { font:inherit; min-height:44px; border:1px solid #728a7b; border-radius:.5rem; padding:0 .8rem }
+    input { width:6rem } button { cursor:pointer } button:disabled { opacity:.45 }
+    .primary { color:#102318; background:#82dfad }
+    .row { display:flex; gap:.45rem; flex-wrap:wrap; margin:.8rem 0 }
+    #message { color:#efca81 }
+  </style>
+</head>
+<body><main>
+  <a href="/">Tree controls</a>
+  <h1>Calibrate rings</h1>
+  <p id="summary">Reading controller…</p>
+  <button id="begin" class="primary" disabled>Measure wraps</button>
+  <button id="reset" hidden>Use estimated rings</button>
+  <section id="step" hidden>
+    <h2 id="title"></h2>
+    <div id="measure">
+      <p>Stand in one spot. Green marks the first light. Move the orange tip until the lit strand makes one full turn and the next bulb would start the next wrap. At the treetop, include the last bulb even for a partial turn.</p>
+      <label>Last lit LED <input id="last" type="number" step="1" inputmode="numeric"></label>
+      <div class="row" id="nudges">
+        <button value="-5">−5</button><button value="-1">−1</button>
+        <button value="1">+1</button><button value="5">+5</button>
+      </div>
+    </div>
+    <p id="progress"></p>
+    <div class="row">
+      <button id="back">Back</button><button id="next" class="primary">Mark wrap</button>
+      <button id="save" class="primary" hidden>Save to tree</button><button id="cancel">Cancel</button>
+    </div>
+  </section>
+  <p id="message" role="status"></p>
+  <script>
+    const el = id => document.getElementById(id);
+    let pixels, saved = [], marks = [], end, running = false, busy = false;
+    const first = () => marks.length ? marks[marks.length - 1] : 0;
+    const done = () => first() === pixels;
+    async function post(route, values) {
+      const response = await fetch('/rings/' + route, {method:'POST', body:new URLSearchParams(values)});
+      if (!response.ok) throw Error((await response.text()) || 'Controller rejected the request.');
+    }
+    function limit(value) { return Math.max(first() + 1, Math.min(pixels, value)); }
+    function guess() {
+      const previous = marks.length ? first() - (marks[marks.length - 2] || 0) : 75;
+      return limit(saved[marks.length] > first() ? saved[marks.length] : first() + previous);
+    }
+    function render() {
+      el('summary').textContent = saved.length ? saved.length + ' measured rings saved on this tree. These override the geometry sliders.' : 'Using estimated rings.';
+      el('begin').hidden = running;
+      el('begin').disabled = !pixels;
+      el('reset').hidden = running || !saved.length;
+      el('step').hidden = !running;
+      if (!running) return;
+      el('title').textContent = done() ? 'Review measurements' : 'Wrap ' + (marks.length + 1);
+      el('measure').hidden = done();
+      el('save').hidden = !done();
+      el('next').hidden = done();
+      el('back').disabled = !marks.length;
+      el('last').min = first(); el('last').max = pixels - 1; if (document.activeElement !== el('last')) el('last').value = end - 1;
+      el('progress').textContent = done() ? marks.length + ' wraps cover all ' + pixels + ' LEDs.' :
+        'LEDs ' + first() + '–' + (end - 1) + ' · ' + (end - first()) + ' lights in this wrap';
+    }
+    function preview() {
+      return running && !done() ? post('preview', {first:first(), end}) : post('preview',{first:0,end:0});
+    }
+    async function act(action) {
+      if (busy) return;
+      busy = true;
+      try { await action(); el('message').textContent = ''; }
+      catch (err) { el('message').textContent = err.message + ' Check the controller connection and retry.'; }
+      finally { busy = false; render(); }
+    }
+    el('begin').onclick = () => act(async () => {
+      marks = []; end = guess(); running = true; await preview();
+    });
+    el('nudges').onclick = e => {
+      if (e.target.tagName === 'BUTTON') act(async () => { end = limit(end + Number(e.target.value)); await preview(); });
+    };
+    el('last').onchange = () => act(async () => {
+      const value = el('last').valueAsNumber;
+      if (!Number.isInteger(value)) throw Error('Enter a whole LED number.');
+      end = limit(value + 1); await preview();
+    });
+    el('next').onclick = () => act(async () => {
+      marks.push(end); if (!done()) end = guess(); await preview();
+    });
+    el('back').onclick = () => act(async () => { end = marks.pop(); await preview(); });
+    el('cancel').onclick = () => act(async () => { running = false; await preview(); });
+    el('save').onclick = () => act(async () => {
+      if (!done()) return;
+      await post('save',{ends:JSON.stringify(marks)}); saved = marks.slice(); running = false;
+    });
+    el('reset').onclick = () => {
+      if (confirm('Remove the measured map and use the geometry sliders again?'))
+        act(async () => { await post('save',{ends:'[]'}); saved = []; });
+    };
+    setInterval(() => { if (running && !done() && !document.hidden) act(preview); }, 4000);
+    act(async () => {
+      const response = await fetch('/rings/state',{cache:'no-store'});
+      if (!response.ok) throw Error('Ring calibration firmware is required.');
+      const state = await response.json(); pixels = state.pixels; saved = state.ends;
+    });
+  </script>
+</main></body></html>

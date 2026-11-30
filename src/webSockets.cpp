@@ -1,3 +1,4 @@
+#include "ringCalibration.h"
 #include <webSockets.h>
 #include <bitset>
 #include <map>
@@ -486,5 +487,6 @@ void setupWebSockets() {
   });
 
   // Start the server
+  setupRingCalibration();
   server.begin();
 }
