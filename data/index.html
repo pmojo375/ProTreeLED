@@ -296,20 +296,21 @@
           </section>
           <section data-modes="18,19,20" hidden>
             <h2>Audio response</h2>
+            <p>Live microphone RMS <span id="calibrationRms">—</span></p>
             <div>
-              <div class="setting-line"><label for="audioMinAmplitude">Min Amplitude</label><span class="setting-value" id="audioMinAmplitudeValue">5</span></div>
-              <input type="range" id="audioMinAmplitude" data-key="Audio Min Amplitude" min="1" max="100" step="1" value="5">
-              <p class="hint">Minimum threshold - lower = more sensitive</p>
+              <div class="setting-line"><label for="audioMinAmplitude">Noise floor (RMS)</label></div>
+              <input type="number" inputmode="numeric" required id="audioMinAmplitude" data-key="Audio Min Amplitude" min="0" max="1000000" step="1" value="80">
+              <p class="hint">Set just above the microphone RMS in a quiet room.</p>
             </div>
             <div>
-              <div class="setting-line"><label for="audioMaxAmplitude">Max Amplitude</label><span class="setting-value" id="audioMaxAmplitudeValue">1500</span></div>
-              <input type="range" id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="100" max="5000" step="1" value="1500">
-              <p class="hint">Maximum threshold - lower = more sensitive</p>
+              <div class="setting-line"><label for="audioMaxAmplitude">Music reference (RMS)</label></div>
+              <input type="number" inputmode="numeric" required id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="1" max="8388607" step="1" value="1500">
+              <p class="hint">Use the RMS of a loud passage. The effects automatically allow headroom for louder peaks.</p>
             </div>
             <div>
-              <div class="setting-line"><label for="audioSmoothing">Smoothing (%)</label><span class="setting-value" id="audioSmoothingValue">70</span></div>
+              <div class="setting-line"><label for="audioSmoothing">Release smoothing (%)</label><span class="setting-value" id="audioSmoothingValue">70</span></div>
               <input type="range" id="audioSmoothing" data-key="Audio Smoothing" min="0" max="100" step="1" value="70">
-              <p class="hint">Smoothing factor (higher = smoother, less responsive)</p>
+              <p class="hint">Higher values let notes fade for longer after a hit.</p>
             </div>
             <div data-modes="20" hidden>
               <div class="setting-line"><label for="audioColorSpeed">Color Speed</label><span class="setting-value" id="audioColorSpeedValue">30</span></div>
@@ -349,12 +350,12 @@
             <div>
               <div class="setting-line"><label for="autoBrightnessMinBrightness">Min Brightness</label><span class="setting-value" id="autoBrightnessMinBrightnessValue">50</span></div>
               <input type="range" id="autoBrightnessMinBrightness" data-key="Auto Brightness Min Brightness" min="0" max="255" step="1" value="50">
-              <p class="hint">Minimum brightness value (0-255) - never goes below this</p>
+              <p class="hint">Quiet-room brightness as a fraction of master brightness (255 = full).</p>
             </div>
             <div>
               <div class="setting-line"><label for="autoBrightnessMaxBrightness">Max Brightness</label><span class="setting-value" id="autoBrightnessMaxBrightnessValue">255</span></div>
               <input type="range" id="autoBrightnessMaxBrightness" data-key="Auto Brightness Max Brightness" min="0" max="255" step="1" value="255">
-              <p class="hint">Maximum brightness value (0-255) - never goes above this</p>
+              <p class="hint">Loud-passage brightness as a fraction of master brightness (255 = full).</p>
             </div>
             <div>
               <div class="setting-line"><label for="autoBrightnessMinAmplitude">Min Amplitude Threshold</label><span class="setting-value" id="autoBrightnessMinAmplitudeValue">10</span></div>
@@ -376,7 +377,7 @@
     </fieldset>
     <footer aria-label="Controller tools">
       <a href="/logs">Live logs</a>
-      <a href="/chart">Chart</a>
+      <a href="/chart">Microphone spectrum</a>
       <a href="/upload">Upload files</a>
     </footer>
   </main>
@@ -421,9 +422,17 @@
         try { message = JSON.parse(data); } catch { return; }
         if (!message || typeof message !== 'object') return;
         const { type, value } = message;
+        if (type === 'LED Count' && Number.isInteger(Number(value)) && Number(value) > 0) {
+          byId('startRange').max = Number(value) - 1;
+          byId('endRange').max = Number(value);
+          return;
+        }
         if (type === 'Mic RMS') {
           const level = Number.parseFloat(value);
-          if (Number.isFinite(level)) byId('micRMSValue').textContent = level.toFixed(2);
+          if (Number.isFinite(level)) {
+            byId('micRMSValue').textContent = level.toFixed(2);
+            byId('calibrationRms').textContent = Math.round(level);
+          }
           return;
         }
         const field = fields.get(type);
@@ -444,6 +453,7 @@
       socket.onclose = () => {
         controls.disabled = true;
         byId('micRMSValue').textContent = '—';
+        byId('calibrationRms').textContent = '—';
         byId('status').classList.remove('online');
         byId('status').textContent = 'Reconnecting…';
         setTimeout(connect, 2000);
@@ -502,6 +512,18 @@
       const key = target.dataset.key;
       if (target.type === 'checkbox') {
         send(key, String(target.checked));
+      } else if (target.id === 'audioMinAmplitude' || target.id === 'audioMaxAmplitude') {
+        const floor = byId('audioMinAmplitude');
+        const reference = byId('audioMaxAmplitude');
+        reference.setCustomValidity('');
+        if (!floor.reportValidity() || !reference.reportValidity()) return;
+        if (reference.valueAsNumber <= floor.valueAsNumber) {
+          reference.setCustomValidity('Music reference must be above the noise floor.');
+          reference.reportValidity();
+          return;
+        }
+        send(reference.dataset.key, reference.value);
+        send(floor.dataset.key, floor.value);
       } else if (target.type === 'range' || target.type === 'color') {
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
@@ -522,12 +544,12 @@
       send('End Range', end.value);
     };
 
-    // Match the 400-pixel strip in ledFunctions.h. Group ranges include both ends.
-    const ledCount = Number(byId('endRange').max);
+    // Older firmware uses the original 400-pixel fallback in the range fields.
     for (const form of controls.querySelectorAll('form[data-group]')) {
       form.onsubmit = event => {
         event.preventDefault();
         const input = form.querySelector('input');
+        const ledCount = Number(byId('endRange').max);
         const leds = new Set();
         const list = input.value.trim();
         for (const token of list ? list.split(',') : []) {

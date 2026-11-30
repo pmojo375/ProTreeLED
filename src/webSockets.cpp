@@ -1,4 +1,7 @@
 #include <webSockets.h>
+#include <bitset>
+#include <map>
+#include <vector>
 
 // Create an AsyncWebServer object on port 80
 AsyncWebServer server(80);
@@ -6,14 +9,50 @@ AsyncWebSocket ws_logs("/ws_logs");        // WebSocket for logs
 AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
-// Handle incoming data
-JsonDocument jsonDoc;
-std::vector<int> group1 = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
-std::vector<int> group2 = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
-std::vector<int> group3 = {20, 21, 22, 23, 24, 25, 26, 27, 28, 29};
-std::vector<int> group4 = {30, 31, 32, 33, 34, 35, 36, 37, 38, 39};
-std::vector<int> group5 = {40, 41, 42, 43, 44, 45, 46, 47, 48, 49};
-JsonArray group;
+namespace {
+using LedGroup = std::bitset<NUM_LEDS>;
+LedGroup groups[5];
+portMUX_TYPE groupLock = portMUX_INITIALIZER_UNLOCKED;
+
+// A 500-LED selection can arrive in several TCP chunks.
+std::map<uint32_t, std::vector<uint8_t>> partial;
+constexpr size_t maxCommandBytes = NUM_LEDS * 7 + 128;
+
+bool readCommand(uint32_t id, const AwsFrameInfo& info, uint8_t* data, size_t len, JsonDocument& doc) {
+  if (info.index == 0 && info.num == 0) {
+    partial.erase(id);
+    if (info.opcode != WS_TEXT || info.len > maxCommandBytes) return false;
+    if (info.final && len == info.len) return !deserializeJson(doc, data, len);
+    partial[id] = {};
+  }
+  auto it = partial.find(id);
+  if (it == partial.end()) return false;
+  auto& buffer = it->second;
+  if (len > maxCommandBytes - buffer.size()) {
+    partial.erase(it);
+    return false;
+  }
+  buffer.insert(buffer.end(), data, data + len);
+  if (!info.final || info.index + len != info.len) return false;
+  bool ok = !deserializeJson(doc, buffer.data(), buffer.size());
+  partial.erase(it);
+  return ok;
+}
+}
+
+void drawGroups() {
+  LedGroup snapshot[5];
+  portENTER_CRITICAL(&groupLock);
+  for (int g = 0; g < 5; ++g) snapshot[g] = groups[g];
+  portEXIT_CRITICAL(&groupLock);
+  const CRGB colors[] = {CRGB::White, CRGB::Red, CRGB::Blue, CRGB::Green, CRGB::Yellow};
+  fill_solid(leds, NUM_LEDS, CRGB::Black);
+  for (int g = 0; g < 5; ++g) {
+    for (int i = 0; i < NUM_LEDS; ++i) {
+      if (snapshot[g][i]) leds[i] = colors[g];
+    }
+  }
+}
 
 // Function to broadcast log messages
 void broadcastLog(String message) {
@@ -40,98 +79,101 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                              void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
     Serial.println("WebSocket client connected");
-    sendMessageToClients("{\"type\":\"Mode\",\"value\":\"" + String(mode) +
+    client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
+    client->text("{\"type\":\"Mode\",\"value\":\"" + String(mode) +
                          "\"}");
-    sendMessageToClients("{\"type\":\"Increment gHue\",\"value\":\"" +
+    client->text("{\"type\":\"Increment gHue\",\"value\":\"" +
                          String(inc_gHueState) + "\"}");
-    sendMessageToClients("{\"type\":\"Palette\",\"value\":\"" +
+    client->text("{\"type\":\"Palette\",\"value\":\"" +
                          String(getPalette()) + "\"}");
-    sendMessageToClients("{\"type\":\"Color 1\",\"value\":\"" +
+    client->text("{\"type\":\"Color 1\",\"value\":\"" +
                          CRGBToHex(color1) + "\"}");
-    sendMessageToClients("{\"type\":\"Color 2\",\"value\":\"" +
+    client->text("{\"type\":\"Color 2\",\"value\":\"" +
                          CRGBToHex(color2) + "\"}");
-    sendMessageToClients("{\"type\":\"Color 3\",\"value\":\"" +
+    client->text("{\"type\":\"Color 3\",\"value\":\"" +
                          CRGBToHex(color3) + "\"}");
-    sendMessageToClients("{\"type\":\"Color 4\",\"value\":\"" +
+    client->text("{\"type\":\"Color 4\",\"value\":\"" +
                          CRGBToHex(color4) + "\"}");
-    sendMessageToClients("{\"type\":\"FPS\",\"value\":\"" + String(fps) +
+    client->text("{\"type\":\"FPS\",\"value\":\"" + String(fps) +
                          "\"}");
-    sendMessageToClients("{\"type\":\"Fade Amount\",\"value\":\"" +
+    client->text("{\"type\":\"Fade Amount\",\"value\":\"" +
                          String(fadeAmount) + "\"}");
-    sendMessageToClients("{\"type\":\"Brightness\",\"value\":\"" +
+    client->text("{\"type\":\"Brightness\",\"value\":\"" +
                          String(brightness) + "\"}");
-    sendMessageToClients("{\"type\":\"FPS Variability\",\"value\":\"" +
+    client->text("{\"type\":\"FPS Variability\",\"value\":\"" +
                          String(fpsVariability) + "\"}");
-    sendMessageToClients("{\"type\":\"Twinkle Speed\",\"value\":\"" +
+    client->text("{\"type\":\"Twinkle Speed\",\"value\":\"" +
                          String(twinkleSpeed) + "\"}");
-    sendMessageToClients("{\"type\":\"Twinkle Density\",\"value\":\"" +
+    client->text("{\"type\":\"Twinkle Density\",\"value\":\"" +
                          String(twinkleDensity) + "\"}");
-    sendMessageToClients("{\"type\":\"Cool Like\",\"value\":\"" +
+    client->text("{\"type\":\"Cool Like\",\"value\":\"" +
                          String(coolLikeIncandescentEn) + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Bg\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Bg\",\"value\":\"" +
                          String(autoSelectBackgroundColor) + "\"}");
-    sendMessageToClients("{\"type\":\"Brightness Audio\",\"value\":\"" +
+    client->text("{\"type\":\"Brightness Audio\",\"value\":\"" +
                          String(setBrightness) + "\"}");
-    sendMessageToClients("{\"type\":\"Start Range\",\"value\":\"" +
+    client->text("{\"type\":\"Start Range\",\"value\":\"" +
                          String(startRange) + "\"}");
-    sendMessageToClients("{\"type\":\"End Range\",\"value\":\"" +
+    client->text("{\"type\":\"End Range\",\"value\":\"" +
                          String(endRange) + "\"}");
-    sendMessageToClients("{\"type\":\"Aurora Speed\",\"value\":\"" +
+    client->text("{\"type\":\"Aurora Speed\",\"value\":\"" +
                          String(auroraSpeed) + "\"}");
-    sendMessageToClients("{\"type\":\"Aurora Intensity\",\"value\":\"" +
+    client->text("{\"type\":\"Aurora Intensity\",\"value\":\"" +
                          String(auroraIntensity) + "\"}");
-    sendMessageToClients("{\"type\":\"Aurora Wave Count\",\"value\":\"" +
+    client->text("{\"type\":\"Aurora Wave Count\",\"value\":\"" +
                          String(auroraWaveCount) + "\"}");
-    sendMessageToClients("{\"type\":\"Aurora Color Range\",\"value\":\"" +
+    client->text("{\"type\":\"Aurora Color Range\",\"value\":\"" +
                          String(auroraColorRange) + "\"}");
-    sendMessageToClients("{\"type\":\"Ring Speed\",\"value\":\"" +
+    client->text("{\"type\":\"Ring Speed\",\"value\":\"" +
                          String(ringSpeed) + "\"}");
-    sendMessageToClients("{\"type\":\"Ring Intensity\",\"value\":\"" +
+    client->text("{\"type\":\"Ring Intensity\",\"value\":\"" +
                          String(ringIntensity) + "\"}");
-    sendMessageToClients("{\"type\":\"Tree Height\",\"value\":\"" +
+    client->text("{\"type\":\"Tree Height\",\"value\":\"" +
                          String((int)treeHeight) + "\"}");
-    sendMessageToClients("{\"type\":\"Tree Taper Ratio\",\"value\":\"" +
+    client->text("{\"type\":\"Tree Taper Ratio\",\"value\":\"" +
                          String((int)(treeTaperRatio * 100)) + "\"}");
-    sendMessageToClients("{\"type\":\"Test Ring Number\",\"value\":\"" +
+    client->text("{\"type\":\"Test Ring Number\",\"value\":\"" +
                          String(testRingNumber) + "\"}");
-    sendMessageToClients("{\"type\":\"Bottom Ring LEDs\",\"value\":\"" +
+    client->text("{\"type\":\"Bottom Ring LEDs\",\"value\":\"" +
                          String(bottomRingLEDs) + "\"}");
-    sendMessageToClients("{\"type\":\"Middle Ring LEDs\",\"value\":\"" +
+    client->text("{\"type\":\"Middle Ring LEDs\",\"value\":\"" +
                          String(middleRingLEDs) + "\"}");
-    sendMessageToClients("{\"type\":\"Top Ring LEDs\",\"value\":\"" +
+    client->text("{\"type\":\"Top Ring LEDs\",\"value\":\"" +
                          String(topRingLEDs) + "\"}");
-    sendMessageToClients("{\"type\":\"Top Zone Height\",\"value\":\"" +
+    client->text("{\"type\":\"Top Zone Height\",\"value\":\"" +
                          String((int)(topZoneHeight * 100)) + "\"}");
-    sendMessageToClients("{\"type\":\"Breathing Rate\",\"value\":\"" +
+    client->text("{\"type\":\"Breathing Rate\",\"value\":\"" +
                          String(breathingRate) + "\"}");
-    sendMessageToClients("{\"type\":\"Breathing Variability\",\"value\":\"" +
+    client->text("{\"type\":\"Breathing Variability\",\"value\":\"" +
                          String(breathingVariability) + "\"}");
-    sendMessageToClients("{\"type\":\"Breath Hold Time\",\"value\":\"" +
+    client->text("{\"type\":\"Breath Hold Time\",\"value\":\"" +
                          String(breathHoldTime) + "\"}");
-    sendMessageToClients("{\"type\":\"Audio Min Amplitude\",\"value\":\"" +
+    client->text("{\"type\":\"Audio Min Amplitude\",\"value\":\"" +
                          String((int)audioMinAmplitude) + "\"}");
-    sendMessageToClients("{\"type\":\"Audio Max Amplitude\",\"value\":\"" +
+    client->text("{\"type\":\"Audio Max Amplitude\",\"value\":\"" +
                          String((int)audioMaxAmplitude) + "\"}");
-    sendMessageToClients("{\"type\":\"Audio Smoothing\",\"value\":\"" +
+    client->text("{\"type\":\"Audio Smoothing\",\"value\":\"" +
                          String((int)(audioSmoothing * 100)) + "\"}");
-    sendMessageToClients("{\"type\":\"Audio Color Speed\",\"value\":\"" +
+    client->text("{\"type\":\"Audio Color Speed\",\"value\":\"" +
                          String(audioColorSpeed) + "\"}");
-    sendMessageToClients("{\"type\":\"Audio Wave Speed\",\"value\":\"" +
+    client->text("{\"type\":\"Audio Wave Speed\",\"value\":\"" +
                          String(audioWaveSpeed) + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
                          String(autoBrightnessEnabled ? "true" : "false") + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Brightness Min Brightness\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Brightness Min Brightness\",\"value\":\"" +
                          String(autoBrightnessMinBrightness) + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Brightness Max Brightness\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Brightness Max Brightness\",\"value\":\"" +
                          String(autoBrightnessMaxBrightness) + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Brightness Min Amplitude\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Brightness Min Amplitude\",\"value\":\"" +
                          String((int)autoBrightnessMinAmplitude) + "\"}");
-    sendMessageToClients("{\"type\":\"Auto Brightness Max Amplitude\",\"value\":\"" +
+    client->text("{\"type\":\"Auto Brightness Max Amplitude\",\"value\":\"" +
                          String((int)autoBrightnessMaxAmplitude) + "\"}");
   } else if (type == WS_EVT_DISCONNECT) {
+    partial.erase(client->id());
     Serial.println("WebSocket client disconnected");
   } else if (type == WS_EVT_DATA) {
-    deserializeJson(jsonDoc, data);  // Parse the JSON data
+    JsonDocument jsonDoc;
+    if (!readCommand(client->id(), *static_cast<AwsFrameInfo*>(arg), data, len, jsonDoc)) return;
 
     String type = jsonDoc["type"];    // Get the type of message
     String value = jsonDoc["value"];  // Get the value
@@ -141,59 +183,26 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = value.toInt();
+      mode = constrain(value.toInt(), 0L, 20L);
     } else if (type == "Increment gHue") {
       if (value == "true") {
         inc_gHueState = true;
       } else {
         inc_gHueState = false;
       }
-    } else if (type == "Group1") {
-      group = jsonDoc["value"].as<JsonArray>();
-      // log the group
-      group1.clear();
-      for (JsonVariant led : group) {
-        if (led.is<int>()) {
-          group1.push_back(led.as<int>());
-        }
+    } else if (type.length() == 6 && type.startsWith("Group") && type[5] >= '1' && type[5] <= '5') {
+      JsonArray selection = jsonDoc["value"].as<JsonArray>();
+      if (selection.isNull()) return;
+      LedGroup next;
+      for (JsonVariant item : selection) {
+        int i = item.as<int>();
+        if (!item.is<int>() || i < 0 || i >= NUM_LEDS) return;
+        next[i] = true;
       }
-    } else if (type == "Group2") {
-      group = jsonDoc["value"].as<JsonArray>();
-      // log the group
-      group2.clear();
-      for (JsonVariant led : group) {
-        if (led.is<int>()) {
-          group2.push_back(led.as<int>());
-        }
-      }
-    } else if (type == "Group3") {
-      group = jsonDoc["value"].as<JsonArray>();
-      // log the group
-      group3.clear();
-      for (JsonVariant led : group) {
-        if (led.is<int>()) {
-          group3.push_back(led.as<int>());
-        }
-      }
-    } else if (type == "Group4") {
-      group = jsonDoc["value"].as<JsonArray>();
-      // log the group
-      group4.clear();
-      for (JsonVariant led : group) {
-        if (led.is<int>()) {
-          group4.push_back(led.as<int>());
-        }
-      }
-    } else if (type == "Group5") {
-      group = jsonDoc["value"].as<JsonArray>();
-      // log the group
-      group5.clear();
-      for (JsonVariant led : group) {
-        if (led.is<int>()) {
-          group5.push_back(led.as<int>());
-        }
-      }
-
+      int g = type[5] - '1';
+      portENTER_CRITICAL(&groupLock);
+      groups[g] = next;
+      portEXIT_CRITICAL(&groupLock);
     } else if (type == "Start Range") {
       startRange = value.toInt();
     } else if (type == "End Range") {
@@ -215,17 +224,17 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Color 4") {
       color4 = hexToCRGB(value);
     } else if (type == "FPS") {
-      fps = value.toInt();
+      fps = constrain(value.toInt(), 1L, 66L);
     } else if (type == "Fade Amount") {
-      fadeAmount = value.toInt();
+      fadeAmount = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Brightness") {
-      brightness = value.toInt();
+      brightness = constrain(value.toInt(), 0L, 255L);
     } else if (type == "FPS Variability") {
-      fpsVariability = 66 - value.toInt();
+      fpsVariability = 66 - constrain(value.toInt(), 0L, 66L);
     } else if (type == "Twinkle Speed") {
-      twinkleSpeed = value.toInt();
+      twinkleSpeed = constrain(value.toInt(), 0L, 8L);
     } else if (type == "Twinkle Density") {
-      twinkleDensity = value.toInt();
+      twinkleDensity = constrain(value.toInt(), 0L, 8L);
     } else if (type == "Cool Like") {
       if (value == "true") {
         coolLikeIncandescentEn = 1;
@@ -310,12 +319,12 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       if (breathHoldTime > 100) breathHoldTime = 100;
     } else if (type == "Audio Min Amplitude") {
       audioMinAmplitude = value.toFloat();
-      if (audioMinAmplitude < 1.0) audioMinAmplitude = 1.0;
-      if (audioMinAmplitude > 100.0) audioMinAmplitude = 100.0;
+      if (audioMinAmplitude < 0) audioMinAmplitude = 0;
+      if (audioMinAmplitude > 1000000) audioMinAmplitude = 1000000;
     } else if (type == "Audio Max Amplitude") {
       audioMaxAmplitude = value.toFloat();
-      if (audioMaxAmplitude < 100.0) audioMaxAmplitude = 100.0;
-      if (audioMaxAmplitude > 5000.0) audioMaxAmplitude = 5000.0;
+      if (audioMaxAmplitude < 1) audioMaxAmplitude = 1;
+      if (audioMaxAmplitude > 8388607) audioMaxAmplitude = 8388607;
     } else if (type == "Audio Smoothing") {
       audioSmoothing = value.toFloat() / 100.0;
       if (audioSmoothing < 0.0) audioSmoothing = 0.0;
@@ -335,7 +344,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         autoBrightnessEnabled = false;
       }
     } else if (type == "Auto Brightness Min Brightness") {
-      autoBrightnessMinBrightness = value.toInt();
+      autoBrightnessMinBrightness = constrain(value.toInt(), 0L, 255L);
       if (autoBrightnessMinBrightness < 0) autoBrightnessMinBrightness = 0;
       if (autoBrightnessMinBrightness > 255) autoBrightnessMinBrightness = 255;
       // Ensure min is not greater than max
@@ -343,7 +352,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         autoBrightnessMinBrightness = autoBrightnessMaxBrightness;
       }
     } else if (type == "Auto Brightness Max Brightness") {
-      autoBrightnessMaxBrightness = value.toInt();
+      autoBrightnessMaxBrightness = constrain(value.toInt(), 0L, 255L);
       if (autoBrightnessMaxBrightness < 0) autoBrightnessMaxBrightness = 0;
       if (autoBrightnessMaxBrightness > 255) autoBrightnessMaxBrightness = 255;
       // Ensure max is not less than min
@@ -375,6 +384,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 }
 
 void setupWebSockets() {
+  for (int i = 0; i < 50 && i < NUM_LEDS; ++i) groups[i / 10][i] = true;
   // Initialize the filesystem
   if (!LittleFS.begin()) {
     Serial.println("An error occurred while mounting LittleFS");

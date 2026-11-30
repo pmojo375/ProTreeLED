@@ -3,7 +3,9 @@
 
 #include <FastLED.h>
 
-#define NUM_LEDS 400
+#include "audioAnalysis.h"
+
+#define NUM_LEDS 500
 #define DATA_PIN 5
 #define LED_TYPE WS2811
 #define COLOR_ORDER RGB
@@ -94,15 +96,15 @@ String CRGBToHex(const CRGB& color);
 
 int getPalette();
 
-void colorWaves(bool increment_gHue, uint8_t brightness);
+void colorWaves(bool increment_gHue);
 
-void twinklingStars(CRGB color1, uint8_t brightness);
+void twinklingStars(CRGB color1);
 
-void candyCane(CRGB color1, CRGB color2, uint8_t brightness);
+void candyCane(CRGB color1, CRGB color2);
 
-void risingSparklesEffect(uint8_t brightness);
+void risingSparklesEffect();
 
-void auroraBorealis(uint8_t brightness);
+void auroraBorealis();
 
 // Ring-based pattern functions
 int getRingForLED(int ledIndex);
@@ -110,16 +112,17 @@ int getLEDsInRing(int ringIndex);
 int getFirstLEDInRing(int ringIndex);
 int getRingCount();
 float getLEDHeight(int ledIndex);
+void prepareRingMap();
 void invalidateRingMap(); // Call this when ring parameters change
-void spiralRings(uint8_t brightness);
-void expandingRings(uint8_t brightness);
-void chasingRings(uint8_t brightness);
-void gradientRings(uint8_t brightness);
-void twinklingRings(uint8_t brightness);
-void waveRings(uint8_t brightness);
+void spiralRings();
+void expandingRings();
+void chasingRings();
+void gradientRings();
+void twinklingRings();
+void waveRings();
 
-void singleRingTest(uint8_t brightness);
-void breathingEffect(uint8_t brightness);
+void singleRingTest();
+void breathingEffect(uint32_t elapsedMs);
 
 void setAll(CRGB color);
 
@@ -150,11 +153,11 @@ uint8_t hexStringToUint8(String hexString);
 CRGB hexToCRGB(String hexColor);
 
 // Audio visualization functions
-void audioAmplitudeEffect(uint8_t brightness);
-void fftEqualizerEffect(uint8_t brightness);
-void audioColorSpectrumEffect(uint8_t brightness);
+void audioAmplitudeEffect(const AudioFrame& audio);
+void fftEqualizerEffect(const AudioFrame& audio);
+void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs);
 
 // Auto brightness function
-uint8_t calculateAutoBrightness(uint8_t baseBrightness);
+uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms);
 
 #endif
