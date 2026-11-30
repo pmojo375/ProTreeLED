@@ -1021,3 +1021,77 @@ uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms) {
     uint8_t gain = autoBrightnessMinBrightness + level * (autoBrightnessMaxBrightness - autoBrightnessMinBrightness);
     return (baseBrightness * gain + 127) / 255;
 }
+
+
+// Spread flakes around each wrap and blend between vertical neighbors as they fall.
+void snowfallEffect(uint32_t elapsedMs) {
+    static float phases[14];
+    static bool seeded = false;
+    const int rings = getRingCount();
+    fill_solid(leds, NUM_LEDS, CRGB(0, 1, 5));
+    for (int flake = 0; flake < 14; ++flake) {
+        float& phase = phases[flake];
+        if (!seeded) phase = flake / 14.0f;
+        float speed = (0.045f + ringSpeed * 0.009f) * (0.8f + (flake % 5) * 0.1f);
+        phase = fmodf(phase + elapsedMs * 0.001f * speed, 1.0f);
+        float height = (1.0f - phase) * (rings + 1) - 1;
+        int lower = int(floorf(height));
+        float drift = sinf(phase * TWO_PI + flake) * 0.07f;
+        float angle = fmodf(1.0f + flake * 0.618034f + drift, 1.0f);
+        for (int ring = lower; ring <= lower + 1; ++ring) {
+            if (ring < 0 || ring >= rings) continue;
+            int pixel = getFirstLEDInRing(ring) + int(angle * getLEDsInRing(ring));
+            CRGB light(185, 218, 255);
+            light.nscale8(uint8_t(ringIntensity * (1.0f - fabsf(height - ring))));
+            leds[pixel] += light;
+        }
+    }
+    seeded = true;
+}
+
+// Compare bass with a moving baseline; a sustained note should launch only one wave.
+void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
+    struct Ripple { float position; float strength; uint8_t color; };
+    static Ripple waves[6];
+    static unsigned next = 0;
+    static float baseline = 0;
+    static bool armed = true;
+    static uint32_t lastHit = 0;
+    uint32_t now = millis();
+    if (entering) {
+        for (auto& wave : waves) wave.strength = 0;
+        baseline = 0;
+        armed = true;
+        lastHit = now - 160;
+    }
+    float bass = 0;
+    for (int i = 0; i < 4; ++i) bass = fmaxf(bass, audio.bands[i]);
+    float rise = bass - baseline;
+    if (rise < 0.04f) armed = true;
+    float travel = elapsedMs * (0.00045f + ringSpeed * 0.000055f);
+    for (auto& wave : waves) wave.position += travel;
+    if (armed && rise > 0.14f && now - lastHit >= 160) {
+        waves[next] = {0, bass, random8()};
+        next = (next + 1) % 6;
+        lastHit = now;
+        armed = false;
+    }
+    baseline += (1.0f - expf(-float(elapsedMs) / 350.0f)) * rise;
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    int rings = getRingCount();
+    float width = fmaxf(0.09f, 1.25f / rings);
+    for (auto& wave : waves) {
+        if (wave.position > 1 + width) wave.strength = 0;
+        if (wave.strength == 0) continue;
+        for (int r = 0; r < rings; ++r) {
+            float height = r / float(max(1, rings - 1));
+            float edge = 1.0f - fabsf(height - wave.position) / width;
+            if (edge <= 0) continue;
+            CRGB color = ColorFromPalette(currentPalette, wave.color,
+                uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);
+            int first = getFirstLEDInRing(r);
+            int end = first + getLEDsInRing(r);
+            for (int i = first; i < end; ++i) leds[i] += color;
+        }
+    }
+}

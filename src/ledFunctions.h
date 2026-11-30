@@ -112,6 +112,8 @@ int getLEDsInRing(int ringIndex);
 int getFirstLEDInRing(int ringIndex);
 int getRingCount();
 float getLEDHeight(int ledIndex);
+void snowfallEffect(uint32_t elapsedMs);
+void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering);
 void prepareRingMap();
 void invalidateRingMap(); // Call this when ring parameters change
 void spiralRings();

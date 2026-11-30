@@ -102,6 +102,8 @@
               <option value="18">Audio Amplitude</option>
               <option value="19">FFT Equalizer</option>
               <option value="20">Audio Color Spectrum</option>
+              <option value="21">Snowfall</option>
+              <option value="22">Bass Ripples</option>
             </select>
               <button id="applyMode">Apply</button>
             </div>
@@ -136,7 +138,7 @@
               </div>
             </div>
           </section>
-          <section data-modes="1,10,11,13,14,15,16,17" hidden>
+          <section data-modes="1,10,11,13,14,15,16,17,22" hidden>
             <h2>Palette</h2>
             <label for="palette">Effect palette</label>
             <div class="row">
@@ -228,13 +230,13 @@
               <input type="range" id="auroraColorRange" data-key="Aurora Color Range" min="20" max="120" step="1" value="60">
             </div>
           </section>
-          <section data-modes="10,11,12,13,14,15,16,17" hidden>
+          <section data-modes="10,11,12,13,14,15,16,17,21,22" hidden>
             <h2>Ring settings</h2>
             <div>
               <div class="setting-line"><label for="ringIntensity">Ring Intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
               <input type="range" id="ringIntensity" data-key="Ring Intensity" min="50" max="255" step="1" value="200">
             </div>
-            <div data-modes="10,11,12,13,14,15" hidden>
+            <div data-modes="10,11,12,13,14,15,21,22" hidden>
               <div class="setting-line"><label for="ringSpeed">Ring Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
               <input type="range" id="ringSpeed" data-key="Ring Speed" min="1" max="30" step="1" value="5">
             </div>
@@ -244,7 +246,7 @@
               <p class="hint">Ring to display in Single Ring Test mode</p>
             </div>
           </section>
-          <section data-modes="10,11,12,13,14,15,16" hidden>
+          <section data-modes="10,11,12,13,14,15,16,21,22" hidden>
             <h2>Tree geometry</h2>
             <div>
               <div class="setting-line"><label for="treeHeight">Tree Height (inches)</label><span class="setting-value" id="treeHeightValue">84</span></div>
@@ -295,7 +297,7 @@
               <p class="hint">Time to hold at peak brightness (0 = no hold)</p>
             </div>
           </section>
-          <section data-modes="18,19,20" hidden>
+          <section data-modes="18,19,20,22" hidden>
             <h2>Audio response</h2>
             <p>Live microphone RMS <span id="calibrationRms">—</span></p>
             <div>
