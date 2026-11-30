@@ -296,6 +296,7 @@
           </section>
           <section data-modes="18,19,20" hidden>
             <h2>Audio response</h2>
+            <p>Live microphone RMS <span id="calibrationRms">—</span></p>
             <div>
               <div class="setting-line"><label for="audioMinAmplitude">Noise floor (RMS)</label></div>
               <input type="number" inputmode="numeric" required id="audioMinAmplitude" data-key="Audio Min Amplitude" min="0" max="1000000" step="1" value="80">
@@ -428,7 +429,10 @@
         }
         if (type === 'Mic RMS') {
           const level = Number.parseFloat(value);
-          if (Number.isFinite(level)) byId('micRMSValue').textContent = level.toFixed(2);
+          if (Number.isFinite(level)) {
+            byId('micRMSValue').textContent = level.toFixed(2);
+            byId('calibrationRms').textContent = Math.round(level);
+          }
           return;
         }
         const field = fields.get(type);
@@ -449,6 +453,7 @@
       socket.onclose = () => {
         controls.disabled = true;
         byId('micRMSValue').textContent = '—';
+        byId('calibrationRms').textContent = '—';
         byId('status').classList.remove('online');
         byId('status').textContent = 'Reconnecting…';
         setTimeout(connect, 2000);
@@ -508,13 +513,17 @@
       if (target.type === 'checkbox') {
         send(key, String(target.checked));
       } else if (target.id === 'audioMinAmplitude' || target.id === 'audioMaxAmplitude') {
-        if (!target.reportValidity()) return;
-        if (byId('audioMaxAmplitude').valueAsNumber <= byId('audioMinAmplitude').valueAsNumber) {
-          target.setCustomValidity('Music reference must be above the noise floor.');
-          target.reportValidity();
+        const floor = byId('audioMinAmplitude');
+        const reference = byId('audioMaxAmplitude');
+        reference.setCustomValidity('');
+        if (!floor.reportValidity() || !reference.reportValidity()) return;
+        if (reference.valueAsNumber <= floor.valueAsNumber) {
+          reference.setCustomValidity('Music reference must be above the noise floor.');
+          reference.reportValidity();
           return;
         }
-        send(key, target.value);
+        send(reference.dataset.key, reference.value);
+        send(floor.dataset.key, floor.value);
       } else if (target.type === 'range' || target.type === 'color') {
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
