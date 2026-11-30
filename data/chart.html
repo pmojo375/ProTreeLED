@@ -1,119 +1,59 @@
-<!DOCTYPE html>
-<html>
-
+<!doctype html>
+<html lang="en">
 <head>
-    <title>Real-Time Voltage Plot</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132720">
+  <title>Microphone spectrum · ProTreeLED</title>
+  <style>
+    :root { color-scheme: dark; font: 100%/1.5 system-ui, sans-serif; color: #e8f3ec; background: #0e1411; }
+    main { max-width: 44rem; margin: auto; padding: 1rem; }
+    a { color: #82dfad; }
+    figure { margin: 1rem 0; padding: 1rem; background: #19231e; border-radius: .8rem; }
+    #bands { height: 12rem; display: flex; align-items: end; gap: .25rem; border-bottom: 1px solid #728a7b; }
+    .bar { flex: 1; height: 0; background: #82dfad; }
+    figcaption { display: flex; justify-content: space-between; margin-top: .4rem; color: #aec2b8; }
+    output { font-variant-numeric: tabular-nums; }
+  </style>
 </head>
-
-<body>
-    <h1>Real-Time Voltage Plot</h1>
-    <canvas id="voltageChart" width="800" height="400"></canvas>
-
-    <script>
-        // Initialize Chart.js
-        const ctx = document.getElementById('voltageChart').getContext('2d');
-        const voltageChart = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: [], // Timestamps or indices
-                datasets: [{
-                    label: 'High',
-                    data: [],
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
-                    borderWidth: 1,
-                    tension: 0.1,
-                },
-                {
-                    label: 'Mid',
-                    data: [],
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
-                    borderWidth: 1,
-                    tension: 0.1,
-                },
-                {
-                    label: 'Low',
-                    data: [],
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
-                    borderWidth: 1,
-                    tension: 0.1,
-                }]
-            },
-            options: {
-                responsive: true,
-                scales: {
-                    x: {
-                        title: {
-                            display: true,
-                            text: 'Time',
-                        }
-                    },
-                    y: {
-                        title: {
-                            display: true,
-                            text: 'Voltage (V)',
-                        },
-                        suggestedMin: 0,
-                        suggestedMax: 1,
-                    }
-                }
-            }
-        });
-        let socket;
-
-        let refreshCounter = 0; // Counter to track when to refresh
-        const REFRESH_LIMIT = 1000; // Refresh every 1000 updates
-
-        function connectWebSocket() {
-            socket = new WebSocket(`ws://${window.location.hostname}/ws_logs`);
-
-            socket.onmessage = (event) => {
-                console.log('Received message:', event.data);
-
-
-                try {
-                    const data = JSON.parse(event.data);
-                    const high = parseFloat(data.high);
-                    const low = parseFloat(data.low);
-                    const mid = parseFloat(data.mid);
-                    const timestamp = new Date().toLocaleTimeString();
-                    console.log('Adding new data: ', { timestamp, high, mid, low });
-
-                    // Add new data
-                    voltageChart.data.labels.push(timestamp);
-                    voltageChart.data.datasets[0].data.push(high);
-                    voltageChart.data.datasets[1].data.push(mid);
-                    voltageChart.data.datasets[2].data.push(low);
-
-                    // Update the chart
-                    voltageChart.update();
-                    console.log('Chart updated successfully');
-
-                } catch (e) {
-                    console.error('Error processing WebSocket data:', e);
-                }
-            };
-
-            socket.onopen = () => {
-                console.log('WebSocket connected');
-            };
-
-            socket.onclose = () => {
-                console.log('WebSocket disconnected, attempting to reconnect...');
-                setTimeout(connectWebSocket, 1000); // Retry every second
-            };
-
-            socket.onerror = (err) => {
-                console.error('WebSocket error:', err);
-                socket.close(); // Close the connection to trigger reconnect
-            };
-        }
-
-        connectWebSocket();
-    </script>
-</body>
-
+<body><main>
+  <a href="/">Tree controls</a>
+  <h1>Microphone spectrum</h1>
+  <p id="status" role="status">Connecting…</p>
+  <figure>
+    <div id="bands" role="img" aria-label="Live energy in 16 frequency bands from bass to treble"></div>
+    <figcaption><span>31 Hz</span><span>8 kHz</span></figcaption>
+  </figure>
+  <p>Microphone RMS <output id="rms" aria-live="off">—</output></p>
+  <script>
+    const statusText = document.getElementById('status');
+    const rms = document.getElementById('rms');
+    const bars = Array.from({length: 16}, () => {
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      document.getElementById('bands').append(bar);
+      return bar;
+    });
+    function connect() {
+      const url = new URL('/ws_chart', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(url);
+      socket.onopen = () => { statusText.textContent = 'Waiting for audio…'; };
+      socket.onmessage = ({data}) => {
+        const frame = JSON.parse(data);
+        if (frame.bands?.length !== bars.length || !Number.isFinite(frame.rms)) return;
+        statusText.textContent = 'Live';
+        rms.value = Math.round(frame.rms);
+        bars.forEach((bar, i) => { bar.style.height = frame.bands[i] + '%'; });
+      };
+      socket.onclose = () => {
+        statusText.textContent = 'Reconnecting…';
+        rms.value = '—';
+        bars.forEach(bar => { bar.style.height = '0'; });
+        setTimeout(connect, 2000);
+      };
+    }
+    connect();
+  </script>
+</main></body>
 </html>

@@ -1,5 +1,5 @@
 #include <ledFunctions.h>
-#include <mic.h>
+#include <atomic>
 
 CRGBPalette16 currentPalette = RainbowColors_p;
 //CRGB leds[NUM_LEDS];
@@ -38,7 +38,7 @@ int breathingVariability = 10; // Random variation in timing (0-50)
 int breathHoldTime = 20; // Time to hold at peak brightness (0-100, higher = longer hold)
 
 // Audio Visualization Parameters
-float audioMinAmplitude = 5.0; // Minimum amplitude threshold
+float audioMinAmplitude = 80.0; // Minimum amplitude threshold
 float audioMaxAmplitude = 1500.0; // Maximum amplitude threshold
 float audioSmoothing = 0.7; // Smoothing factor (0.0-1.0, higher = more smoothing)
 int audioColorSpeed = 30; // Color shift speed for mode 20 (1-100)
@@ -58,8 +58,8 @@ CRGB color3 = CRGB::Blue;
 CRGB color4 = CRGB::WhiteSmoke;
 
 // Default Parameters
-int fpsVariability = 50;
-int fps = 10;
+int fpsVariability = 0;
+int fps = 30;
 bool inc_gHueState = false;
 uint8_t fadeAmount = 16;
 int mode = 0;
@@ -416,15 +416,15 @@ int getPalette() {
   }
 }
 
-void colorWaves(bool increment_gHue, uint8_t brightness) {
+void colorWaves(bool increment_gHue) {
   static uint8_t gHue = 0;
   if (increment_gHue) {
     gHue++;
   }
-  fill_palette(leds, NUM_LEDS, gHue, 7, currentPalette, brightness, LINEARBLEND);
+  fill_palette(leds, NUM_LEDS, gHue, 7, currentPalette, 255, LINEARBLEND);
 }
 
-void twinklingStars(CRGB color1, uint8_t brightness) {
+void twinklingStars(CRGB color1) {
   fadeToBlackBy(leds, NUM_LEDS, 20);
   int pos = random(NUM_LEDS);
   
@@ -432,18 +432,13 @@ void twinklingStars(CRGB color1, uint8_t brightness) {
   if (pos < 0) pos = 0;
   if (pos >= NUM_LEDS) pos = NUM_LEDS - 1;
 
-  // Scale the color1 brightness
-  color1.nscale8_video(brightness);
   leds[pos] += color1; // cool white color
 }
 
-void candyCane(CRGB color1, CRGB color2, uint8_t brightness) {
+void candyCane(CRGB color1, CRGB color2) {
   static uint8_t stripePattern = 0;
   static uint8_t updateCounter = 0;
 
-  // Scale the brightness of the colors
-  color1.nscale8_video(brightness);
-  color2.nscale8_video(brightness);
 
   for (int i = 0; i < NUM_LEDS; i++) {
     leds[i] = (i + stripePattern) % 4 < 2 ? color1 : color2;
@@ -456,23 +451,23 @@ void candyCane(CRGB color1, CRGB color2, uint8_t brightness) {
   }
 }
 
-void risingSparklesEffect(uint8_t brightness) {
+void risingSparklesEffect() {
     const uint8_t sparkleChance = 25; // Chance of new sparkle
     const uint8_t sparkleFade = 1;  // Sparkle fade out speed
     static uint32_t lastFadeTime = 0;
 
     // Shift everything up one pixel per frame
-    for (int i = 0; i < NUM_LEDS - 1; i++) {
-        leds[i] = leds[i + 1];
+    for (int i = NUM_LEDS - 1; i > 0; --i) {
+        leds[i] = leds[i - 1];
     }
 
     // Randomly create new sparkle at the bottom
     if (random8() < sparkleChance) {
         // Scale brightness properly
-        uint8_t sparkleBrightness = scale8(255, brightness);
-        leds[NUM_LEDS - 1] = CHSV(random8(160, 200), 255, sparkleBrightness); // Cool color range
+        uint8_t sparkleBrightness = 255;
+        leds[0] = CHSV(random8(160, 200), 255, sparkleBrightness); // Cool color range
     } else {
-        leds[NUM_LEDS - 1] = CRGB::Black;
+        leds[0] = CRGB::Black;
     }
 
     // Fade the LEDs every 5ms (fixed timing issue)
@@ -483,12 +478,11 @@ void risingSparklesEffect(uint8_t brightness) {
     }
 }
 
-void auroraBorealis(uint8_t brightness) {
+void auroraBorealis() {
     static uint16_t timeOffset = 0;
     
     // Increment time offset based on speed (higher speed = faster movement)
     timeOffset += auroraSpeed;
-    if (timeOffset > 65535) timeOffset = 0;
     
     // Base hue for Aurora (green-blue-purple range)
     // Typical Aurora colors: green (~96), cyan (~128), blue (~160), purple (~192)
@@ -517,219 +511,55 @@ void auroraBorealis(uint8_t brightness) {
         
         // Calculate brightness based on wave intensity and vertical position
         uint8_t waveBrightness = combinedWave * auroraIntensity * verticalIntensity;
-        waveBrightness = scale8(waveBrightness, brightness);
+
         
         // Create the color with high saturation for vibrant Aurora
         leds[i] = CHSV(hue, 255, waveBrightness);
     }
 }
 
-// Ring mapping system - calculates ring structure based on physical tree dimensions
-// New algorithm: Bins LEDs into rings based on tunable target LED counts per zone
-// Zones: Bottom (wide, many LEDs per ring), Middle (medium), Top (narrow, few LEDs per ring)
+// LEDs are wound monotonically from the base to the tip. Boundaries give
+// constant-time first-index and ring-size lookups, including the last ring.
+static uint16_t ringMap[NUM_LEDS];
+static uint16_t ringStart[NUM_LEDS + 1];
+static int ringCount = 0;
+static std::atomic<bool> ringMapDirty{true};
 
-// Calculate circumference at a given height (0.0 = bottom, 1.0 = top)
-// Uses taper ratio: circumference scales linearly from 1.0 at bottom to taperRatio at top
-float getCircumferenceAtHeight(float heightRatio) {
-    // heightRatio: 0.0 = bottom, 1.0 = top
-    // Circumference scales linearly: bottom = 1.0, top = taperRatio
-    return 1.0 - (heightRatio * (1.0 - treeTaperRatio));
+float getLEDHeight(int index) {
+    float position = constrain(index, 0, NUM_LEDS - 1) / float(NUM_LEDS - 1);
+    float taper = treeTaperRatio;
+    // Invert the integrated circumference, normalized by the entire cone.
+    return treeHeight * position * (1 + taper) /
+           (1 + sqrtf(fmaxf(0, 1 - position * (1 - taper * taper))));
 }
 
-// Calculate cumulative LED usage up to a given height
-// This accounts for wrapping: more wraps at bottom (wide), fewer at top (narrow)
-float getCumulativeLEDsAtHeight(float heightRatio) {
-    // Integrate circumference from bottom to this height
-    // Since circumference is linear, we can use trapezoidal integration
-    // At height h, cumulative LEDs = integral from 0 to h of circumference
-    
-    // Simplified: circumference(h) = 1 - h*(1-taper)
-    // Integral = h - h^2*(1-taper)/2
-    float h = heightRatio;
-    return h - (h * h * (1.0 - treeTaperRatio) / 2.0);
-}
-
-// Calculate which zone (bottom, middle, top) an LED belongs to based on height
-// Returns: 0 = bottom, 1 = middle, 2 = top
-int getZoneForHeight(float height) {
-    float heightRatio = height / treeHeight;
-    if (heightRatio >= (1.0 - topZoneHeight)) {
-        return 2; // Top zone
-    } else if (heightRatio < 0.5) {
-        return 0; // Bottom zone (first 50% of height)
-    } else {
-        return 1; // Middle zone
-    }
-}
-
-// Get target LEDs per ring for a given zone
-int getTargetLEDsForZone(int zone) {
-    switch(zone) {
-        case 0: return bottomRingLEDs; // Bottom
-        case 1: return middleRingLEDs;  // Middle
-        case 2: return topRingLEDs;     // Top
-        default: return middleRingLEDs;
-    }
-}
-
-// Pre-calculated ring mapping cache (recalculated when parameters change)
-static int ringMap[NUM_LEDS] = {-1}; // -1 means not initialized
-static bool ringMapValid = false;
-
-// Recalculate ring mapping based on current parameters
-// Uses a more efficient approach: groups LEDs by zone and height, then bins into rings
-void recalculateRingMap() {
-    // Clear the map
-    for (int i = 0; i < NUM_LEDS; i++) {
-        ringMap[i] = -1;
-    }
-    
-    // First pass: collect all LEDs with their heights and zones
-    struct LEDInfo {
-        int index;
-        float height;
-        int zone;
-    };
-    
-    LEDInfo ledInfos[NUM_LEDS];
-    
-    for (int i = 0; i < NUM_LEDS; i++) {
-        float height = getLEDHeight(i);
-        int zone = getZoneForHeight(height);
-        ledInfos[i] = {i, height, zone};
-    }
-    
-    // Simple insertion sort by zone, then by height (bottom to top within zone)
-    for (int i = 1; i < NUM_LEDS; i++) {
-        LEDInfo key = ledInfos[i];
-        int j = i - 1;
-        
-        // Move elements that should come after key
-        while (j >= 0 && (ledInfos[j].zone > key.zone || 
-                         (ledInfos[j].zone == key.zone && ledInfos[j].height > key.height))) {
-            ledInfos[j + 1] = ledInfos[j];
-            j--;
+void prepareRingMap() {
+    if (!ringMapDirty.exchange(false)) return;
+    ringCount = 0;
+    int previousZone = -1;
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        float height = getLEDHeight(i) / treeHeight;
+        int zone = height >= 1 - topZoneHeight ? 2 : (height < 0.5f ? 0 : 1);
+        int size = zone == 2 ? topRingLEDs : (zone == 1 ? middleRingLEDs : bottomRingLEDs);
+        if (zone != previousZone || i - ringStart[ringCount - 1] >= size) {
+            ringStart[ringCount++] = i;
+            previousZone = zone;
         }
-        ledInfos[j + 1] = key;
+        ringMap[i] = ringCount - 1;
     }
-    
-    // Second pass: bin LEDs into rings within each zone
-    int currentRing = 0;
-    int currentZone = -1;
-    int ledsInCurrentRing = 0;
-    int targetLEDs = middleRingLEDs;
-    
-    for (int i = 0; i < NUM_LEDS; i++) {
-        int zone = ledInfos[i].zone;
-        
-        // If we've moved to a new zone, reset ring counting
-        if (zone != currentZone) {
-            currentZone = zone;
-            targetLEDs = getTargetLEDsForZone(zone);
-            ledsInCurrentRing = 0;
-            // Don't increment ring when starting first zone
-            if (i > 0) {
-                currentRing++;
-            }
-        }
-        
-        // Assign LED to current ring
-        ringMap[ledInfos[i].index] = currentRing;
-        ledsInCurrentRing++;
-        
-        // If we've reached target LEDs for this ring, start a new ring
-        if (ledsInCurrentRing >= targetLEDs) {
-            currentRing++;
-            ledsInCurrentRing = 0;
-        }
-    }
-    
-    ringMapValid = true;
+    ringStart[ringCount] = NUM_LEDS;
 }
 
-// Calculate which ring an LED belongs to based on its position along the strip
-// Uses new binning algorithm based on target LED counts per zone
-int getRingForLED(int ledIndex) {
-    if (ledIndex < 0 || ledIndex >= NUM_LEDS) return -1;
-    
-    // Recalculate map if parameters changed or first time
-    if (!ringMapValid) {
-        recalculateRingMap();
-    }
-    
-    return ringMap[ledIndex];
-}
-
-// Get the number of LEDs in a specific ring
-int getLEDsInRing(int ringIndex) {
-    int count = 0;
-    for (int i = 0; i < NUM_LEDS; i++) {
-        if (getRingForLED(i) == ringIndex) {
-            count++;
-        }
-    }
-    return count;
-}
-
-// Get the first LED index in a ring
-int getFirstLEDInRing(int ringIndex) {
-    for (int i = 0; i < NUM_LEDS; i++) {
-        if (getRingForLED(i) == ringIndex) {
-            return i;
-        }
-    }
-    return -1; // Ring not found
-}
-
-// Invalidate ring map (call when parameters change)
-void invalidateRingMap() {
-    ringMapValid = false;
-}
-
-// Get total number of rings (calculated from actual ring assignments)
-int getRingCount() {
-    if (!ringMapValid) {
-        recalculateRingMap();
-    }
-    
-    int maxRing = -1;
-    for (int i = 0; i < NUM_LEDS; i++) {
-        if (ringMap[i] > maxRing) {
-            maxRing = ringMap[i];
-        }
-    }
-    return maxRing + 1; // +1 because rings are 0-indexed
-}
-
-// Helper function to get LED height (for debugging/testing)
-float getLEDHeight(int ledIndex) {
-    if (ledIndex < 0) return 0.0;
-    if (ledIndex >= NUM_LEDS) return treeHeight;
-    
-    float ledPosition = (float)ledIndex / (NUM_LEDS - 1);
-    float cumulative = ledPosition;
-    
-    float a = (1.0 - treeTaperRatio) / 2.0;
-    float heightRatio;
-    
-    if (a < 0.001) {
-        heightRatio = cumulative;
-    } else {
-        float discriminant = 1.0 - 4.0 * a * cumulative;
-        if (discriminant < 0) discriminant = 0;
-        heightRatio = (1.0 - sqrt(discriminant)) / (2.0 * a);
-        if (heightRatio < 0) heightRatio = 0;
-        if (heightRatio > 1.0) heightRatio = 1.0;
-    }
-    
-    return heightRatio * treeHeight;
-}
+void invalidateRingMap() { ringMapDirty.store(true); }
+int getRingCount() { return ringCount; }
+int getRingForLED(int i) { return i >= 0 && i < NUM_LEDS ? ringMap[i] : -1; }
+int getLEDsInRing(int r) { return r >= 0 && r < ringCount ? ringStart[r + 1] - ringStart[r] : 0; }
+int getFirstLEDInRing(int r) { return r >= 0 && r < ringCount ? ringStart[r] : -1; }
 
 // Spiral Rings - rotating pattern that spirals up the tree
-void spiralRings(uint8_t brightness) {
+void spiralRings() {
     static uint16_t rotationOffset = 0;
     rotationOffset += ringSpeed;
-    if (rotationOffset > 65535) rotationOffset = 0;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -755,7 +585,7 @@ void spiralRings(uint8_t brightness) {
         // Calculate brightness based on sine wave
         float wave = sin(angle + rotation) * 0.5 + 0.5;
         uint8_t waveBrightness = wave * ringIntensity;
-        waveBrightness = scale8(waveBrightness, brightness);
+
         
         // Use palette for color variation based on ring position
         uint8_t colorIndex = (ring * 255 / maxRings) + (rotationOffset / 256);
@@ -765,10 +595,9 @@ void spiralRings(uint8_t brightness) {
 }
 
 // Expanding Rings - pulses that expand from bottom to top
-void expandingRings(uint8_t brightness) {
+void expandingRings() {
     static uint16_t pulseOffset = 0;
     pulseOffset += ringSpeed * 2;
-    if (pulseOffset > 65535) pulseOffset = 0;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -784,7 +613,7 @@ void expandingRings(uint8_t brightness) {
         float pulse = sin(pulsePhase) * 0.5 + 0.5;
         
         uint8_t pulseBrightness = pulse * ringIntensity;
-        pulseBrightness = scale8(pulseBrightness, brightness);
+
         
         // Use palette for color gradient from bottom to top
         uint8_t colorIndex = ring * 255 / maxRings;
@@ -794,10 +623,9 @@ void expandingRings(uint8_t brightness) {
 }
 
 // Chasing Rings - rings light up sequentially
-void chasingRings(uint8_t brightness) {
+void chasingRings() {
     static uint16_t chaseOffset = 0;
     chaseOffset += ringSpeed * 3;
-    if (chaseOffset > 65535) chaseOffset = 0;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -819,7 +647,7 @@ void chasingRings(uint8_t brightness) {
         intensity = intensity * intensity; // Square for smoother falloff
         
         uint8_t ringBrightness = intensity * ringIntensity;
-        ringBrightness = scale8(ringBrightness, brightness);
+
         
         // Use color1 for the chase
         CRGB color = color1;
@@ -829,10 +657,9 @@ void chasingRings(uint8_t brightness) {
 }
 
 // Gradient Rings - smooth color gradient from bottom to top
-void gradientRings(uint8_t brightness) {
+void gradientRings() {
     static uint16_t gradientOffset = 0;
     gradientOffset += ringSpeed;
-    if (gradientOffset > 65535) gradientOffset = 0;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -859,10 +686,10 @@ void gradientRings(uint8_t brightness) {
         
         // Use palette for gradient - perfect match!
         float huePosition = verticalGradient + ((float)gradientOffset / 65535.0);
-        uint8_t colorIndex = (huePosition * 255) + (ringGradient * 30);
+        uint8_t colorIndex = int(huePosition * 255 + ringGradient * 30);
         
         uint8_t ringBrightness = ringIntensity;
-        ringBrightness = scale8(ringBrightness, brightness);
+
         
         CRGB color = ColorFromPalette(currentPalette, colorIndex, ringBrightness, LINEARBLEND);
         leds[i] = color;
@@ -870,7 +697,7 @@ void gradientRings(uint8_t brightness) {
 }
 
 // Twinkling Rings - random rings twinkle
-void twinklingRings(uint8_t brightness) {
+void twinklingRings() {
     static uint32_t lastUpdate = 0;
     static bool ringStates[100] = {false}; // Support up to 100 rings
     const int maxStoredRings = sizeof(ringStates) / sizeof(ringStates[0]);
@@ -900,7 +727,7 @@ void twinklingRings(uint8_t brightness) {
         int ring = getRingForLED(i);
         if (ring >= 0 && ring < ringsToRender && ringStates[ring]) {
             uint8_t ringBrightness = ringIntensity;
-            ringBrightness = scale8(ringBrightness, brightness);
+
             
             // Use palette with random variation for twinkling effect
             uint8_t colorIndex = (ring * 255 / maxRings) + random8(30);
@@ -911,10 +738,9 @@ void twinklingRings(uint8_t brightness) {
 }
 
 // Wave Rings - wave traveling up or down the tree
-void waveRings(uint8_t brightness) {
+void waveRings() {
     static uint16_t waveOffset = 0;
     waveOffset += ringSpeed * 2;
-    if (waveOffset > 65535) waveOffset = 0;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -944,7 +770,7 @@ void waveRings(uint8_t brightness) {
         
         float combinedWave = wave * ringWave;
         uint8_t waveBrightness = combinedWave * ringIntensity;
-        waveBrightness = scale8(waveBrightness, brightness);
+
         
         // Use palette for color based on ring and wave position
         uint8_t colorIndex = (ring * 255 / maxRings) + (waveOffset / 256);
@@ -954,7 +780,7 @@ void waveRings(uint8_t brightness) {
 }
 
 // Single Ring Test - displays only one ring for testing tree parameters
-void singleRingTest(uint8_t brightness) {
+void singleRingTest() {
     // Clear all LEDs
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     
@@ -974,7 +800,7 @@ void singleRingTest(uint8_t brightness) {
             
             uint8_t colorIndex = (positionInRing * 255 / ledsInRing);
             uint8_t ringBrightness = ringIntensity;
-            ringBrightness = scale8(ringBrightness, brightness);
+
             
             CRGB color = ColorFromPalette(currentPalette, colorIndex, ringBrightness, LINEARBLEND);
             leds[i] = color;
@@ -983,69 +809,27 @@ void singleRingTest(uint8_t brightness) {
 }
 
 // Breathing Effect - smooth fade in/out using palette colors
-void breathingEffect(uint8_t brightness) {
-    static uint32_t lastUpdate = 0;
-    static float breathPhase = 0.0; // 0.0 to 1.0 (0 = exhaled, 1 = inhaled)
-    static float breathSpeed = 0.0;
-    static uint32_t holdStart = 0;
-    static bool isHolding = false;
-    
-    uint32_t now = millis();
-    
-    // Handle breath hold at peak
-    if (isHolding) {
-        // Calculate hold duration (breathHoldTime 0-100 maps to 0-2000ms)
-        uint32_t holdDuration = (breathHoldTime * 20);
-        
-        if (now - holdStart > holdDuration) {
-            isHolding = false;
-            breathPhase = 0.0; // Start exhaling
-        } else {
-            breathPhase = 1.0; // Keep at peak
-        }
-    } else {
-        // Update breathing phase
-        if (now - lastUpdate > 50) { // Update every 50ms
-            lastUpdate = now;
-            
-            // Base speed from breathingRate (1-100, higher = faster)
-            // Map to reasonable speed: 1 = slow (0.001), 100 = fast (0.01)
-            float baseSpeed = ((float)breathingRate / 100.0) * 0.009 + 0.001;
-            
-            // Add random variability
-            float variability = ((float)breathingVariability / 100.0) * (random8(200) - 100) / 10000.0;
-            breathSpeed = baseSpeed + variability;
-            
-            // Update breath phase
-            breathPhase += breathSpeed;
-            
-            // Check if we've reached peak
-            if (breathPhase >= 1.0) {
-                breathPhase = 1.0;
-                if (breathHoldTime > 0) {
-                    isHolding = true;
-                    holdStart = now;
-                } else {
-                    breathPhase = 0.0; // No hold, cycle immediately
-                }
-            }
-            
-            // Clamp phase
-            if (breathPhase < 0.0) breathPhase = 0.0;
-            if (breathPhase > 1.0) breathPhase = 1.0;
-        }
+void breathingEffect(uint32_t elapsedMs) {
+    static uint32_t cycleMs = 0;
+    static float tempo = 1;
+    // Half-cycle from 5 s to 0.5 s; vary the next breath once per cycle.
+    uint32_t ramp = (5000 - 45 * breathingRate) * tempo;
+    uint32_t hold = breathHoldTime * 20;
+    cycleMs += elapsedMs;
+    if (cycleMs >= 2 * ramp + hold) {
+        cycleMs %= 2 * ramp + hold;
+        tempo = 1 + (int(random8()) - 128) * breathingVariability / 25600.0f;
     }
-    
-    // Calculate brightness using smooth curve (ease in/out)
-    // Use sine wave for smooth breathing: sin(phase * PI) gives 0->1->0
-    float breathBrightness = sin(breathPhase * PI);
-    
+    float phase = cycleMs < ramp ? cycleMs / float(ramp) :
+        (cycleMs < ramp + hold ? 1.0f : (2 * ramp + hold - cycleMs) / float(ramp));
+    float breathBrightness = 0.5f - 0.5f * cosf(PI * phase);
+
     // Apply to all LEDs using palette
     for (int i = 0; i < NUM_LEDS; i++) {
         // Use palette with position-based color variation
         uint8_t colorIndex = (i * 255 / NUM_LEDS);
         uint8_t ledBrightness = breathBrightness * ringIntensity;
-        ledBrightness = scale8(ledBrightness, brightness);
+
         
         CRGB color = ColorFromPalette(currentPalette, colorIndex, ledBrightness, LINEARBLEND);
         leds[i] = color;
@@ -1188,308 +972,52 @@ CRGB hexToCRGB(String hexColor)
   return CRGB(r, g, b);
 }
 
-// Audio amplitude visualization - lights LEDs from bottom to top based on amplitude
-void audioAmplitudeEffect(uint8_t brightness) {
-  FastLED.setBrightness(brightness);
-  
-  // Get current amplitude (RMS value)
-  static float smoothedAmplitude = 0.0;
-  float amplitude = (float)getAmplitude();
-  
-  // Apply smoothing
-  smoothedAmplitude = smoothedAmplitude * audioSmoothing + amplitude * (1.0 - audioSmoothing);
-  
-  // Use configurable amplitude thresholds
-  float minAmplitude = audioMinAmplitude;
-  float maxAmplitude = audioMaxAmplitude;
-  
-  // Clamp amplitude
-  if (smoothedAmplitude < minAmplitude) smoothedAmplitude = minAmplitude;
-  if (smoothedAmplitude > maxAmplitude) smoothedAmplitude = maxAmplitude;
-  
-  // Apply normalization
-  float normalizedAmplitude = (smoothedAmplitude - minAmplitude) / (maxAmplitude - minAmplitude);
-  
-  // Use square root scaling for more linear visual response
-  // This makes the visualization more impactful and responsive
-  normalizedAmplitude = sqrt(normalizedAmplitude);
-  
-  // Apply additional scaling to make it more impactful
-  // Multiply by 1.2 to push values higher, then clamp
-  normalizedAmplitude = normalizedAmplitude * 1.2;
-  if (normalizedAmplitude > 1.0) normalizedAmplitude = 1.0;
-  
-  // Map to LED count (0 to NUM_LEDS)
-  // Start from a small baseline for quiet sounds, but make it very responsive
-  int minLEDs = NUM_LEDS / 20;  // Small baseline (5% of LEDs) for quiet sounds
-  int maxLEDs = NUM_LEDS;
-  int ledCount = minLEDs + (int)(normalizedAmplitude * (maxLEDs - minLEDs));
-  
-  // Ensure ledCount is within bounds
-  if (ledCount < 0) ledCount = 0;
-  if (ledCount > NUM_LEDS) ledCount = NUM_LEDS;
-  
-  // Clear all LEDs
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  
-  // Light up LEDs from bottom to top
-  // Use a gradient from color1 (bottom) to color2 (top)
-  for (int i = 0; i < ledCount && i < NUM_LEDS; i++) {
-    // Create gradient effect
-    uint8_t blendAmount = (ledCount > 1) ? map(i, 0, ledCount - 1, 0, 255) : 0;
-    leds[i] = blend(color1, color2, blendAmount);
-  }
-  
-  // Add a peak indicator at the top with brighter color
-  if (ledCount > 0 && ledCount < NUM_LEDS) {
-    leds[ledCount] = color3;
-  }
-  
-  // Add a subtle glow effect for the top few LEDs
-  if (ledCount > 3) {
-    int startGlow = (ledCount - 3 > 0) ? ledCount - 3 : 0;
-    for (int i = startGlow; i < ledCount && i < NUM_LEDS; i++) {
-      leds[i] = blend(leds[i], color3, 64);  // Add some color3 glow
+// A continuous, three-color VU meter. The third color marks the leading edge.
+void audioAmplitudeEffect(const AudioFrame& audio) {
+    int count = lroundf(audio.level * NUM_LEDS);
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    for (int i = 0; i < count; ++i) {
+        leds[i] = blend(color1, color2, i * 255 / NUM_LEDS);
     }
-  }
+    if (count > 0) leds[count - 1] = color3;
 }
 
-// FFT Equalizer effect - maps frequency bands to different sections of the LED strip
-void fftEqualizerEffect(uint8_t brightness) {
-  FastLED.setBrightness(brightness);
-  
-  // Get FFT bands
-  double bands[FFT_BANDS];
-  getFFTBands(bands);
-  
-  // Clear all LEDs
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  
-  // Map each band to a section of LEDs
-  int ledsPerBand = NUM_LEDS / FFT_BANDS;
-  
-  // Color palette for different frequency bands
-  // Low frequencies: red/orange, Mid: yellow/green, High: blue/purple
-  CRGB bandColors[FFT_BANDS];
-  for (int i = 0; i < FFT_BANDS; i++) {
-    if (i < FFT_BANDS / 3) {
-      // Low frequencies - red to orange
-      bandColors[i] = CHSV(map(i, 0, FFT_BANDS / 3, 0, 30), 255, 255);
-    } else if (i < 2 * FFT_BANDS / 3) {
-      // Mid frequencies - yellow to green
-      bandColors[i] = CHSV(map(i, FFT_BANDS / 3, 2 * FFT_BANDS / 3, 60, 120), 255, 255);
-    } else {
-      // High frequencies - cyan to blue to purple
-      bandColors[i] = CHSV(map(i, 2 * FFT_BANDS / 3, FFT_BANDS, 120, 200), 255, 255);
-    }
-  }
-  
-  // Draw each band
-  for (int band = 0; band < FFT_BANDS; band++) {
-    int startLED = band * ledsPerBand;
-    int endLED = (band + 1) * ledsPerBand;
-    
-    // Scale band magnitude to LED height (0 to ledsPerBand)
-    // Use more sensitive scaling for better responsiveness
-    double normalizedBand = bands[band];
-    double maxBandValue = 80.0;  // Increased max value to accommodate boosted scaling
-    if (normalizedBand > maxBandValue) normalizedBand = maxBandValue;
-    if (normalizedBand < 0) normalizedBand = 0;
-    
-    // Apply square root scaling for more linear visual response
-    // This makes smaller values more visible
-    double scaledBand = sqrt(normalizedBand / maxBandValue) * maxBandValue;
-    
-    // Map to LED height with very low threshold for maximum sensitivity
-    int minHeight = ledsPerBand / 8;  // Minimum 12.5% of band height for quiet sounds
-    int bandHeight = 0;
-    
-    if (scaledBand > 1.0) {  // Very low threshold - show something for any signal
-      // Map with minimum baseline
-      bandHeight = minHeight + (int)((scaledBand / maxBandValue) * (ledsPerBand - minHeight));
-      if (bandHeight > ledsPerBand) bandHeight = ledsPerBand;
-      if (bandHeight < minHeight) bandHeight = minHeight;
-    } else if (scaledBand > 0.1) {
-      // Even for very quiet sounds, show minimum height
-      bandHeight = minHeight;
-    }
-    
-    // Draw the band from bottom to top
-    for (int i = 0; i < bandHeight && (startLED + i) < NUM_LEDS && (startLED + i) < endLED; i++) {
-      leds[startLED + i] = bandColors[band];
-    }
-    
-    // Add a peak indicator
-    if (bandHeight > 0 && bandHeight < ledsPerBand && (startLED + bandHeight) < NUM_LEDS) {
-      leds[startLED + bandHeight] = blend(bandColors[band], CRGB::White, 128);
-    }
-  }
-}
-
-// Audio Color Spectrum Effect - Uses amplitude to create a dynamic color-shifting effect
-void audioColorSpectrumEffect(uint8_t brightness) {
-  FastLED.setBrightness(brightness);
-  
-  static uint8_t baseHue = 0;  // Base hue that shifts with amplitude
-  static float smoothedAmplitude = 0.0;  // Smoothed amplitude for smoother transitions
-  static uint32_t lastSparkleTime = 0;  // For sparkle timing
-  static int sparklePositions[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};  // Track sparkle positions (-1 = inactive)
-  static uint8_t sparkleHues[10] = {0};  // Track sparkle colors
-  
-  // Get current amplitude (RMS value)
-  float amplitude = (float)getAmplitude();
-  
-  // Smooth the amplitude using configurable smoothing
-  smoothedAmplitude = smoothedAmplitude * audioSmoothing + amplitude * (1.0 - audioSmoothing);
-  
-  // Normalize amplitude using configurable thresholds
-  float minAmplitude = audioMinAmplitude;
-  float maxAmplitude = audioMaxAmplitude;
-  if (smoothedAmplitude < minAmplitude) smoothedAmplitude = minAmplitude;
-  if (smoothedAmplitude > maxAmplitude) smoothedAmplitude = maxAmplitude;
-  
-  float normalizedAmplitude = (smoothedAmplitude - minAmplitude) / (maxAmplitude - minAmplitude);
-  normalizedAmplitude = sqrt(normalizedAmplitude);  // Square root for better visual response
-  
-  // Map amplitude to hue shift using configurable color speed
-  // Higher amplitude = faster color shifting
-  uint8_t hueShift = (uint8_t)(normalizedAmplitude * (audioColorSpeed / 10.0));  // Scale color speed
-  baseHue += hueShift;
-  
-  // Calculate the number of LEDs to light based on amplitude
-  int minLEDs = NUM_LEDS / 10;  // 10% baseline
-  int maxLEDs = NUM_LEDS;
-  int ledCount = minLEDs + (int)(normalizedAmplitude * (maxLEDs - minLEDs));
-  if (ledCount > NUM_LEDS) ledCount = NUM_LEDS;
-  
-  // Fade all LEDs slightly for trailing effect
-  fadeToBlackBy(leds, NUM_LEDS, 20);
-  
-  // Create a pulsing wave effect that travels up the tree
-  // Wave speed uses configurable parameter
-  static float wavePosition = 0.0;
-  float waveSpeedBase = 0.05;
-  float waveSpeedMultiplier = (audioWaveSpeed / 100.0) * 0.3;  // Scale wave speed
-  wavePosition += waveSpeedBase + (normalizedAmplitude * waveSpeedMultiplier);
-  if (wavePosition > 1.0) wavePosition -= 1.0;
-  
-  // Draw the main color wave
-  for (int i = 0; i < ledCount && i < NUM_LEDS; i++) {
-    // Calculate position in wave (0.0 to 1.0)
-    float ledPos = (float)i / (float)NUM_LEDS;
-    
-    // Create wave pattern using sine
-    float wavePhase = (ledPos + wavePosition) * 2.0 * PI;
-    float waveIntensity = (sin(wavePhase) + 1.0) / 2.0;  // 0.0 to 1.0
-    
-    // Calculate hue based on position and amplitude
-    // Base hue shifts with amplitude, plus position-based variation
-    uint8_t hue = baseHue + (uint8_t)(ledPos * 60.0) + (uint8_t)(normalizedAmplitude * 40.0);
-    
-    // Calculate saturation - higher amplitude = more saturated
-    uint8_t saturation = 200 + (uint8_t)(normalizedAmplitude * 55.0);
-    
-    // Calculate brightness - use wave intensity and amplitude
-    uint8_t value = (uint8_t)(waveIntensity * 200.0 * (0.5 + normalizedAmplitude * 0.5));
-    value = constrain(value, 50, 255);  // Keep it visible
-    
-    // Create color
-    CRGB color = CHSV(hue, saturation, value);
-    
-    // Blend with existing color for smooth transitions
-    leds[i] = blend(leds[i], color, 200);
-  }
-  
-  // Add sparkles that react to amplitude peaks
-  if (normalizedAmplitude > 0.3) {
-    // More sparkles with higher amplitude
-    int sparkleCount = (int)(normalizedAmplitude * 8.0);
-    if (sparkleCount > 8) sparkleCount = 8;
-    
-    for (int s = 0; s < sparkleCount; s++) {
-      // Randomly add new sparkles
-      if (random8() < 5) {
-        sparklePositions[s] = random16(NUM_LEDS);
-        sparkleHues[s] = baseHue + random8(60);  // Random hue near base
-      }
-      
-      // Draw sparkle
-      if (sparklePositions[s] >= 0 && sparklePositions[s] < NUM_LEDS) {
-        // Scale brightness properly - use 200 instead of 255 for sparkles
-        uint8_t sparkleBrightness = scale8(200, brightness);
-        leds[sparklePositions[s]] = CHSV(sparkleHues[s], 200, sparkleBrightness);
-        
-        // Fade out sparkles over time
-        if (random8() < 10) {
-          sparklePositions[s] = -1;  // Remove sparkle
+void fftEqualizerEffect(const AudioFrame& audio) {
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    for (int band = 0; band < FFT_BANDS; ++band) {
+        int first = band * NUM_LEDS / FFT_BANDS;
+        int end = (band + 1) * NUM_LEDS / FFT_BANDS;
+        int lit = lroundf(audio.bands[band] * (end - first));
+        for (int i = 0; i < lit; ++i) {
+            leds[first + i] = CHSV(band * 210 / (FFT_BANDS - 1), i == lit - 1 ? 130 : 255, 255);
         }
-      }
     }
-  }
-  
-  // Add a bright peak indicator at the top when amplitude is high
-  if (normalizedAmplitude > 0.7 && ledCount > NUM_LEDS * 0.9) {
-    // Create a bright flash at the top
-    for (int i = NUM_LEDS - 5; i < NUM_LEDS; i++) {
-      if (i >= 0) {
-        // Scale brightness properly
-        uint8_t peakBrightness = scale8(200, brightness);  // Use 200 instead of 255
-        CRGB peakColor = CHSV(baseHue + 128, 255, peakBrightness);  // Complementary color
-        leds[i] = blend(leds[i], peakColor, 150);
-      }
-    }
-  }
-  
-  // Add a subtle brightness gradient from bottom to top (bottom slightly dimmer)
-  for (int i = 0; i < NUM_LEDS; i++) {
-    float gradientPos = (float)i / (float)NUM_LEDS;
-    // Slightly dim the bottom LEDs for depth effect
-    if (gradientPos < 0.3) {
-      leds[i].fadeToBlackBy(30);  // Fade bottom 30% slightly
-    }
-  }
 }
 
-// Calculate auto brightness based on amplitude
-// Maps amplitude between minAmplitude and maxAmplitude to brightness between minBrightness and maxBrightness
-uint8_t calculateAutoBrightness(uint8_t baseBrightness) {
-  // If auto brightness is disabled, return the base brightness
-  if (!autoBrightnessEnabled) {
-    return baseBrightness;
-  }
-  
-  // Get current amplitude
-  float amplitude = (float)getAmplitude();
-  
-  // Clamp amplitude to the configured range
-  if (amplitude < autoBrightnessMinAmplitude) {
-    amplitude = autoBrightnessMinAmplitude;
-  }
-  if (amplitude > autoBrightnessMaxAmplitude) {
-    amplitude = autoBrightnessMaxAmplitude;
-  }
-  
-  // Normalize amplitude to 0.0-1.0 range
-  float amplitudeRange = autoBrightnessMaxAmplitude - autoBrightnessMinAmplitude;
-  if (amplitudeRange <= 0.0) {
-    // If range is invalid, return min brightness
-    return autoBrightnessMinBrightness;
-  }
-  
-  float normalizedAmplitude = (amplitude - autoBrightnessMinAmplitude) / amplitudeRange;
-  
-  // Map normalized amplitude to brightness range
-  float brightnessRange = (float)autoBrightnessMaxBrightness - (float)autoBrightnessMinBrightness;
-  float calculatedBrightness = (float)autoBrightnessMinBrightness + (normalizedAmplitude * brightnessRange);
-  
-  // Clamp to ensure we never go below min or above max
-  uint8_t result = (uint8_t)calculatedBrightness;
-  if (result < autoBrightnessMinBrightness) {
-    result = autoBrightnessMinBrightness;
-  }
-  if (result > autoBrightnessMaxBrightness) {
-    result = autoBrightnessMaxBrightness;
-  }
-  
-  return result;
+// Lay bass, mids and treble up the tree, crossfading between regions.
+void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs) {
+    static float hue = 0, phase = 0;
+    float seconds = elapsedMs * 0.001f;
+    hue = fmodf(hue + seconds * audioColorSpeed * audio.level, 256);
+    phase = fmodf(phase + seconds * audioWaveSpeed * 2, 256);
+    float regions[3] = {};
+    for (int b = 0; b < FFT_BANDS; ++b) {
+        int region = b < 5 ? 0 : (b < 12 ? 1 : 2);
+        regions[region] = fmaxf(regions[region], audio.bands[b]);
+    }
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        float pos = 2.0f * i / (NUM_LEDS - 1);
+        int from = pos < 1 ? 0 : 1;
+        float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
+        uint8_t wave = sin8(uint8_t(i * 512 / NUM_LEDS - int(phase)));
+        leds[i] = CHSV(uint8_t(int(hue) + i * 160 / NUM_LEDS), 225, level * (100 + scale8(wave, 155)));
+    }
+}
+
+uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms) {
+    if (!autoBrightnessEnabled) return baseBrightness;
+    float span = fmaxf(1, autoBrightnessMaxAmplitude - autoBrightnessMinAmplitude);
+    float level = constrain((rms - autoBrightnessMinAmplitude) / span, 0.0f, 1.0f);
+    uint8_t gain = autoBrightnessMinBrightness + level * (autoBrightnessMaxBrightness - autoBrightnessMinBrightness);
+    return (baseBrightness * gain + 127) / 255;
 }
