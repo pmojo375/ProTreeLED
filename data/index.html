@@ -105,6 +105,7 @@
             </select>
               <button id="applyMode">Apply</button>
             </div>
+            <p class="hint" id="activeMode" role="status">Reading active mode…</p>
             <div>
               <div class="setting-line"><label for="brightness">Brightness</label><span class="setting-value" id="brightnessValue">128</span></div>
               <input type="range" id="brightness" data-key="Brightness" min="0" max="255" step="1" value="128">
@@ -388,6 +389,7 @@
       field => [field.dataset.key, field]));
     const modeSections = controls.querySelectorAll('[data-modes]');
     let socket;
+    let confirmationTimer;
 
     function showMode(value) {
       for (const section of modeSections) {
@@ -444,6 +446,9 @@
           displayValue(field);
         }
         if (type === 'Mode') {
+          clearTimeout(confirmationTimer);
+          byId('applyMode').disabled = false;
+          byId('activeMode').textContent = 'Active: ' + field.selectedOptions[0].textContent;
           showMode(value);
           controls.disabled = false;
           byId('status').textContent = 'Connected';
@@ -451,6 +456,8 @@
         }
       };
       socket.onclose = () => {
+        clearTimeout(confirmationTimer);
+        byId('activeMode').textContent = 'Reading active mode…';
         controls.disabled = true;
         byId('micRMSValue').textContent = '—';
         byId('calibrationRms').textContent = '—';
@@ -462,7 +469,11 @@
 
     byId('applyMode').onclick = () => {
       const mode = byId('mode').value;
-      if (send('Mode', mode)) showMode(mode);
+      if (!send('Mode', mode)) return;
+      byId('applyMode').disabled = true;
+      byId('activeMode').textContent = 'Waiting for controller…';
+      // Older firmware reports its current mode only when a client connects.
+      confirmationTimer = setTimeout(() => socket.close(), 1500);
     };
     byId('applyPalette').onclick = () => send('Palette', byId('palette').value);
 
