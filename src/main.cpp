@@ -1,3 +1,4 @@
+#include "ringCalibration.h"
 #include <Arduino.h>
 #include <wifi_config.h>
 #include <ArduinoOTA.h>
@@ -19,6 +20,7 @@ FASTLED_USING_NAMESPACE
 void ledControlTask(void *parameter) {
   uint32_t lastFrame = millis();
   uint32_t interval = 0;
+  int previousMode = -1;
   for (;;) {
     uint32_t now = millis();
     uint32_t elapsed = now - lastFrame;
@@ -29,10 +31,16 @@ void ledControlTask(void *parameter) {
     lastFrame = now;
     const int selected = mode;
     interval = 1000 / (fps + random16(fpsVariability));
-    if (selected >= 10 && selected <= 16) prepareRingMap();
+    if ((selected >= 10 && selected <= 16) || selected == 21 || selected == 22) prepareRingMap();
     const AudioFrame audio = latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
+    if (previewCalibration()) {
+      FastLED.setBrightness(brightness);
+      FastLED.show();
+      vTaskDelay(1);
+      continue;
+    }
     if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
         chooseNextColorPalette(gTargetPalette);
@@ -86,6 +94,10 @@ void ledControlTask(void *parameter) {
     } else if (selected == 20) {
       // Spectrum waves across bass, midrange and treble regions
       audioColorSpectrumEffect(audio, elapsed);
+    } else if (selected == 21) {
+      snowfallEffect(elapsed);
+    } else if (selected == 22) {
+      bassRippleEffect(audio, elapsed, previousMode != selected);
     } else if (selected == 7) {
       // Illuminate the half-open range [start, end).
       fill_solid(leds, NUM_LEDS, CRGB::Black);
@@ -100,6 +112,7 @@ void ledControlTask(void *parameter) {
     } else if (selected == 8) {
       drawGroups();
     }
+    previousMode = selected;
     FastLED.show();
     vTaskDelay(1);
   }

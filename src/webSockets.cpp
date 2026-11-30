@@ -1,3 +1,4 @@
+#include "ringCalibration.h"
 #include <webSockets.h>
 #include <bitset>
 #include <map>
@@ -185,7 +186,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 20L);
+      mode = constrain(value.toInt(), 0L, 22L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
     } else if (type == "Increment gHue") {
       if (value == "true") {
@@ -486,5 +487,6 @@ void setupWebSockets() {
   });
 
   // Start the server
+  setupRingCalibration();
   server.begin();
 }
