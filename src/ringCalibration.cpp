@@ -90,7 +90,6 @@ void setupRingCalibration() {
         prefs.getBytes("ends", ends, bytes) == bytes && valid(ends, bytes / sizeof(uint16_t)))
       count = bytes / sizeof(uint16_t);
   }
-  server.on("/rings", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(LittleFS, "/rings.html", "text/html"); });
   server.on("/rings/state", HTTP_GET, state);
   server.on("/rings/save", HTTP_POST, save);
   server.on("/rings/preview", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -103,4 +102,6 @@ void setupRingCalibration() {
     portEXIT_CRITICAL(&lock);
     r->send(200, "text/plain", "OK");
   });
+  // Register the page last: ESPAsyncWebServer also matches its child paths.
+  server.on("/rings", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(LittleFS, "/rings.html", "text/html"); });
 }
