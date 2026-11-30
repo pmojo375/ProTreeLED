@@ -3,23 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#143b32">
+  <meta name="theme-color" content="#132720">
   <title>ProTreeLED · Tree controls</title>
   <style>
     :root {
-      color-scheme: light;
-      --ink: #15392f;
-      --muted: #53685f;
-      --pine: #166048;
-      --line: #d5ded6;
+      color-scheme: dark;
+      --ink: #e8f3ec;
+      --muted: #aec2b8;
+      --accent: #82dfad;
+      --field: #101a14;
+      --line: #374c42;
       font: 100%/1.5 system-ui, sans-serif;
       color: var(--ink);
-      background: #f3f4ec;
-      accent-color: var(--pine);
+      background: #0e1411;
+      accent-color: var(--accent);
     }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    header { background: #143b32; color: #fffdf1; border-bottom: 4px solid #d4aa5d; }
+    header { background: #132720; color: var(--ink); border-bottom: 4px solid #d4aa5d; }
     .wrap { width: min(100% - 2rem, 60rem); margin-inline: auto; }
     header .wrap, footer, .row, .setting-line { display: flex; align-items: center; gap: .75rem; }
     header .wrap { justify-content: space-between; padding-block: 1.25rem; flex-wrap: wrap; }
@@ -33,21 +34,21 @@
     fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin-top: 1.25rem; }
     .stack { display: grid; align-content: start; gap: 1rem; min-width: 0; }
-    section, details { background: #fffef8; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: .85rem; }
-    .primary { border-top: .3rem solid var(--pine); }
+    section, details { background: #19231e; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: .85rem; }
+    .primary { border-top: .3rem solid var(--accent); }
     section > * + *, details[open] > * + * { margin-top: .85rem; }
     summary { cursor: pointer; padding-block: .15rem; }
     label { font-weight: 560; }
     .row > input, .row > select { flex: 1; min-width: 0; }
     button, input, select { font: inherit; }
     button, select, input[type=text], input[type=number], input[type=color] { min-height: 44px; border-radius: .45rem; }
-    select, input[type=text], input[type=number] { border: 1px solid #9aaea2; background: white; color: var(--ink); padding: .45rem .6rem; width: 100%; }
-    button { cursor: pointer; padding: .45rem .95rem; background: var(--pine); border: 1px solid transparent; color: white; font-weight: 630; }
+    select, input[type=text], input[type=number] { border: 1px solid #728a7b; background: var(--field); color: var(--ink); padding: .45rem .6rem; width: 100%; }
+    button { cursor: pointer; padding: .45rem .95rem; background: var(--accent); border: 1px solid transparent; color: var(--field); font-weight: 630; }
     button:disabled, fieldset:disabled button { cursor: default; opacity: .55; }
-    :focus-visible { outline: 3px solid #b46312; outline-offset: 2px; }
+    :focus-visible { outline: 3px solid #ffcb75; outline-offset: 2px; }
     .setting-line { justify-content: space-between; }
     .setting-value, #micRMSValue, .hex { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-    .setting-value { background: #e7efe5; border-radius: .35rem; padding: .05rem .5rem; }
+    .setting-value { background: #2a3b31; border-radius: .35rem; padding: .05rem .5rem; }
     input[type=range] { width: 100%; margin: 0; height: 36px; display: block; }
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; }
     .toggle { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
@@ -55,13 +56,13 @@
     .colors, .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     .color-slot { min-width: 0; }
     .picker { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
-    input[type=color] { width: 48px; padding: .1rem; border: 1px solid var(--line); background: white; }
+    input[type=color] { width: 48px; padding: .1rem; border: 1px solid var(--line); background: var(--field); }
     .presets { display: flex; flex-wrap: wrap; margin-top: .25rem; }
     .swatch { display: grid; place-items: center; width: 32px; min-height: 40px; background: transparent; padding: 0; }
-    .swatch::before { content: ''; width: 21px; height: 21px; border-radius: 50%; border: 1px solid #0004; background: var(--swatch); }
+    .swatch::before { content: ''; width: 21px; height: 21px; border-radius: 50%; border: 1px solid #aabbb1; background: var(--swatch); }
     .swatch[aria-pressed=true]::before { outline: 2px solid var(--ink); outline-offset: 2px; }
     footer { flex-wrap: wrap; padding-block: 1rem 1.5rem; }
-    footer a { color: var(--pine); padding-block: .5rem; }
+    footer a { color: var(--accent); padding-block: .5rem; }
     [hidden] { display: none !important; }
     @media (max-width: 44rem) { .columns { grid-template-columns: 1fr; } }
     @media (max-width: 34rem) { .colors { grid-template-columns: 1fr; } }
