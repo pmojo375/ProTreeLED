@@ -25,13 +25,21 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
   const float dt = realDt * (0.6f + ringSpeed * 0.08f);
   clock = fmodf(clock + dt, 3600.f);
   if (selected == 25 || selected == 26) {
-    if (reset || rotationSpeedDegPerSec == 0.0f)
+    // Each helix strand wraps its own phase at one turn so neither jumps when
+    // the shared rotation phase passes 360 degrees.
+    constexpr float kStrandBRatio = 0.11f / 0.14f;
+    if (reset || rotationSpeedDegPerSec == 0.0f) {
       rotationPhaseDeg = 0.0f;
-    else
-      rotationPhaseDeg =
-          fmodf(rotationPhaseDeg + realDt * rotationSpeedDegPerSec, 360.0f);
+      helixSpinTurns = 0.0f;
+      helixSpinBTurns = 0.0f;
+    } else {
+      const float deltaDeg = realDt * rotationSpeedDegPerSec;
+      rotationPhaseDeg = fmodf(rotationPhaseDeg + deltaDeg, 360.0f);
+      helixSpinTurns = fmodf(helixSpinTurns + deltaDeg / 360.0f, 1.0f);
+      helixSpinBTurns =
+          fmodf(helixSpinBTurns + deltaDeg * kStrandBRatio / 360.0f, 1.0f);
+    }
     helixBaseTurns = baseRotationDeg / 360.0f;
-    helixSpinTurns = rotationPhaseDeg / 360.0f;
     const float planeRad =
         (baseRotationDeg + rotationPhaseDeg) * SpatialRotation::kDegToRad;
     nx = cosf(planeRad);
@@ -90,7 +98,7 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
   if (selected == 25) {
     const float turns = p.angle / 65536.f + helixBaseTurns - y * 1.5f;
     a = glow(remainderf(turns + helixSpinTurns, 1), .09f);
-    b = glow(remainderf(turns + .5f - helixSpinTurns * (0.11f / 0.14f), 1),
+    b = glow(remainderf(turns + .5f - helixSpinBTurns, 1),
              .09f);
   } else if (selected == 26) {
     a = glow(x * nx + z * nz, planeWidth);

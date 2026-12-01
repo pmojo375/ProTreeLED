@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <initializer_list>
 
@@ -110,8 +111,34 @@ static void testRotationMathAndModes() {
   assert(effects.sample(h0).first == 0);
 }
 
+static void testHelixStrandsStayContinuousAcrossWrap() {
+  SpatialEffects effects;
+  effects.advance(25, 0, 5, 16, 0.0f, 65, 0.0f, 50.0f);
+  SpatialLevels previous[72]{};
+  int maxJumpA = 0, maxJumpB = 0;
+  // 50 deg/s crosses the 360 deg phase wrap after 7.2 s; 12 s covers it twice over the probe ring.
+  for (int step = 0; step < 600; ++step) {
+    effects.advance(25, 20, 5, 16, 0.0f, 65, 0.0f, 50.0f);
+    for (int k = 0; k < 72; ++k) {
+      SpatialPoint p{};
+      p.status = 2;
+      p.y = 3000;
+      p.angle = uint16_t(k * 65536 / 72);
+      const SpatialLevels now = effects.sample(p);
+      if (step > 0) {
+        maxJumpA = std::max(maxJumpA, std::abs(int(now.first) - int(previous[k].first)));
+        maxJumpB = std::max(maxJumpB, std::abs(int(now.second) - int(previous[k].second)));
+      }
+      previous[k] = now;
+    }
+  }
+  assert(maxJumpA < 40);
+  assert(maxJumpB < 40);
+}
+
 int main() {
   testRotationMathAndModes();
+  testHelixStrandsStayContinuousAcrossWrap();
   SpatialPoint tree[500]{};
   for (int i = 0; i < 500; i++) {
     float h = i / 499.f, a = i * .21f, r = 3000 * (1 - h);
