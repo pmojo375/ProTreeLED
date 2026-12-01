@@ -103,11 +103,11 @@ void colorWaves(bool increment_gHue);
 
 void twinklingStars(CRGB color1);
 
-void candyCane(CRGB color1, CRGB color2);
+void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs = 33, bool entering = false);
 
 void risingSparklesEffect();
 
-void auroraBorealis();
+void auroraBorealis(uint32_t elapsedMs = 33, bool entering = false);
 
 // Ring-based pattern functions
 int getRingForLED(int ledIndex);
@@ -119,12 +119,12 @@ void snowfallEffect(uint32_t elapsedMs);
 void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering);
 void prepareRingMap();
 void invalidateRingMap(); // Call this when ring parameters change
-void spiralRings();
+void spiralRings(uint32_t elapsedMs = 33, bool entering = false);
 void expandingRings();
 void chasingRings();
-void gradientRings();
+void gradientRings(uint32_t elapsedMs = 33, bool entering = false);
 void twinklingRings();
-void waveRings();
+void waveRings(uint32_t elapsedMs = 33, bool entering = false);
 
 void singleRingTest();
 void breathingEffect(uint32_t elapsedMs);
@@ -159,8 +159,8 @@ CRGB hexToCRGB(String hexColor);
 
 // Audio visualization functions
 void audioAmplitudeEffect(const AudioFrame& audio);
-void fftEqualizerEffect(const AudioFrame& audio);
-void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs);
+void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs = 33, bool entering = false);
+void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering = false);
 
 // Auto brightness function
 uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms);

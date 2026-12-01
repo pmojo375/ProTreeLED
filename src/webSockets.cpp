@@ -1,4 +1,5 @@
 #include "spatialMap.h"
+#include "spatialRotation.h"
 #include "ringCalibration.h"
 #include <webSockets.h>
 #include <bitset>
@@ -174,6 +175,12 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String((int)autoBrightnessMinAmplitude) + "\"}");
     client->text("{\"type\":\"Auto Brightness Max Amplitude\",\"value\":\"" +
                          String((int)autoBrightnessMaxAmplitude) + "\"}");
+    client->text("{\"type\":\"Global Mapping Rotation\",\"value\":\"" +
+                         String(getGlobalMappingRotation()) + "\"}");
+    client->text("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
+                         String(getModeBaseRotation(mode)) + "\"}");
+    client->text("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
+                         String(getModeRotationSpeed(mode)) + "\"}");
   } else if (type == WS_EVT_DISCONNECT) {
     partial.erase(client->id());
     Serial.println("WebSocket client disconnected");
@@ -183,14 +190,21 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     String type = jsonDoc["type"];    // Get the type of message
     String value = jsonDoc["value"];  // Get the value
+    const bool persist = jsonDoc["persist"].isNull() || jsonDoc["persist"].as<bool>();
 
-    broadcastLog("Type: " + type);
-    broadcastLog("Value: " + value);
+    if (persist) {
+      broadcastLog("Type: " + type);
+      broadcastLog("Value: " + value);
+    }
 
     // Act based on the type of message
     if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, 29L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
+      sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
+                           String(getModeBaseRotation(mode)) + "\"}");
+      sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
+                           String(getModeRotationSpeed(mode)) + "\"}");
     } else if (type == "Increment gHue") {
       if (value == "true") {
         inc_gHueState = true;
@@ -383,6 +397,41 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       // Ensure max is not less than min
       if (autoBrightnessMaxAmplitude < autoBrightnessMinAmplitude) {
         autoBrightnessMaxAmplitude = autoBrightnessMinAmplitude;
+      }
+    } else if (type == "Global Mapping Rotation") {
+      setGlobalMappingRotation(SpatialRotation::clampDegrees180(value.toInt()), persist);
+      if (persist) {
+        sendMessageToClients("{\"type\":\"Global Mapping Rotation\",\"value\":\"" +
+                             String(getGlobalMappingRotation()) + "\"}");
+      }
+    } else if (type == "Mode Base Rotation") {
+      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
+      if (targetMode < 0) targetMode = 0;
+      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      setModeBaseRotation(targetMode, SpatialRotation::clampDegrees180(value.toInt()), persist);
+      if (persist && targetMode == mode) {
+        sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
+                             String(getModeBaseRotation(mode)) + "\"}");
+      }
+    } else if (type == "Mode Rotation Speed") {
+      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
+      if (targetMode < 0) targetMode = 0;
+      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      setModeRotationSpeed(targetMode, SpatialRotation::clampRotationSpeed(value.toInt()), persist);
+      if (persist && targetMode == mode) {
+        sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
+                             String(getModeRotationSpeed(mode)) + "\"}");
+      }
+    } else if (type == "Reset Mode Rotation") {
+      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
+      if (targetMode < 0) targetMode = 0;
+      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      resetModeRotation(targetMode, true);
+      if (targetMode == mode) {
+        sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
+                             String(getModeBaseRotation(mode)) + "\"}");
+        sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
+                             String(getModeRotationSpeed(mode)) + "\"}");
       }
     }
 

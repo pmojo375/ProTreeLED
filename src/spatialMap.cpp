@@ -1,6 +1,8 @@
 #include <WiFi.h>
+#include <Preferences.h>
 #include "spatialMap.h"
 #include "spatialCodec.h"
+#include "spatialRotation.h"
 #include "webSockets.h"
 #include <atomic>
 #include <esp_ota_ops.h>
@@ -8,9 +10,18 @@
 namespace {
 constexpr char path[] = "/xyz.t3d", staging[] = "/xyz.tmp";
 constexpr size_t mapBytes = 12 + 8 * NUM_LEDS;
+SpatialPoint rawPoints[NUM_LEDS];
 SpatialPoint points[NUM_LEDS];
 SemaphoreHandle_t mapMutex;
 bool mapReady;
+Preferences spatialPrefs;
+bool spatialPrefsReady;
+std::atomic<int16_t> globalMappingRotation{0};
+int16_t savedGlobalMappingRotation = 0;
+std::atomic<int16_t> modeBaseRotation[SpatialRotation::kNumModes];
+std::atomic<int16_t> modeRotationSpeed[SpatialRotation::kNumModes];
+int16_t savedModeBaseRotation[SpatialRotation::kNumModes]{};
+int16_t savedModeRotationSpeed[SpatialRotation::kNumModes]{};
 std::atomic<uint32_t> frameUs{0}, frameCount{0};
 AsyncWebServerRequest *writer;
 bool uploadComplete;
@@ -18,9 +29,18 @@ portMUX_TYPE scanLock = portMUX_INITIALIZER_UNLOCKED;
 uint32_t owner, refreshed, sequence, applied;
 int scanIndex = -1, scanBrightness;
 
+void rebuildUserFrameLocked() {
+  const float deg = float(globalMappingRotation.load());
+  for (int i = 0; i < NUM_LEDS; ++i)
+    points[i] = SpatialRotation::rotatePoint(rawPoints[i], deg);
+}
 bool readMap(const char *name, bool install) {
   File f = LittleFS.open(name, "r");
-  return f && SpatialCodec::decode(f, NUM_LEDS, install ? points : nullptr);
+  if (!f || !SpatialCodec::decode(f, NUM_LEDS, install ? rawPoints : nullptr))
+    return false;
+  if (install)
+    rebuildUserFrameLocked();
+  return true;
 }
 bool integer(AsyncWebServerRequest *r, const char *key, long lo, long hi,
              long &value) {
@@ -137,10 +157,118 @@ void recordSpatialFrame(uint32_t us) {
   frameUs = us;
   frameCount++;
 }
+int getGlobalMappingRotation() { return globalMappingRotation.load(); }
+void setGlobalMappingRotation(int degrees, bool persist) {
+  const int16_t clamped = int16_t(SpatialRotation::clampDegrees180(degrees));
+  if (!mapMutex) {
+    globalMappingRotation.store(clamped);
+    return;
+  }
+  xSemaphoreTake(mapMutex, portMAX_DELAY);
+  const bool changed = globalMappingRotation.exchange(clamped) != clamped;
+  if (mapReady && changed)
+    rebuildUserFrameLocked();
+  if (persist && spatialPrefsReady && clamped != savedGlobalMappingRotation) {
+    if (spatialPrefs.putShort("globalRot", clamped) == sizeof(int16_t))
+      savedGlobalMappingRotation = clamped;
+  }
+  xSemaphoreGive(mapMutex);
+}
+int getModeBaseRotation(int mode) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes ||
+      !SpatialRotation::modeSupportsRotation(mode))
+    return 0;
+  return modeBaseRotation[mode].load();
+}
+void setModeBaseRotation(int mode, int degrees, bool persist) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes ||
+      !SpatialRotation::modeSupportsRotation(mode))
+    return;
+  const int16_t clamped = int16_t(SpatialRotation::clampDegrees180(degrees));
+  modeBaseRotation[mode].store(clamped);
+  if (persist && spatialPrefsReady && mapMutex) {
+    xSemaphoreTake(mapMutex, portMAX_DELAY);
+    if (savedModeBaseRotation[mode] != clamped) {
+      savedModeBaseRotation[mode] = clamped;
+      spatialPrefs.putBytes("modeBase", savedModeBaseRotation,
+                            sizeof(savedModeBaseRotation));
+    }
+    xSemaphoreGive(mapMutex);
+  }
+}
+int getModeRotationSpeed(int mode) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes ||
+      !SpatialRotation::modeSupportsRotation(mode))
+    return 0;
+  return modeRotationSpeed[mode].load();
+}
+void setModeRotationSpeed(int mode, int degPerSec, bool persist) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes ||
+      !SpatialRotation::modeSupportsRotation(mode))
+    return;
+  const int16_t clamped =
+      int16_t(SpatialRotation::clampRotationSpeed(degPerSec));
+  modeRotationSpeed[mode].store(clamped);
+  if (persist && spatialPrefsReady && mapMutex) {
+    xSemaphoreTake(mapMutex, portMAX_DELAY);
+    if (savedModeRotationSpeed[mode] != clamped) {
+      savedModeRotationSpeed[mode] = clamped;
+      spatialPrefs.putBytes("modeSpeed", savedModeRotationSpeed,
+                            sizeof(savedModeRotationSpeed));
+    }
+    xSemaphoreGive(mapMutex);
+  }
+}
+void resetModeRotation(int mode, bool persist) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes ||
+      !SpatialRotation::modeSupportsRotation(mode))
+    return;
+  setModeBaseRotation(mode, 0, persist);
+  setModeRotationSpeed(mode, SpatialRotation::defaultModeRotationSpeed(mode),
+                       persist);
+}
 void setupSpatialMap() {
   mapMutex = xSemaphoreCreateMutex();
   if (!mapMutex)
     return;
+  for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
+    const int16_t defSpeed =
+        int16_t(SpatialRotation::defaultModeRotationSpeed(m));
+    savedModeBaseRotation[m] = 0;
+    savedModeRotationSpeed[m] = defSpeed;
+    modeBaseRotation[m].store(0);
+    modeRotationSpeed[m].store(defSpeed);
+  }
+  spatialPrefsReady = spatialPrefs.begin("tree-spatial", false);
+  if (spatialPrefsReady) {
+    const int16_t savedGlobal = int16_t(
+        SpatialRotation::clampDegrees180(spatialPrefs.getShort("globalRot", 0)));
+    savedGlobalMappingRotation = savedGlobal;
+    globalMappingRotation.store(savedGlobal);
+    if (spatialPrefs.isKey("modeBase") &&
+        spatialPrefs.getBytesLength("modeBase") == sizeof(savedModeBaseRotation) &&
+        spatialPrefs.getBytes("modeBase", savedModeBaseRotation,
+                              sizeof(savedModeBaseRotation)) ==
+            sizeof(savedModeBaseRotation)) {
+      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
+        savedModeBaseRotation[m] = int16_t(
+            SpatialRotation::clampDegrees180(savedModeBaseRotation[m]));
+        modeBaseRotation[m].store(savedModeBaseRotation[m]);
+      }
+    }
+    if (spatialPrefs.isKey("modeSpeed") &&
+        spatialPrefs.getBytesLength("modeSpeed") ==
+            sizeof(savedModeRotationSpeed) &&
+        spatialPrefs.getBytes("modeSpeed", savedModeRotationSpeed,
+                              sizeof(savedModeRotationSpeed)) ==
+            sizeof(savedModeRotationSpeed)) {
+      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
+        savedModeRotationSpeed[m] = int16_t(
+            SpatialRotation::clampRotationSpeed(savedModeRotationSpeed[m]));
+        modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
+      }
+    }
+  }
   LittleFS.remove(staging);
   mapReady = readMap(path, true);
   server.on("/xyz-command", HTTP_POST, command);
@@ -156,6 +284,7 @@ void setupSpatialMap() {
     d["device"] = WiFi.macAddress();
     d["pixels"] = NUM_LEDS;
     d["valid"] = mapReady;
+    d["rotation"] = getGlobalMappingRotation();
     d["heap"] = ESP.getFreeHeap();
     d["minHeap"] = ESP.getMinFreeHeap();
     d["firmware"] = ESP.getSketchSize();
@@ -165,6 +294,28 @@ void setupSpatialMap() {
     d["frameUs"] = frameUs.load();
     d["frames"] = frameCount.load();
     d["uptimeMs"] = millis();
+    String json;
+    serializeJson(d, json);
+    r->send(200, "application/json", json);
+  });
+  server.on("/xyz-rotation", HTTP_POST, [](AsyncWebServerRequest *r) {
+    long rot;
+    if (!integer(r, "rotation", -180, 180, rot)) {
+      r->send(400, "text/plain", "Rotation must be an integer from -180 to 180.");
+      return;
+    }
+    bool persist = true;
+    if (r->hasParam("persist", true)) {
+      String p = r->getParam("persist", true)->value();
+      persist = !(p == "0" || p == "false");
+    }
+    setGlobalMappingRotation(int(rot), persist);
+    if (persist) {
+      sendMessageToClients("{\"type\":\"Global Mapping Rotation\",\"value\":\"" +
+                           String(getGlobalMappingRotation()) + "\"}");
+    }
+    JsonDocument d;
+    d["rotation"] = getGlobalMappingRotation();
     String json;
     serializeJson(d, json);
     r->send(200, "application/json", json);
@@ -202,7 +353,9 @@ void setupSpatialMap() {
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static SpatialEffects effects;
   effects.advance(selected, elapsed, ringSpeed, fadeAmount,
-                  (audio.bands[0] + audio.bands[1]) * .5f, shockwaveSensitivity);
+                  (audio.bands[0] + audio.bands[1]) * .5f, shockwaveSensitivity,
+                  float(getModeBaseRotation(selected)),
+                  float(getModeRotationSpeed(selected)));
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   if (!mapMutex || !xSemaphoreTake(mapMutex, 0))
     return;

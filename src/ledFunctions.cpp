@@ -1,5 +1,6 @@
 #include "ringCalibration.h"
 #include "spatialMap.h"
+#include "spatialRotation.h"
 #include <ledFunctions.h>
 #include <atomic>
 
@@ -474,26 +475,23 @@ void twinklingStars(CRGB color1) {
   leds[pos] += color1; // cool white color
 }
 
-void candyCane(CRGB color1, CRGB color2) {
-  static uint8_t stripePattern = 0;
-  static uint8_t updateCounter = 0;
-
+void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs, bool entering) {
+  static SpatialRotation::RotationTracker rot;
+  const float totalDeg = rot.advance(
+      elapsedMs, float(getModeBaseRotation(3)), float(getModeRotationSpeed(3)), entering);
+  const float rotTurns = totalDeg / 360.0f;
+  const int fallbackOffset = int(lroundf(rotTurns * 16.0f));
 
   for (int i = 0; i < NUM_LEDS; i++) {
     SpatialPoint p{};
     if (spatialPoint(i, p)) {
         // Two broad helical stripes, independent of the wiring route.
-        const float phase = p.angle / 65536.0f + p.height() * 2.5f - stripePattern / 256.0f;
+        const float phase = p.angle / 65536.0f + rotTurns + p.height() * 2.5f;
         leds[i] = (phase - floorf(phase)) < 0.5f ? color1 : color2;
     } else {
-        leds[i] = (i + stripePattern) % 4 < 2 ? color1 : color2;
+        const int cell = ((i + fallbackOffset) % 4 + 4) % 4;
+        leds[i] = cell < 2 ? color1 : color2;
     }
-  }
-
-  // Increment the stripe pattern every 4th call
-  if (++updateCounter >= 4) {
-    stripePattern++;
-    updateCounter = 0;
   }
 }
 
@@ -554,8 +552,13 @@ void risingSparklesEffect() {
     }
 }
 
-void auroraBorealis() {
+void auroraBorealis(uint32_t elapsedMs, bool entering) {
     static uint32_t timeOffset = 0;
+    static SpatialRotation::RotationTracker rot;
+    const float totalDeg = rot.advance(
+        elapsedMs, float(getModeBaseRotation(9)), float(getModeRotationSpeed(9)), entering);
+    const float rad = totalDeg * SpatialRotation::kDegToRad;
+    const float cosR = cosf(rad), sinR = sinf(rad);
     
     // Increment time offset based on speed (higher speed = faster movement)
     timeOffset += auroraSpeed;
@@ -570,7 +573,9 @@ void auroraBorealis() {
         SpatialPoint p{};
         if (spatialPoint(i, p)) {
             const float y = constrain(p.height(), 0.0f, 1.0f);
-            const float x = p.x / 10000.0f, z = p.z / 10000.0f;
+            const float px = p.x / 10000.0f, pz = p.z / 10000.0f;
+            const float x = px * cosR - pz * sinR;
+            const float z = px * sinR + pz * cosR;
             const float t = timeOffset * 0.001f;
             // Curved curtains travel across the physical tree, not the wire.
             const float bend = 0.13f * sinf(y * 5.0f + t * 0.7f);
@@ -654,9 +659,12 @@ int getLEDsInRing(int r) { return r >= 0 && r < ringCount ? ringStart[r + 1] - r
 int getFirstLEDInRing(int r) { return r >= 0 && r < ringCount ? ringStart[r] : -1; }
 
 // Spiral Rings - rotating pattern that spirals up the tree
-void spiralRings() {
-    static uint16_t rotationOffset = 0;
-    rotationOffset += ringSpeed;
+void spiralRings(uint32_t elapsedMs, bool entering) {
+    static SpatialRotation::RotationTracker rot;
+    const float totalDeg = rot.advance(
+        elapsedMs, float(getModeBaseRotation(10)), float(getModeRotationSpeed(10)), entering);
+    const float rotTurns = totalDeg / 360.0f;
+    const uint8_t colorShift = uint8_t(int(lroundf(rot.phaseDeg * (255.0f / 360.0f))));
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -679,16 +687,16 @@ void spiralRings() {
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
         const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
-        float angle = (mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) * TWO_PI;
-        float rotation = ((float)rotationOffset / 1000.0) + (height * maxRings * 0.3); // Different phase per ring
+        float angle = ((mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) + rotTurns) * TWO_PI;
+        float spiral = height * maxRings * 0.3f;
         
         // Calculate brightness based on sine wave
-        float wave = sin(angle + rotation) * 0.5 + 0.5;
+        float wave = sinf(angle + spiral) * 0.5f + 0.5f;
         uint8_t waveBrightness = wave * ringIntensity;
 
         
         // Use palette for color variation based on ring position
-        uint8_t colorIndex = int(height * 255) + (rotationOffset / 256);
+        uint8_t colorIndex = uint8_t(int(height * 255) + colorShift);
         CRGB color = ColorFromPalette(currentPalette, colorIndex, waveBrightness, LINEARBLEND);
         leds[i] = color;
     }
@@ -763,8 +771,11 @@ void chasingRings() {
 }
 
 // Gradient Rings - smooth color gradient from bottom to top
-void gradientRings() {
+void gradientRings(uint32_t elapsedMs, bool entering) {
     static uint16_t gradientOffset = 0;
+    static SpatialRotation::RotationTracker rot;
+    const float rotTurns = rot.advance(
+        elapsedMs, float(getModeBaseRotation(13)), float(getModeRotationSpeed(13)), entering) / 360.0f;
     gradientOffset += ringSpeed;
     
     for (int i = 0; i < NUM_LEDS; i++) {
@@ -788,7 +799,8 @@ void gradientRings() {
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
         const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
-        float ringGradient = mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing;
+        float rawGrad = (mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) + rotTurns;
+        float ringGradient = rawGrad - floorf(rawGrad);
         
         // Overall gradient from bottom to top
         float verticalGradient = height;
@@ -850,8 +862,11 @@ void twinklingRings() {
 }
 
 // Wave Rings - wave traveling up or down the tree
-void waveRings() {
+void waveRings(uint32_t elapsedMs, bool entering) {
     static uint16_t waveOffset = 0;
+    static SpatialRotation::RotationTracker rot;
+    const float rotTurns = rot.advance(
+        elapsedMs, float(getModeBaseRotation(15)), float(getModeRotationSpeed(15)), entering) / 360.0f;
     waveOffset += ringSpeed * 2;
     
     for (int i = 0; i < NUM_LEDS; i++) {
@@ -880,7 +895,7 @@ void waveRings() {
         float wave = sin(wavePhase) * 0.5 + 0.5;
         
         // Add rotation within ring
-        float rotation = (mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) * TWO_PI;
+        float rotation = ((mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) + rotTurns) * TWO_PI;
         float ringWave = sin(rotation + wavePhase) * 0.3 + 0.7;
         
         float combinedWave = wave * ringWave;
@@ -1105,7 +1120,10 @@ void audioAmplitudeEffect(const AudioFrame& audio) {
     }
 }
 
-void fftEqualizerEffect(const AudioFrame& audio) {
+void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
+    static SpatialRotation::RotationTracker rot;
+    const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
+        elapsedMs, float(getModeBaseRotation(19)), float(getModeRotationSpeed(19)), entering));
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     for (int band = 0; band < FFT_BANDS; ++band) {
         int first = band * NUM_LEDS / FFT_BANDS;
@@ -1119,7 +1137,8 @@ void fftEqualizerEffect(const AudioFrame& audio) {
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
-        const unsigned band = (uint32_t(p.angle) * FFT_BANDS) >> 16;
+        const uint16_t rotatedAngle = uint16_t(p.angle + angleOffset);
+        const unsigned band = (uint32_t(rotatedAngle) * FFT_BANDS) >> 16;
         const float y = constrain(p.height(), 0.0f, 1.0f);
         const float edge = audio.bands[band] - y;
         leds[i] = audio.bands[band] <= 0 || edge < 0 ? CRGB::Black :
@@ -1128,8 +1147,11 @@ void fftEqualizerEffect(const AudioFrame& audio) {
 }
 
 // Lay bass, mids and treble up the tree, crossfading between regions.
-void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs) {
+void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static float hue = 0, phase = 0;
+    static SpatialRotation::RotationTracker rot;
+    const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
+        elapsedMs, float(getModeBaseRotation(20)), float(getModeRotationSpeed(20)), entering));
     float seconds = elapsedMs * 0.001f;
     hue = fmodf(hue + seconds * audioColorSpeed * audio.level, 256);
     phase = fmodf(phase + seconds * audioWaveSpeed * 2, 256);
@@ -1145,7 +1167,7 @@ void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs) {
         float pos = 2.0f * height;
         int from = pos < 1 ? 0 : 1;
         float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
-        const int angle = mapped ? p.angle >> 8 : 0;
+        const int angle = mapped ? (uint16_t(p.angle + angleOffset) >> 8) : 0;
         uint8_t wave = sin8(uint8_t(int(height * 512) + angle - int(phase)));
         leds[i] = CHSV(uint8_t(int(hue) + int(height * 160) + angle / 4), 225,
                        uint8_t(constrain(level * (100 + scale8(wave, 155)), 0.0f, 255.0f)));

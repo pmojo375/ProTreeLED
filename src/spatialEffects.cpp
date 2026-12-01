@@ -1,4 +1,5 @@
 #include "spatialEffects.h"
+#include "spatialRotation.h"
 #include <math.h>
 
 namespace {
@@ -14,12 +15,28 @@ float SpatialEffects::unitRandom() {
   return (seed >> 8) / 16777216.f;
 }
 void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
-                             uint8_t thickness, float bass, int sensitivity) {
+                             uint8_t thickness, float bass, int sensitivity,
+                             float baseRotationDeg,
+                             float rotationSpeedDegPerSec) {
   bool reset = selected != mode;
   selected = mode;
   planeWidth = .015f + thickness * .0006f;
-  const float dt = fminf(elapsed * 0.001f, 0.2f) * (0.6f + ringSpeed * 0.08f);
+  const float realDt = fminf(elapsed * 0.001f, 0.2f);
+  const float dt = realDt * (0.6f + ringSpeed * 0.08f);
   clock = fmodf(clock + dt, 3600.f);
+  if (selected == 25 || selected == 26) {
+    if (reset || rotationSpeedDegPerSec == 0.0f)
+      rotationPhaseDeg = 0.0f;
+    else
+      rotationPhaseDeg =
+          fmodf(rotationPhaseDeg + realDt * rotationSpeedDegPerSec, 360.0f);
+    helixBaseTurns = baseRotationDeg / 360.0f;
+    helixSpinTurns = rotationPhaseDeg / 360.0f;
+    const float planeRad =
+        (baseRotationDeg + rotationPhaseDeg) * SpatialRotation::kDegToRad;
+    nx = cosf(planeRad);
+    nz = -sinf(planeRad);
+  }
   if (selected == 27)
     for (auto &p : flakes) {
       p.y -= dt * 0.28f;
@@ -62,11 +79,8 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
     if (gain > 0 && wave.age > cooldown && bass > minimum &&
         bass > bassEnvelope + rise)
       wave = {0, .35f, 0, 0};
-    const float realDt = fminf(elapsed * .001f, .2f);
     bassEnvelope += (1.f - expf(-realDt * 7.f)) * (bass - bassEnvelope);
   }
-  nx = cosf(clock);
-  nz = sinf(clock);
 }
 SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
   if (!p.valid())
@@ -74,9 +88,10 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
   const float x = p.x * .0001f, y = p.height(), z = p.z * .0001f;
   float a = 0, b = 0;
   if (selected == 25) {
-    const float turns = p.angle / 65536.f - y * 1.5f;
-    a = glow(remainderf(turns - clock * .14f, 1), .09f);
-    b = glow(remainderf(turns + .5f + clock * .11f, 1), .09f);
+    const float turns = p.angle / 65536.f + helixBaseTurns - y * 1.5f;
+    a = glow(remainderf(turns + helixSpinTurns, 1), .09f);
+    b = glow(remainderf(turns + .5f - helixSpinTurns * (0.11f / 0.14f), 1),
+             .09f);
   } else if (selected == 26) {
     a = glow(x * nx + z * nz, planeWidth);
   } else if (selected == 27) {
