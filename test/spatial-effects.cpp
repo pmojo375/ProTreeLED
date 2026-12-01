@@ -109,6 +109,30 @@ static void testRotationMathAndModes() {
     effects.advance(25, 200, 5, 16, 0.0f, 65, 0.0f, 90.0f);
   assert(effects.sample(hBack).first > 200);
   assert(effects.sample(h0).first == 0);
+
+  // Reverse direction spins the helix the other way (-90 deg after the same interval).
+  const SpatialPoint hFront = makePoint(0, 0, 3000);
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f);
+  effects.advance(25, 0, 5, 16, 0.0f, 65, 0.0f, 90.0f, -1.0f);
+  for (int step = 0; step < 5; ++step)
+    effects.advance(25, 200, 5, 16, 0.0f, 65, 0.0f, 90.0f, -1.0f);
+  assert(effects.sample(hFront).first > 200);
+  assert(effects.sample(h0).first == 0);
+
+  // Width scale thickens the rotating plane without moving its angle.
+  const SpatialPoint offPlane = makePoint(600, 5000, 0);
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+  assert(effects.sample(offPlane).first == 0);
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f, 1.0f, 1.0f, 4.0f);
+  assert(effects.sample(offPlane).first > 40);
+
+  assert(SpatialRotation::modeSupportsRotation(6));
+  assert(SpatialRotation::modeSupportsRotation(22));
+  assert(SpatialRotation::modeSupportsRotation(32));
+  assert(SpatialRotation::defaultEffectLook(30).background == 22);
+  assert(SpatialRotation::defaultEffectLook(25).background == 0);
+  assert(SpatialRotation::defaultEffectLook(0).background == 255);
+  assert(SpatialRotation::defaultEffectLook(0).direction == 1);
 }
 
 static void testHelixStrandsStayContinuousAcrossWrap() {

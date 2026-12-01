@@ -1,6 +1,7 @@
 #include "spatialMap.h"
 #include "audioLab.h"
 #include "ringCalibration.h"
+#include <math.h>
 #include <Arduino.h>
 #include <wifi_config.h>
 #include <ArduinoOTA.h>
@@ -62,29 +63,39 @@ void ledControlTask(void *parameter) {
 
       drawTwinkles(leds);
     } else if (selected == 0) {
-      // This mode gets 3 random leds to be color2, color3, and color4 and then
-      // fades the rest of the leds to color1
-      glitter(color2, color3, color4);
-      fadeTowardColor(leds, NUM_LEDS, color1, fadeAmount);
+      const EffectLook look = getEffectLook(0);
+      CRGB sparkA = color2, sparkB = color3, sparkC = color4, bg = color1;
+      sparkA.nscale8(look.intensity);
+      sparkB.nscale8(look.intensity);
+      sparkC.nscale8(look.intensity);
+      bg.nscale8(look.background);
+      glitter(sparkA, sparkB, sparkC);
+      static float fadeDebt = 0;
+      fadeDebt += fadeAmount * (elapsed * 30.0f / 1000.0f) *
+                  (45.0f / fmaxf(1.0f, float(look.persistence)));
+      uint8_t fade = fadeDebt > 255.0f ? 255 : uint8_t(fadeDebt);
+      fadeDebt -= fade;
+      if (fade)
+        fadeTowardColor(leds, NUM_LEDS, bg, fade);
     } else if (selected == 1) {
-      colorWaves(inc_gHueState);
+      colorWaves(inc_gHueState, elapsed);
     } else if (selected == 2) {
-      twinklingStars(color1);
+      twinklingStars(color1, elapsed);
     } else if (selected == 3) {
       candyCane(color1, color2, elapsed, entering);
     } else if (selected == 4) {
-      risingSparklesEffect();
+      risingSparklesEffect(elapsed, entering);
     } else if (selected == 6) {
       random16_add_entropy(random());
-      Fire2012WithPalette();  // run simulation frame, using palette colors
+      Fire2012WithPalette(elapsed, entering);  // run simulation frame, using palette colors
     } else if (selected == 9) {
       auroraBorealis(elapsed, entering);
     } else if (selected == 10) {
       spiralRings(elapsed, entering);
     } else if (selected == 11) {
-      expandingRings();
+      expandingRings(elapsed, entering);
     } else if (selected == 12) {
-      chasingRings();
+      chasingRings(elapsed, entering);
     } else if (selected == 13) {
       gradientRings(elapsed, entering);
     } else if (selected == 14) {
@@ -105,7 +116,7 @@ void ledControlTask(void *parameter) {
       // Spectrum waves across bass, midrange and treble regions
       audioColorSpectrumEffect(audio, elapsed, entering);
     } else if (selected == 21) {
-      snowfallEffect(elapsed);
+      snowfallEffect(elapsed, entering);
     } else if (selected == 23 || selected == 24) {
       drawSideEffect(selected == 24, elapsed, entering);
     } else if (selected == 22) {

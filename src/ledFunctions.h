@@ -82,7 +82,7 @@ extern int mode;
 extern bool setBrightness;
 extern uint8_t brightness;
 
-void Fire2012WithPalette();
+void Fire2012WithPalette(uint32_t elapsedMs = 33, bool entering = false);
 
 void drawTwinkles( CRGBSet& L);
 
@@ -100,13 +100,13 @@ String CRGBToHex(const CRGB& color);
 
 int getPalette();
 
-void colorWaves(bool increment_gHue);
+void colorWaves(bool increment_gHue, uint32_t elapsedMs = 33);
 
-void twinklingStars(CRGB color1);
+void twinklingStars(CRGB color1, uint32_t elapsedMs = 33);
 
 void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs = 33, bool entering = false);
 
-void risingSparklesEffect();
+void risingSparklesEffect(uint32_t elapsedMs = 33, bool entering = false);
 
 void auroraBorealis(uint32_t elapsedMs = 33, bool entering = false);
 
@@ -116,13 +116,13 @@ int getLEDsInRing(int ringIndex);
 int getFirstLEDInRing(int ringIndex);
 int getRingCount();
 float getLEDHeight(int ledIndex);
-void snowfallEffect(uint32_t elapsedMs);
+void snowfallEffect(uint32_t elapsedMs, bool entering = false);
 void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering);
 void prepareRingMap();
 void invalidateRingMap(); // Call this when ring parameters change
 void spiralRings(uint32_t elapsedMs = 33, bool entering = false);
-void expandingRings();
-void chasingRings();
+void expandingRings(uint32_t elapsedMs = 33, bool entering = false);
+void chasingRings(uint32_t elapsedMs = 33, bool entering = false);
 void gradientRings(uint32_t elapsedMs = 33, bool entering = false);
 void twinklingRings();
 void waveRings(uint32_t elapsedMs = 33, bool entering = false);

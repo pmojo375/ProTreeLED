@@ -268,10 +268,10 @@
               <input type="range" id="auroraColorRange" data-key="Aurora Color Range" min="20" max="120" step="1" value="60">
             </div>
           </section>
-          <section data-modes="3,9,10,13,15,19,20,23,24,25,26,30,31,33" hidden>
+          <section data-modes="3,4,6,9,10,11,12,13,15,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33" hidden>
             <h2>Rotation</h2>
             <div>
-              <div class="setting-line"><label for="modeBaseRotation">Base rotation (user frame)</label><span class="setting-value" id="modeBaseRotationValue">0°</span></div>
+              <div class="setting-line"><label for="modeBaseRotation">Effect heading</label><span class="setting-value" id="modeBaseRotationValue">0°</span></div>
               <input type="range" id="modeBaseRotation" data-key="Mode Base Rotation" min="-180" max="180" step="1" value="0">
               <div class="chips" data-rot-target="modeBaseRotation">
                 <button type="button" class="chip" data-rot="-90">−90°</button>
@@ -280,7 +280,7 @@
                 <button type="button" class="chip" data-rot="45">+45°</button>
                 <button type="button" class="chip" data-rot="90">+90°</button>
               </div>
-              <p class="hint">Base angle for this mode in your user frame (0° = front). For Windy this is wind direction. Saved per mode.</p>
+              <p class="hint">Direction of this effect in your user frame, saved on its own. Wind, rain, smoke, snow and pulses travel along this angle. 0° keeps the original heading.</p>
             </div>
             <div>
               <div class="setting-line"><label for="modeRotationSpeed">Rotation speed</label><span class="setting-value" id="modeRotationSpeedValue">0°/s (static)</span></div>
@@ -290,18 +290,66 @@
                 <button type="button" class="chip" id="stopRotation">Stop (0°/s)</button>
                 <button type="button" class="chip" id="resetModeRotation">Reset mode</button>
               </div>
-              <p class="hint">0°/s holds the exact base rotation. Positive spins forward; negative reverses. On Windy, non-zero values slowly veer the wind.</p>
+              <p class="hint">0°/s holds the heading still. Positive spins clockwise; negative spins counterclockwise. On Windy, a non-zero value slowly veers the wind.</p>
             </div>
           </section>
-          <section data-modes="4,6,10,11,12,13,14,15,16,17,21,22,23,24,25,26,27,28,29,30,31,32,34" hidden>
+          <section data-modes="0,1,2,3,4,5,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34" hidden>
+            <h2>Effect</h2>
+            <div data-modes="1,3,4,6,9,10,11,12,13,15,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34" hidden>
+              <div class="setting-line"><span id="effectDirectionLabel">Direction</span></div>
+              <input type="hidden" id="effectDirection" data-key="Effect Direction" value="1">
+              <div class="chips" id="effectDirectionChips">
+                <button type="button" class="chip" data-direction="1">Forward / clockwise</button>
+                <button type="button" class="chip" data-direction="-1">Reverse / counterclockwise</button>
+              </div>
+              <p class="hint">Flips travel or spin for this effect only. Forward falls, rises, or spins clockwise. Reverse runs the same motion backward.</p>
+            </div>
+            <div data-modes="0,1,2,3,4,6,18,19,20,25,26,27,28,29,30,31,32,33,34" hidden>
+              <div class="setting-line"><label for="effectIntensity">Intensity</label><span class="setting-value" id="effectIntensityValue">255</span></div>
+              <input type="range" id="effectIntensity" data-key="Effect Intensity" min="0" max="255" step="1" value="255">
+              <p class="hint">Foreground brightness. Master brightness still sets the whole tree.</p>
+            </div>
+            <div data-modes="0,5,6,18,19,20,21,25,26,27,28,29,30,31,32,33,34" hidden>
+              <div class="setting-line"><label for="effectBackground">Background intensity</label><span class="setting-value" id="effectBackgroundValue">0</span></div>
+              <input type="range" id="effectBackground" data-key="Effect Background" min="0" max="255" step="1" value="0">
+              <p class="hint">Dim layer behind the moving effect. Wind and tornado start at 22, the same wash they used before.</p>
+            </div>
+            <div data-modes="4,6,9,21,27,28,30,31,32" hidden>
+              <div class="setting-line"><label for="effectTurbulence">Turbulence</label><span class="setting-value" id="effectTurbulenceValue">40</span></div>
+              <input type="range" id="effectTurbulence" data-key="Effect Turbulence" min="0" max="100" step="1" value="40">
+              <p class="hint">0 is smooth. 40 matches the previous flutter. Higher values are more chaotic.</p>
+            </div>
+            <div data-modes="4,6,10,11,12,15,21,22,25,26,27,28,29,30,31,32,34" hidden>
+              <div class="setting-line"><label for="effectWidth">Width</label><span class="setting-value" id="effectWidthValue">16</span></div>
+              <input type="range" id="effectWidth" data-key="Effect Width" min="1" max="255" step="1" value="16">
+              <p class="hint">Thickness of waves, pulses, flames and streams. 16 matches the previous thickness.</p>
+            </div>
+            <div data-modes="0,2,4,6,21,22,24,27,28,29,30,31,32" hidden>
+              <div class="setting-line"><label for="effectPersistence">Persistence</label><span class="setting-value" id="effectPersistenceValue">45</span></div>
+              <input type="range" id="effectPersistence" data-key="Effect Persistence" min="1" max="100" step="1" value="45">
+              <p class="hint">Trail length and how long sparks, rain, and pulses stay lit. 45 matches the previous fade.</p>
+            </div>
+            <div data-modes="2,4,6,14,21,27,28,30,31,32" hidden>
+              <div class="setting-line"><label for="effectDensity">Density</label><span class="setting-value" id="effectDensityValue">100</span></div>
+              <input type="range" id="effectDensity" data-key="Effect Density" min="1" max="100" step="1" value="100">
+              <p class="hint">How many flakes, sparks, flames or other active elements are used.</p>
+            </div>
+            <div data-modes="18,19,20,22,29" hidden>
+              <div class="setting-line"><label for="effectAudio">Audio sensitivity</label><span class="setting-value" id="effectAudioValue">50</span></div>
+              <input type="range" id="effectAudio" data-key="Effect Audio Sensitivity" min="0" max="100" step="1" value="50">
+              <p class="hint">How strongly this effect reacts to music. 50 keeps the calibrated response. This does not change the noise floor.</p>
+            </div>
+          </section>
+          <section data-modes="1,2,4,6,10,11,12,13,14,15,16,17,21,22,23,24,27,28,29,30,31,32,34" hidden>
             <h2>Motion settings</h2>
-            <div data-modes="4,10,11,12,13,14,15,16,17,21,22,23,24,25,26,27,28,29,30,31,32" hidden>
-              <div class="setting-line"><label for="ringIntensity">Effect intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
+            <div data-modes="10,11,12,13,14,15,16,17,21,22,23,24" hidden>
+              <div class="setting-line"><label for="ringIntensity">Ring Intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
               <input type="range" id="ringIntensity" data-key="Ring Intensity" min="0" max="255" step="1" value="200">
             </div>
-            <div data-modes="4,6,11,12,13,14,15,21,22,23,24,27,28,29,30,31,32,34" hidden>
+            <div data-modes="1,2,4,6,11,12,13,14,15,21,22,23,24,27,28,29,30,31,32,34" hidden>
               <div class="setting-line"><label for="ringSpeed">Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
               <input type="range" id="ringSpeed" data-key="Ring Speed" min="1" max="30" step="1" value="5">
+              <p class="hint">Movement is timed in seconds, so changing FPS does not change how fast the effect travels.</p>
             </div>
             <div data-modes="16" hidden>
               <div class="setting-line"><label for="testRingNumber">Test Ring Number</label><span class="setting-value" id="testRingNumberValue">20</span></div>
@@ -430,16 +478,17 @@
               <div class="setting-line"><label for="fps_variability">FPS Variability</label><span class="setting-value" id="fps_variabilityValue">0</span></div>
               <input type="range" id="fps_variability" data-key="FPS Variability" min="0" max="66" step="1" value="0">
             </div>
-            <div data-modes="0,26,32,34" hidden>
-              <div class="setting-line"><label for="fadeAmount">Fade amount / plane thickness / rain trail</label><span class="setting-value" id="fadeAmountValue">128</span></div>
+            <div data-modes="0" hidden>
+              <div class="setting-line"><label for="fadeAmount">Fade amount</label><span class="setting-value" id="fadeAmountValue">128</span></div>
               <input type="range" id="fadeAmount" data-key="Fade Amount" min="0" max="255" step="1" value="128">
+              <p class="hint">How quickly Normal mode fades toward its background. Persistence stretches that fade.</p>
             </div>
           </section>
           <details id="mappingAlignment">
-            <summary>Mapping alignment · <span class="setting-value" id="globalRotationSummary">0°</span></summary>
+            <summary>Mapping alignment · <span class="setting-value" id="globalRotationSummary">+45°</span></summary>
             <div>
-              <div class="setting-line"><label for="globalMappingRotation">Global front offset</label><span class="setting-value" id="globalMappingRotationValue">0°</span></div>
-              <input type="range" id="globalMappingRotation" data-key="Global Mapping Rotation" min="-180" max="180" step="1" value="0">
+              <div class="setting-line"><label for="globalMappingRotation">Global front offset</label><span class="setting-value" id="globalMappingRotationValue">+45°</span></div>
+              <input type="range" id="globalMappingRotation" data-key="Global Mapping Rotation" min="-180" max="180" step="1" value="45">
               <div class="chips" data-rot-target="globalMappingRotation">
                 <button type="button" class="chip" data-rot="-90">−90°</button>
                 <button type="button" class="chip" data-rot="-45">−45°</button>
@@ -447,7 +496,7 @@
                 <button type="button" class="chip" data-rot="45">+45°</button>
                 <button type="button" class="chip" data-rot="90">+90°</button>
               </div>
-              <p class="hint">Rotates your saved 3D map so 0° faces the front of your tree. Persists across reboots and applies to all 3D modes. Tip: pause Rotating Plane at 0° to aim straight at the front.</p>
+              <p class="hint">Turns the saved map so 0° faces the front of the tree. The original coordinates stay untouched. +45° corrects the usual mapping offset.</p>
               <p class="hint"><a href="/mapping" style="color: var(--accent);">Open 3D map inspector</a></p>
             </div>
           </details>
@@ -591,6 +640,7 @@
     }
 
     function displayValue(field) {
+      if (field.id === 'effectDirection') markDirection(field.value);
       if (field.type === 'range') {
         const out = byId(field.id + 'Value');
         if (field.id === 'globalMappingRotation' || field.id === 'modeBaseRotation') {
@@ -724,8 +774,21 @@
     const liveRotationKeys = new Set([
       'Global Mapping Rotation',
       'Mode Base Rotation',
-      'Mode Rotation Speed'
+      'Mode Rotation Speed',
+      'Effect Intensity',
+      'Effect Background',
+      'Effect Turbulence',
+      'Effect Width',
+      'Effect Persistence',
+      'Effect Density',
+      'Effect Audio Sensitivity',
+      'Effect Direction'
     ]);
+    function markDirection(value) {
+      for (const chip of byId('effectDirectionChips').querySelectorAll('[data-direction]')) {
+        chip.setAttribute('aria-pressed', String(Number(chip.dataset.direction) === Number(value)));
+      }
+    }
     function rotationPayload(key, persist) {
       const extra = { persist };
       if (key !== 'Global Mapping Rotation' && activeMode !== null) extra.mode = activeMode;
@@ -754,6 +817,14 @@
         send(key, field.value, rotationPayload(key, true));
       });
     }
+    byId('effectDirectionChips').addEventListener('click', ({ target }) => {
+      const chip = target.closest('[data-direction]');
+      if (!chip) return;
+      const field = byId('effectDirection');
+      field.value = chip.dataset.direction;
+      markDirection(field.value);
+      send('Effect Direction', field.value, rotationPayload('Effect Direction', true));
+    });
     byId('reverseRotation').onclick = () => {
       const field = byId('modeRotationSpeed');
       const current = Number(field.value);

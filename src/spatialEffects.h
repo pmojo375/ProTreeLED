@@ -14,10 +14,16 @@ struct SpatialLevels {
 };
 class SpatialEffects {
 public:
+  // direction is +1 (forward / clockwise) or -1. turbulence, widthScale,
+  // persistence and density are 1 at the historical look.
+  // segments is the even slice count for Rotating Segments (mode 33).
   void advance(int mode, uint32_t elapsed, int speed, uint8_t thickness,
                float bass, int sensitivity = 35,
                float baseRotationDeg = 0.0f,
-               float rotationSpeedDegPerSec = 50.0f, int segments = 4);
+               float rotationSpeedDegPerSec = 50.0f, float direction = 1.0f,
+               float turbulence = 1.0f, float widthScale = 1.0f,
+               float persistence = 1.0f, float density = 1.0f,
+               int segments = 4);
   SpatialLevels sample(const SpatialPoint &point) const;
 
 private:
@@ -27,10 +33,11 @@ private:
   Particle flakes[10]{}, sparks[14]{}, velocities[14]{}, wave{};
   float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 1, nz = 0,
         planeWidth = 0, rotationPhaseDeg = 0, helixBaseTurns = 0,
-        helixSpinTurns = 0, helixSpinBTurns = 0;
+        helixSpinTurns = 0, helixSpinBTurns = 0, direction = 1, turbulence = 1,
+        widthScale = 1, persistence = 1;
   float pulsePhase = 0;
   int segmentCount = 4;
-  int selected = -1;
+  int selected = -1, flakeLimit = 10, sparkLimit = 14, burstLimit = 12;
   uint32_t seed = 1234567;
   float unitRandom();
   void respawnRain(int index, bool scattered);

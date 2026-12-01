@@ -28,23 +28,57 @@ inline int clampRotationSpeed(int degPerSec) {
 inline bool modeSupportsRotation(int mode) {
   switch (mode) {
   case 3:  // Candy Cane
+  case 4:  // Rising Sparkles
+  case 6:  // Fire / smoke
   case 9:  // Aurora Borealis
   case 10: // Spiral Rings
+  case 11: // Expanding Rings
+  case 12: // Chasing Rings
   case 13: // Gradient Rings
   case 15: // Wave Rings
   case 19: // FFT Equalizer
   case 20: // Audio Color Spectrum
+  case 21: // Snowfall
+  case 22: // Bass Ripples
   case 23: // Side Swap
   case 24: // Zipper Chase
   case 25: // Double Helix
   case 26: // Rotating Plane
+  case 27: // Spatial Snowfall
+  case 28: // Spatial Fireworks
+  case 29: // Audio Shockwave
   case 30: // Windy
   case 31: // Tornado
+  case 32: // Rain
   case 33: // Rotating Segments
     return true;
   default:
     return false;
   }
+}
+
+inline bool modeSupportsDirection(int mode) { return modeSupportsRotation(mode); }
+
+// Per-mode look. Scales are chosen so the defaults reproduce the previous look:
+// width 16, turbulence 40, persistence 45, density 100, audio 50, direction +1.
+struct EffectLook {
+  uint8_t intensity;
+  uint8_t background;
+  uint8_t turbulence;
+  uint8_t width;
+  uint8_t persistence;
+  uint8_t density;
+  uint8_t audio;
+  int8_t direction;
+};
+
+inline EffectLook defaultEffectLook(int mode) {
+  EffectLook look{255, 0, 40, 16, 45, 100, 50, 1};
+  if (mode == 0 || mode == 5)
+    look.background = 255;
+  if (mode == 30 || mode == 31)
+    look.background = 22;
+  return look;
 }
 
 inline int defaultModeRotationSpeed(int mode) {

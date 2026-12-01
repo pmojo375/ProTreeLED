@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 #include "spatialEffects.h"
+#include "spatialRotation.h"
+using EffectLook = SpatialRotation::EffectLook;
 void setupSpatialMap();
 bool showScanLed();
 void renderSpatial(int mode, const AudioFrame &audio, uint32_t elapsed);
@@ -17,3 +19,5 @@ void setModeBaseRotation(int mode, int degrees, bool persist = true);
 int getModeRotationSpeed(int mode);
 void setModeRotationSpeed(int mode, int degPerSec, bool persist = true);
 void resetModeRotation(int mode, bool persist = true);
+EffectLook getEffectLook(int mode);
+void setEffectField(int mode, const char *field, int value, bool persist = true);

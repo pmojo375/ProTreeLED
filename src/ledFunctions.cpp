@@ -3,6 +3,16 @@
 #include "spatialRotation.h"
 #include <ledFunctions.h>
 #include <atomic>
+#include <math.h>
+
+namespace {
+float motionFrames(uint32_t elapsedMs) {
+  return (elapsedMs * 30.0f / 1000.0f) * (ringSpeed / 5.0f);
+}
+float effectDirection(int mode) {
+  return getEffectLook(mode).direction < 0 ? -1.0f : 1.0f;
+}
+} // namespace
 
 CRGBPalette16 currentPalette = RainbowColors_p;
 //CRGB leds[NUM_LEDS];
@@ -76,74 +86,90 @@ CRGBPalette16 gTargetPalette = RainbowColors_p;
 int startRange = 0;
 int endRange = NUM_LEDS;
 
-void Fire2012WithPalette() {
+void Fire2012WithPalette(uint32_t elapsedMs, bool entering) {
 // Array of temperature readings at each simulation cell
   static uint8_t heat[NUM_LEDS];
+  const EffectLook look = getEffectLook(6);
+  const float dir = effectDirection(6);
+  gReverseDirection = dir < 0;
+  static SpatialRotation::RotationTracker rot;
+  const float rad = rot.advance(elapsedMs, float(getModeBaseRotation(6)),
+      float(getModeRotationSpeed(6)) * dir, entering) * SpatialRotation::kDegToRad;
+  const float cosR = cosf(rad), sinR = sinf(rad);
+  const float turb = look.turbulence / 40.0f;
+  const float widthMul = fmaxf(0.25f, look.width / 16.0f);
 
-  // Step 1.  Cool down every cell a little
-    for( int i = 0; i < NUM_LEDS; i++) {
-      heat[i] = qsub8( heat[i],  random8(0, ((COOLING * 10) / NUM_LEDS) + 2));
-    }
-  
-    // Step 2.  Heat from each cell drifts 'up' and diffuses a little
-    for(int k = NUM_LEDS - 1; k >= 2; k--) {
-      heat[k] = (heat[k - 1] + heat[k - 2] + heat[k - 2] ) / 3;
-    }
-    
-    // Step 3.  Randomly ignite new 'sparks' of heat near the bottom
-    if( random8() < SPARKING ) {
+  // Run the classic heat step once per 30 fps frame so FPS does not change the rise.
+  static float simDebt = 0;
+  simDebt += motionFrames(elapsedMs);
+  int steps = int(simDebt);
+  if (steps > 3) steps = 3;
+  simDebt -= steps;
+  const int coolMax = int((((COOLING * 10) / NUM_LEDS) + 2) *
+                          (45.0f / fmaxf(1.0f, float(look.persistence))));
+  const uint8_t sparking = uint8_t(constrain(SPARKING * look.density / 100, 0, 255));
+  for (int step = 0; step < steps; ++step) {
+    for (int i = 0; i < NUM_LEDS; i++)
+      heat[i] = qsub8(heat[i], random8(0, max(1, coolMax) + 1));
+    for (int k = NUM_LEDS - 1; k >= 2; k--)
+      heat[k] = (heat[k - 1] + heat[k - 2] + heat[k - 2]) / 3;
+    if (random8() < sparking) {
       int y = random8(7);
-      heat[y] = qadd8( heat[y], random8(160,255) );
+      heat[y] = qadd8(heat[y], random8(160, 255));
     }
+  }
 
     // Step 4.  Map from heat cells to LED colors
     for( int j = 0; j < NUM_LEDS; j++) {
-      // Scale the heat value from 0-255 down to 0-240
-      // for best results with color palettes.
       uint8_t colorindex = scale8(heat[j], 240);
       CRGB color = ColorFromPalette( gPal, colorindex);
-      int pixelnumber;
-      if( gReverseDirection ) {
-        pixelnumber = (NUM_LEDS-1) - j;
-      } else {
-        pixelnumber = j;
-      }
+      color.nscale8(look.intensity);
+      int pixelnumber = gReverseDirection ? (NUM_LEDS - 1) - j : j;
       leds[pixelnumber] = color;
     }
 
-    // Coherent, upward-moving flame field. Noise is sampled in physical
-    // coordinates, so neighboring bulbs share a flame even on different wraps.
     static uint32_t lastFireMs = millis();
     static uint32_t fireTravel = 0;
     static uint32_t fireRemainder = 0;
     const uint32_t now = millis();
     const uint32_t dt = min(now - lastFireMs, uint32_t(100));
     lastFireMs = now;
-    // Fixed-point advection: about one noise cell every 0.4 seconds.
+    // Fixed-point advection. At the default speed this is one noise cell
+    // about every 0.4 seconds; the speed slider scales that rate.
     fireRemainder += dt * (250 + ringSpeed * 80);
     fireTravel += fireRemainder / 1000;
     fireRemainder %= 1000;
     const uint16_t travel = uint16_t(fireTravel);
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
-        if (!spatialPoint(i, p)) continue; // retain the original Fire2012 fallback
-        const float y = constrain(gReverseDirection ? 1.f - p.height() : p.height(), 0.f, 1.f);
-        const uint16_t x = uint16_t(16000 + int32_t(p.x) * 1800 / 10000);
-        const uint16_t z = uint16_t(24000 + int32_t(p.z) * 1800 / 10000);
+        if (!spatialPoint(i, p)) continue;
+        const float y = constrain(dir < 0 ? 1.f - p.height() : p.height(), 0.f, 1.f);
+        const float px = p.x / 10000.0f, pz = p.z / 10000.0f;
+        const float rx = px * cosR - pz * sinR;
+        const float rz = px * sinR + pz * cosR;
+        const uint16_t x = uint16_t(16000 + int32_t(lroundf(rx * 1800)));
+        const uint16_t z = uint16_t(24000 + int32_t(lroundf(rz * 1800)));
         const uint16_t vertical = uint16_t(12000 + int(y * 1850) - travel);
         const float base = inoise8(x / 2, z / 2, uint16_t(travel / 3)) / 255.f;
-        const float turbulence = inoise8(x, vertical, z) / 255.f;
+        const float noise = inoise8(x, vertical, z) / 255.f;
         const float detail = inoise8(uint16_t(x * 2), uint16_t(vertical * 2), uint16_t(z * 2)) / 255.f;
         // Broad hot coals, narrowing flame tongues and a dark upper region.
-        const float flameHeight = .55f + 1.0f * base;
+        // Width 16 keeps this height; the width slider scales it.
+        const float flameHeight = (.55f + 1.0f * base) * widthMul;
         const float envelope = constrain(1.f - y / flameHeight, 0.f, 1.f);
-        const float tongue = constrain((turbulence - .30f) * 2.3f, 0.f, 1.f);
-        const float coal = constrain(1.f - y / .16f, 0.f, 1.f);
+        const float noisy = constrain((noise - .30f) * 2.3f, 0.f, 1.f);
+        float tongue = constrain(noisy * turb + 0.62f * (1.f - fminf(turb, 1.f)), 0.f, 1.f);
+        if (look.density < 100)
+          tongue *= 0.35f + 0.65f * (look.density / 100.f);
+        const float coal = constrain(1.f - y / (.16f * widthMul), 0.f, 1.f);
         const float hot = fmaxf(coal * (.70f + .30f * detail),
             envelope * (.30f + .70f * tongue) * 1.65f);
         const uint8_t temperature = uint8_t(constrain(hot, 0.f, 1.f) * 255);
-        // HeatColor transitions black -> red -> orange/yellow -> white.
-        leds[i] = HeatColor(temperature);
+        CRGB flame = HeatColor(temperature);
+        flame.nscale8(look.intensity);
+        CRGB bg = color1;
+        bg.nscale8(look.background);
+        leds[i] = bg + flame;
     }
 
 }
@@ -177,6 +203,7 @@ void drawTwinkles( CRGBSet& L)
   } else {
     bg = gBackgroundColor; // just use the explicitly defined background color
   }
+  bg.nscale8(getEffectLook(5).background);
 
   uint8_t backgroundBrightness = bg.getAverageLight();
   
@@ -458,112 +485,126 @@ int getPalette() {
   }
 }
 
-void colorWaves(bool increment_gHue) {
-  static uint8_t gHue = 0;
-  if (increment_gHue) {
-    gHue++;
-  }
-  fill_palette(leds, NUM_LEDS, gHue, 7, currentPalette, 255, LINEARBLEND);
+void colorWaves(bool increment_gHue, uint32_t elapsedMs) {
+  static float hue = 0;
+  const EffectLook look = getEffectLook(1);
+  if (increment_gHue)
+    hue += effectDirection(1) * motionFrames(elapsedMs);
+  fill_palette(leds, NUM_LEDS, uint8_t(int(floorf(hue))), 7, currentPalette,
+               look.intensity, LINEARBLEND);
 }
 
-void twinklingStars(CRGB color1) {
-  fadeToBlackBy(leds, NUM_LEDS, 20);
+void twinklingStars(CRGB color1, uint32_t elapsedMs) {
+  const EffectLook look = getEffectLook(2);
+  static float fadeDebt = 0;
+  static float sparkDebt = 0;
+  const float frames = motionFrames(elapsedMs);
+  fadeDebt += 20.f * frames * (45.f / fmaxf(1.f, float(look.persistence)));
+  uint8_t fade = fadeDebt > 255.f ? 255 : uint8_t(fadeDebt);
+  fadeDebt -= fade;
+  if (fade)
+    fadeToBlackBy(leds, NUM_LEDS, fade);
+  sparkDebt += frames * (look.density / 100.f);
+  if (sparkDebt < 1.f)
+    return;
+  sparkDebt -= 1.f;
   int pos = random(NUM_LEDS);
-  
-  // Bounds check to prevent array overflow
   if (pos < 0) pos = 0;
   if (pos >= NUM_LEDS) pos = NUM_LEDS - 1;
-
-  leds[pos] += color1; // cool white color
+  CRGB spark = color1;
+  spark.nscale8(look.intensity);
+  leds[pos] += spark;
 }
 
 void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs, bool entering) {
   static SpatialRotation::RotationTracker rot;
+  const EffectLook look = getEffectLook(3);
   const float totalDeg = rot.advance(
-      elapsedMs, float(getModeBaseRotation(3)), float(getModeRotationSpeed(3)), entering);
+      elapsedMs, float(getModeBaseRotation(3)),
+      float(getModeRotationSpeed(3)) * effectDirection(3), entering);
   const float rotTurns = totalDeg / 360.0f;
   const int fallbackOffset = int(lroundf(rotTurns * 16.0f));
 
   for (int i = 0; i < NUM_LEDS; i++) {
     SpatialPoint p{};
+    CRGB color;
     if (spatialPoint(i, p)) {
         // Two broad helical stripes, independent of the wiring route.
         const float phase = p.angle / 65536.0f + rotTurns + p.height() * 2.5f;
-        leds[i] = (phase - floorf(phase)) < 0.5f ? color1 : color2;
+        color = (phase - floorf(phase)) < 0.5f ? color1 : color2;
     } else {
         const int cell = ((i + fallbackOffset) % 4 + 4) % 4;
-        leds[i] = cell < 2 ? color1 : color2;
+        color = cell < 2 ? color1 : color2;
     }
+    color.nscale8(look.intensity);
+    leds[i] = color;
   }
 }
 
-void risingSparklesEffect() {
-    const uint8_t sparkleChance = 25; // Chance of new sparkle
-    const uint8_t sparkleFade = 1;  // Sparkle fade out speed
-    static uint32_t lastFadeTime = 0;
-
+void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
+    const EffectLook look = getEffectLook(4);
+    const float dir = effectDirection(4);
+    static SpatialRotation::RotationTracker rot;
+    const float rotTurns = rot.advance(
+        elapsedMs, float(getModeBaseRotation(4)),
+        float(getModeRotationSpeed(4)) * dir, entering) / 360.0f;
+    const int sparkCount = max(1, int(16 * look.density / 100));
+    const float speed = 0.35f * (ringSpeed / 5.0f);
+    const float body = 0.09f * (look.width / 16.0f);
+    const float tail = 0.12f * (look.persistence / 45.0f);
     struct Spark { float y; float angle; uint8_t hue; bool active; };
     static Spark sparks[16]{};
     static unsigned next = 0;
-    static uint32_t previous = millis();
-    const uint32_t nowMs = millis();
-    const float dt = fminf((nowMs - previous) * .001f, .1f);
-    previous = nowMs;
-    if (random8() < sparkleChance) {
-        sparks[next] = {0, random16() / 65536.0f, random8(160, 200), true};
-        next = (next + 1) % 16;
+    static float spawnDebt = 0;
+    spawnDebt += motionFrames(elapsedMs) * (look.density / 100.0f);
+    while (spawnDebt >= 1.0f && sparkCount > 0) {
+        spawnDebt -= 1.0f;
+        sparks[next] = {dir < 0 ? 1.05f : 0, random16() / 65536.0f, random8(160, 200), true};
+        next = (next + 1) % sparkCount;
     }
-    for (auto& spark : sparks) {
+    const float dt = fminf(elapsedMs * 0.001f, 0.1f);
+    for (int s = 0; s < sparkCount; ++s) {
+        auto& spark = sparks[s];
         if (!spark.active) continue;
-        spark.y += dt * (.10f + ringSpeed * .05f);
-        if (spark.y > 1.12f) spark.active = false;
+        spark.y += dir * dt * speed;
+        if (dir >= 0 ? spark.y > 1.12f : spark.y < -0.08f) spark.active = false;
     }
-    // Shift everything up one pixel per frame
-    for (int i = NUM_LEDS - 1; i > 0; --i) {
-        leds[i] = leds[i - 1];
-    }
-
-    // Randomly create new sparkle at the bottom
-    if (random8() < sparkleChance) {
-        // Scale brightness properly
-        uint8_t sparkleBrightness = 255;
-        leds[0] = CRGB(color1).nscale8(sparkleBrightness); // Cool color range
-    } else {
-        leds[0] = CRGB::Black;
-    }
-
-    // Fade the LEDs every 5ms (fixed timing issue)
-    uint32_t now = millis();
-    if (now - lastFadeTime >= 5) {
-        fadeToBlackBy(leds, NUM_LEDS, sparkleFade);
-        lastFadeTime = now;
-    }
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
-        if (!spatialPoint(i, p)) continue;
-        leds[i] = CRGB::Black;
-        for (const auto& spark : sparks) {
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? p.height() : float(i) / NUM_LEDS;
+        const float angle = mapped ? p.angle / 65536.0f : float(i % 24) / 24.0f;
+        for (int s = 0; s < sparkCount; ++s) {
+            const auto& spark = sparks[s];
             if (!spark.active) continue;
-            const float dy = spark.y - p.height();
-            if (dy < -.035f || dy > .12f) continue;
-            const float da = fabsf(remainderf(p.angle / 65536.0f - spark.angle, 1.0f));
-            const float light = fmaxf(0, 1 - da / .09f) *
-                fmaxf(0, 1 - fabsf(dy) / (dy < 0 ? .035f : .12f));
-            leds[i] += CRGB(color1).nscale8(uint8_t(light * ringIntensity));
+            const float dy = spark.y - height;
+            const float behind = dir >= 0 ? dy : -dy;
+            if (behind < -0.035f * (look.width / 16.0f) || behind > tail) continue;
+            const float heading = spark.angle + rotTurns;
+            const float da = fabsf(remainderf(angle - heading, 1.0f));
+            const float light = fmaxf(0, 1 - da / fmaxf(0.02f, body)) *
+                fmaxf(0, 1 - fabsf(dy) / (behind < 0 ? 0.035f : tail));
+            CRGB color = CHSV(spark.hue, 255, uint8_t(constrain(light * look.intensity, 0.0f, 255.0f)));
+            leds[i] += color;
         }
     }
 }
 
 void auroraBorealis(uint32_t elapsedMs, bool entering) {
-    static uint32_t timeOffset = 0;
+    static float timeOffset = 0;
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(9);
+    const float dir = effectDirection(9);
     const float totalDeg = rot.advance(
-        elapsedMs, float(getModeBaseRotation(9)), float(getModeRotationSpeed(9)), entering);
+        elapsedMs, float(getModeBaseRotation(9)),
+        float(getModeRotationSpeed(9)) * dir, entering);
     const float rad = totalDeg * SpatialRotation::kDegToRad;
     const float cosR = cosf(rad), sinR = sinf(rad);
+    const float turb = look.turbulence / 40.0f;
     
-    // Increment time offset based on speed (higher speed = faster movement)
-    timeOffset += auroraSpeed;
+    // One auroraSpeed step per 30 fps frame, so the curtains keep the same pace at any FPS.
+    timeOffset += dir * auroraSpeed * (elapsedMs * 30.0f / 1000.0f);
     
     // Base hue for Aurora (green-blue-purple range)
     // Typical Aurora colors: green (~96), cyan (~128), blue (~160), purple (~192)
@@ -583,7 +624,7 @@ void auroraBorealis(uint32_t elapsedMs, bool entering) {
             const float bend = 0.13f * sinf(y * 5.0f + t * 0.7f);
             const float w = sinf((x + bend) * auroraWaveCount * 8.0f + z * 4.0f + t);
             const float detail = sinf(z * 9.0f - y * 5.0f + t * 0.65f);
-            const float curtain = 0.5f + 0.35f * w + 0.15f * detail;
+            const float curtain = 0.5f + 0.35f * w + 0.15f * detail * turb;
             const float glow = curtain * curtain * (0.55f + 0.45f * sinf(y * PI));
             leds[i] = CHSV(uint8_t(baseHue + curtain * auroraColorRange), 240,
                            uint8_t(constrain(glow * auroraIntensity, 0.0f, 255.0f)));
@@ -663,8 +704,10 @@ int getFirstLEDInRing(int r) { return r >= 0 && r < ringCount ? ringStart[r] : -
 // Spiral Rings - rotating pattern that spirals up the tree
 void spiralRings(uint32_t elapsedMs, bool entering) {
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(10);
     const float totalDeg = rot.advance(
-        elapsedMs, float(getModeBaseRotation(10)), float(getModeRotationSpeed(10)), entering);
+        elapsedMs, float(getModeBaseRotation(10)),
+        float(getModeRotationSpeed(10)) * effectDirection(10), entering);
     const float rotTurns = totalDeg / 360.0f;
     const uint8_t colorShift = uint8_t(int(lroundf(rot.phaseDeg * (255.0f / 360.0f))));
     
@@ -694,6 +737,7 @@ void spiralRings(uint32_t elapsedMs, bool entering) {
         
         // Calculate brightness based on sine wave
         float wave = sinf(angle + spiral) * 0.5f + 0.5f;
+        wave = powf(wave, 16.0f / fmaxf(1.0f, float(look.width)));
         uint8_t waveBrightness = wave * ringIntensity;
 
         
@@ -705,9 +749,16 @@ void spiralRings(uint32_t elapsedMs, bool entering) {
 }
 
 // Expanding Rings - pulses that expand from bottom to top
-void expandingRings() {
-    static uint16_t pulseOffset = 0;
-    pulseOffset += ringSpeed * 2;
+void expandingRings(uint32_t elapsedMs, bool entering) {
+    static float pulseOffset = 0;
+    static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(11);
+    const float dir = effectDirection(11);
+    const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(11)),
+        float(getModeRotationSpeed(11)) * dir, entering) / 360.0f;
+    const float period = 1000.0f * 6.2831853f;
+    pulseOffset = fmodf(pulseOffset + dir * ringSpeed * 2.0f * (elapsedMs * 30.0f / 1000.0f), period);
+    if (pulseOffset < 0) pulseOffset += period;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -717,28 +768,35 @@ void expandingRings() {
             continue;
         }
         
-        // Create expanding pulse effect
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
         const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
-        float ringPosition = height;
-        float pulsePhase = ((float)pulseOffset / 1000.0) - (ringPosition * 3.0);
+        float pulsePhase = (pulseOffset / 1000.0) - (height * 3.0);
         float pulse = sin(pulsePhase) * 0.5 + 0.5;
+        pulse = powf(fmaxf(0.0f, pulse), 16.0f / fmaxf(1.0f, float(look.width)));
+        if (fabsf(turns) > 0.001f) {
+            int ledsInRing = max(1, getLEDsInRing(ring));
+            float ang = mapped ? p.angle / 65536.0f : float(i - getFirstLEDInRing(ring)) / ledsInRing;
+            pulse *= 0.65f + 0.35f * (0.5f + 0.5f * sinf((ang + turns) * TWO_PI));
+        }
         
         uint8_t pulseBrightness = pulse * ringIntensity;
-
-        
-        // Use palette for color gradient from bottom to top
         uint8_t colorIndex = uint8_t(height * 255);
         CRGB color = ColorFromPalette(currentPalette, colorIndex, pulseBrightness, LINEARBLEND);
         leds[i] = color;
     }
 }
 
-// Chasing Rings - rings light up sequentially
-void chasingRings() {
-    static uint16_t chaseOffset = 0;
-    chaseOffset += ringSpeed * 3;
+void chasingRings(uint32_t elapsedMs, bool entering) {
+    static float chaseOffset = 0;
+    static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(12);
+    const float dir = effectDirection(12);
+    const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(12)),
+        float(getModeRotationSpeed(12)) * dir, entering) / 360.0f;
+    chaseOffset = fmodf(chaseOffset + dir * ringSpeed * 3.0f * (elapsedMs * 30.0f / 1000.0f), 1000.0f);
+    if (chaseOffset < 0) chaseOffset += 1000.0f;
+    const float reach = fmaxf(0.08f, 0.5f * (look.width / 16.0f));
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -748,24 +806,23 @@ void chasingRings() {
             continue;
         }
         
-        // Calculate which rings are lit (chasing effect)
-        float chasePhase = (float)chaseOffset / 1000.0;
+        float chasePhase = chaseOffset / 1000.0;
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
         const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
-        float ringPhase = height;
-        float distance = fabs(ringPhase - fmod(chasePhase, 1.0));
+        float distance = fabs(height - fmod(chasePhase, 1.0));
         if (distance > 0.5) distance = 1.0 - distance;
         
-        // Create smooth falloff
-        float intensity = 1.0 - (distance * 2.0);
+        float intensity = 1.0 - (distance / reach);
         if (intensity < 0) intensity = 0;
-        intensity = intensity * intensity; // Square for smoother falloff
+        intensity = intensity * intensity;
+        if (fabsf(turns) > 0.001f) {
+            int ledsInRing = max(1, getLEDsInRing(ring));
+            float ang = mapped ? p.angle / 65536.0f : float(i - getFirstLEDInRing(ring)) / ledsInRing;
+            intensity *= 0.65f + 0.35f * (0.5f + 0.5f * sinf((ang + turns) * TWO_PI));
+        }
         
         uint8_t ringBrightness = intensity * ringIntensity;
-
-        
-        // Use color1 for the chase
         CRGB color = color1;
         color.nscale8_video(ringBrightness);
         leds[i] = color;
@@ -774,11 +831,15 @@ void chasingRings() {
 
 // Gradient Rings - smooth color gradient from bottom to top
 void gradientRings(uint32_t elapsedMs, bool entering) {
-    static uint16_t gradientOffset = 0;
+    static float gradientOffset = 0;
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(13);
+    const float dir = effectDirection(13);
     const float rotTurns = rot.advance(
-        elapsedMs, float(getModeBaseRotation(13)), float(getModeRotationSpeed(13)), entering) / 360.0f;
-    gradientOffset += ringSpeed;
+        elapsedMs, float(getModeBaseRotation(13)),
+        float(getModeRotationSpeed(13)) * dir, entering) / 360.0f;
+    gradientOffset = fmodf(gradientOffset + dir * ringSpeed * (elapsedMs * 30.0f / 1000.0f), 65535.0f);
+    if (gradientOffset < 0) gradientOffset += 65535.0f;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -834,7 +895,7 @@ void twinklingRings() {
         int ringsToProcess = min(maxRings, maxStoredRings);
         // Randomly toggle rings
         for (int r = 0; r < ringsToProcess; r++) {
-            if (random8() < 15) { // 15% chance to toggle
+            if (random8() < max(1, int(15 * getEffectLook(14).density / 100))) { // density scales how many rings toggle
                 ringStates[r] = !ringStates[r];
             }
         }
@@ -865,11 +926,16 @@ void twinklingRings() {
 
 // Wave Rings - wave traveling up or down the tree
 void waveRings(uint32_t elapsedMs, bool entering) {
-    static uint16_t waveOffset = 0;
+    static float waveOffset = 0;
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(15);
+    const float dir = effectDirection(15);
     const float rotTurns = rot.advance(
-        elapsedMs, float(getModeBaseRotation(15)), float(getModeRotationSpeed(15)), entering) / 360.0f;
-    waveOffset += ringSpeed * 2;
+        elapsedMs, float(getModeBaseRotation(15)),
+        float(getModeRotationSpeed(15)) * dir, entering) / 360.0f;
+    const float period = 1000.0f * 6.2831853f;
+    waveOffset = fmodf(waveOffset + dir * ringSpeed * 2.0f * (elapsedMs * 30.0f / 1000.0f), period);
+    if (waveOffset < 0) waveOffset += period;
     
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
@@ -895,6 +961,7 @@ void waveRings(uint32_t elapsedMs, bool entering) {
         float ringPosition = height;
         float wavePhase = ((float)waveOffset / 1000.0) - (ringPosition * 4.0);
         float wave = sin(wavePhase) * 0.5 + 0.5;
+        wave = powf(fmaxf(0.0f, wave), 16.0f / fmaxf(1.0f, float(look.width)));
         
         // Add rotation within ring
         float rotation = ((mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) + rotTurns) * TWO_PI;
@@ -1106,45 +1173,71 @@ CRGB hexToCRGB(String hexColor)
 
 // A continuous, three-color VU meter. The third color marks the leading edge.
 void audioAmplitudeEffect(const AudioFrame& audio) {
-    int count = lroundf(audio.level * NUM_LEDS);
-    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    const EffectLook look = getEffectLook(18);
+    const float level = fminf(1.0f, fmaxf(0.0f, audio.level * (look.audio / 50.0f)));
+    CRGB bg = color1;
+    bg.nscale8(look.background);
+    int count = lroundf(level * NUM_LEDS);
+    fill_solid(leds, NUM_LEDS, bg);
     for (int i = 0; i < count; ++i) {
-        leds[i] = blend(color1, color2, i * 255 / NUM_LEDS);
+        CRGB color = blend(color1, color2, i * 255 / NUM_LEDS);
+        color.nscale8(look.intensity);
+        leds[i] = color;
     }
-    if (count > 0) leds[count - 1] = color3;
+    if (count > 0) {
+        CRGB edge = color3;
+        edge.nscale8(look.intensity);
+        leds[count - 1] = edge;
+    }
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
         const float y = constrain(p.height(), 0.0f, 1.0f);
-        const float edge = audio.level - y;
-        leds[i] = audio.level <= 0 || edge < 0 ? CRGB::Black :
-            (edge < 0.035f ? color3 : blend(color1, color2, uint8_t(y * 255)));
+        const float edge = level - y;
+        if (level <= 0 || edge < 0) {
+            leds[i] = bg;
+            continue;
+        }
+        CRGB color = edge < 0.035f ? color3 : blend(color1, color2, uint8_t(y * 255));
+        color.nscale8(look.intensity);
+        leds[i] = bg + color;
     }
 }
 
 void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(19);
+    const float gain = look.audio / 50.0f;
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
-        elapsedMs, float(getModeBaseRotation(19)), float(getModeRotationSpeed(19)), entering));
-    fill_solid(leds, NUM_LEDS, CRGB::Black);
+        elapsedMs, float(getModeBaseRotation(19)),
+        float(getModeRotationSpeed(19)) * effectDirection(19), entering));
+    CRGB bg = color1;
+    bg.nscale8(look.background);
+    fill_solid(leds, NUM_LEDS, bg);
     for (int band = 0; band < FFT_BANDS; ++band) {
         int first = band * NUM_LEDS / FFT_BANDS;
         int end = (band + 1) * NUM_LEDS / FFT_BANDS;
-        int lit = lroundf(audio.bands[band] * (end - first));
+        float bandLevel = fminf(1.0f, fmaxf(0.0f, audio.bands[band] * gain));
+        int lit = lroundf(bandLevel * (end - first));
         for (int i = 0; i < lit; ++i) {
-            leds[first + i] = CHSV(band * 210 / (FFT_BANDS - 1), i == lit - 1 ? 130 : 255, 255);
+            CRGB color = CHSV(band * 210 / (FFT_BANDS - 1), i == lit - 1 ? 130 : 255, look.intensity);
+            leds[first + i] = color;
         }
     }
-    // Frequency columns wrap around the tree; height represents magnitude.
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
         const uint16_t rotatedAngle = uint16_t(p.angle + angleOffset);
         const unsigned band = (uint32_t(rotatedAngle) * FFT_BANDS) >> 16;
         const float y = constrain(p.height(), 0.0f, 1.0f);
-        const float edge = audio.bands[band] - y;
-        leds[i] = audio.bands[band] <= 0 || edge < 0 ? CRGB::Black :
-            CRGB(CHSV(band * 210 / (FFT_BANDS - 1), edge < 0.045f ? 130 : 255, 255));
+        const float bandLevel = fminf(1.0f, fmaxf(0.0f, audio.bands[band] * gain));
+        const float edge = bandLevel - y;
+        if (bandLevel <= 0 || edge < 0) {
+            leds[i] = bg;
+            continue;
+        }
+        CRGB color(CHSV(band * 210 / (FFT_BANDS - 1), edge < 0.045f ? 130 : 255, look.intensity));
+        leds[i] = bg + color;
     }
 }
 
@@ -1152,16 +1245,22 @@ void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool enteri
 void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static float hue = 0, phase = 0;
     static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(20);
+    const float gain = look.audio / 50.0f;
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
-        elapsedMs, float(getModeBaseRotation(20)), float(getModeRotationSpeed(20)), entering));
+        elapsedMs, float(getModeBaseRotation(20)),
+        float(getModeRotationSpeed(20)) * effectDirection(20), entering));
     float seconds = elapsedMs * 0.001f;
-    hue = fmodf(hue + seconds * audioColorSpeed * audio.level, 256);
+    hue = fmodf(hue + effectDirection(20) * seconds * audioColorSpeed * audio.level, 256);
+    if (hue < 0) hue += 256;
     phase = fmodf(phase + seconds * audioWaveSpeed * 2, 256);
     float regions[3] = {};
     for (int b = 0; b < FFT_BANDS; ++b) {
         int region = b < 5 ? 0 : (b < 12 ? 1 : 2);
-        regions[region] = fmaxf(regions[region], audio.bands[b]);
+        regions[region] = fmaxf(regions[region], fminf(1.0f, audio.bands[b] * gain));
     }
+    CRGB bg = color1;
+    bg.nscale8(look.background);
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
@@ -1171,8 +1270,9 @@ void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool 
         float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
         const int angle = mapped ? (uint16_t(p.angle + angleOffset) >> 8) : 0;
         uint8_t wave = sin8(uint8_t(int(height * 512) + angle - int(phase)));
-        leds[i] = CHSV(uint8_t(int(hue) + int(height * 160) + angle / 4), 225,
-                       uint8_t(constrain(level * (100 + scale8(wave, 155)), 0.0f, 255.0f)));
+        uint8_t value = uint8_t(constrain(level * (100 + scale8(wave, 155)) * (look.intensity / 255.0f), 0.0f, 255.0f));
+        CRGB color = CHSV(uint8_t(int(hue) + int(height * 160) + angle / 4), 225, value);
+        leds[i] = bg + color;
     }
 }
 
@@ -1186,23 +1286,37 @@ uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms) {
 
 
 // Spread flakes around each wrap and blend between vertical neighbors as they fall.
-void snowfallEffect(uint32_t elapsedMs) {
+void snowfallEffect(uint32_t elapsedMs, bool entering) {
     static float phases[14];
     static bool seeded = false;
+    static SpatialRotation::RotationTracker rot;
+    const EffectLook look = getEffectLook(21);
+    const float dir = effectDirection(21);
+    const float rotTurns = rot.advance(elapsedMs, float(getModeBaseRotation(21)),
+        float(getModeRotationSpeed(21)) * dir, entering) / 360.0f;
+    const int flakes = max(1, int(14 * look.density / 100));
+    const float turb = look.turbulence / 40.0f;
+    const float reach = 0.065f * fmaxf(look.width / 16.0f, look.persistence / 45.0f);
     const int rings = getRingCount();
-    fill_solid(leds, NUM_LEDS, CRGB::Black);
-    for (int flake = 0; flake < 14; ++flake) {
+    CRGB bg = color1;
+    bg.nscale8(look.background);
+    fill_solid(leds, NUM_LEDS, look.background ? bg : CRGB::Black);
+    for (int flake = 0; flake < flakes; ++flake) {
         float& phase = phases[flake];
-        if (!seeded) phase = flake / 14.0f;
+        if (!seeded) phase = flake / float(flakes);
         float speed = (0.045f + ringSpeed * 0.009f) * (0.8f + (flake % 5) * 0.1f);
-        phase = fmodf(phase + elapsedMs * 0.001f * speed, 1.0f);
-        float height = (1.0f - phase) * (rings + 1) - 1;
+        phase = fmodf(phase + dir * elapsedMs * 0.001f * speed, 1.0f);
+        if (phase < 0) phase += 1.0f;
+        float along = dir >= 0 ? (1.0f - phase) : phase;
+        float height = along * (rings + 1) - 1;
         int lower = int(floorf(height));
-        float drift = sinf(phase * TWO_PI + flake) * 0.07f;
-        float angle = fmodf(1.0f + flake * 0.618034f + drift, 1.0f);
+        float drift = sinf(phase * TWO_PI + flake) * 0.07f * turb;
+        float angle = fmodf(1.0f + flake * 0.618034f + drift + rotTurns, 1.0f);
+        if (angle < 0) angle += 1.0f;
         for (int ring = lower; ring <= lower + 1; ++ring) {
             if (ring < 0 || ring >= rings) continue;
             int pixel = getFirstLEDInRing(ring) + int(angle * getLEDsInRing(ring));
+            if (pixel < 0 || pixel >= NUM_LEDS) continue;
             CRGB light = color1;
             light.nscale8(uint8_t(ringIntensity * (1.0f - fabsf(height - ring))));
             leds[pixel] += light;
@@ -1212,15 +1326,16 @@ void snowfallEffect(uint32_t elapsedMs) {
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
-        leds[i] = CRGB::Black;
-        for (int flake = 0; flake < 14; ++flake) {
+        leds[i] = look.background ? bg : CRGB::Black;
+        for (int flake = 0; flake < flakes; ++flake) {
             const float phase = phases[flake];
-            const float y = 1.08f - phase * 1.16f;
+            const float y = dir >= 0 ? 1.08f - phase * 1.16f : -0.08f + phase * 1.16f;
             const float dy = fabsf(p.height() - y);
-            if (dy >= .065f) continue;
-            const float angle = flake * .618034f + sinf(phase * TWO_PI + flake) * .07f;
+            if (dy >= reach) continue;
+            const float drift = sinf(phase * TWO_PI + flake) * 0.07f * turb;
+            const float angle = flake * .618034f + drift + rotTurns;
             const float da = fabsf(remainderf(p.angle / 65536.0f - angle, 1.0f));
-            const float light = (1 - dy / .065f) * fmaxf(0, 1 - da / .09f);
+            const float light = (1 - dy / reach) * fmaxf(0, 1 - da / (0.09f * fmaxf(0.25f, look.width / 16.0f)));
             CRGB color = color1;
             color.nscale8(uint8_t(ringIntensity * light));
             leds[i] += color;
@@ -1236,6 +1351,12 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     static float baseline = 0;
     static bool armed = true;
     static uint32_t lastHit = 0;
+    const EffectLook look = getEffectLook(22);
+    const float dir = effectDirection(22);
+    const float gain = look.audio / 50.0f;
+    static SpatialRotation::RotationTracker rot;
+    const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(22)),
+        float(getModeRotationSpeed(22)) * dir, entering) / 360.0f;
     uint32_t now = millis();
     if (entering) {
         for (auto& wave : waves) wave.strength = 0;
@@ -1245,12 +1366,13 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     }
     float bass = 0;
     for (int i = 0; i < 4; ++i) bass = fmaxf(bass, audio.bands[i]);
+    bass = fminf(1.5f, bass * gain);
     float rise = bass - baseline;
     if (rise < 0.04f) armed = true;
-    float travel = elapsedMs * (0.00045f + ringSpeed * 0.000055f);
+    float travel = dir * elapsedMs * (0.00045f + ringSpeed * 0.000055f);
     for (auto& wave : waves) wave.position += travel;
     if (armed && rise > 0.14f && now - lastHit >= 160) {
-        waves[next] = {0, bass, random8()};
+        waves[next] = {dir >= 0 ? 0.0f : 1.0f, bass, random8()};
         next = (next + 1) % 6;
         lastHit = now;
         armed = false;
@@ -1258,9 +1380,11 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     baseline += (1.0f - expf(-float(elapsedMs) / 350.0f)) * rise;
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     int rings = getRingCount();
-    float width = fmaxf(0.09f, 1.25f / max(1, rings));
+    float width = fmaxf(0.09f, 1.25f / max(1, rings)) * (look.width / 16.0f);
+    float life = look.persistence / 45.0f;
     for (auto& wave : waves) {
-        if (wave.position > 1 + width) wave.strength = 0;
+        if (dir >= 0 ? wave.position > 1 + width * life : wave.position < -width * life)
+            wave.strength = 0;
         if (wave.strength == 0) continue;
         for (int r = 0; r < rings; ++r) {
             float height = r / float(max(1, rings - 1));
@@ -1279,8 +1403,11 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         if (!spatialPoint(i, p)) continue;
         leds[i] = CRGB::Black;
         float y = constrain(p.height(), 0.0f, 1.0f);
+        float tilt = 0;
+        if (fabsf(turns) > 0.001f)
+            tilt = ((p.x * cosf(turns * TWO_PI) - p.z * sinf(turns * TWO_PI)) * 0.0001f) * 0.35f;
         for (const auto& wave : waves) {
-            float edge = 1.0f - fabsf(y - wave.position) / width;
+            float edge = 1.0f - fabsf(y - (wave.position + tilt)) / width;
             if (wave.strength > 0 && edge > 0)
                 leds[i] += ColorFromPalette(currentPalette, wave.color,
                     uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);

@@ -109,6 +109,26 @@ void sendMessageToClients(const String &message) {
   ws_control.textAll(message);
 }
 
+namespace {
+void sendEffectLook(int m) {
+  const EffectLook look = getEffectLook(m);
+  sendMessageToClients("{\"type\":\"Effect Intensity\",\"value\":\"" + String(look.intensity) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Background\",\"value\":\"" + String(look.background) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Turbulence\",\"value\":\"" + String(look.turbulence) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Width\",\"value\":\"" + String(look.width) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Persistence\",\"value\":\"" + String(look.persistence) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Density\",\"value\":\"" + String(look.density) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Audio Sensitivity\",\"value\":\"" + String(look.audio) + "\"}");
+  sendMessageToClients("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
+}
+int effectTargetMode(JsonDocument& jsonDoc) {
+  int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
+  if (targetMode < 0) targetMode = 0;
+  if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+  return targetMode;
+}
+} // namespace
+
 // Handle WebSocket events
 void onWebSocketControlEvent(AsyncWebSocket *server,
                              AsyncWebSocketClient *client, AwsEventType type,
@@ -220,6 +240,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String(getModeBaseRotation(mode)) + "\"}");
     client->text("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                          String(getModeRotationSpeed(mode)) + "\"}");
+    sendEffectLook(mode);
   } else if (type == WS_EVT_DISCONNECT) {
     partial.erase(client->id());
     Serial.println("WebSocket client disconnected");
@@ -256,6 +277,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                            String(getModeBaseRotation(mode)) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                            String(getModeRotationSpeed(mode)) + "\"}");
+      sendEffectLook(mode);
     } else if (type == "Increment gHue") {
       if (value == "true") {
         inc_gHueState = true;
@@ -491,6 +513,22 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                              String(getModeRotationSpeed(mode)) + "\"}");
       }
+    } else if (type == "Effect Intensity" || type == "Effect Background" ||
+               type == "Effect Turbulence" || type == "Effect Width" ||
+               type == "Effect Persistence" || type == "Effect Density" ||
+               type == "Effect Audio Sensitivity" || type == "Effect Direction") {
+      const int targetMode = effectTargetMode(jsonDoc);
+      const char *field = "intensity";
+      if (type == "Effect Background") field = "background";
+      else if (type == "Effect Turbulence") field = "turbulence";
+      else if (type == "Effect Width") field = "width";
+      else if (type == "Effect Persistence") field = "persistence";
+      else if (type == "Effect Density") field = "density";
+      else if (type == "Effect Audio Sensitivity") field = "audio";
+      else if (type == "Effect Direction") field = "direction";
+      setEffectField(targetMode, field, value.toInt(), persist);
+      if (persist && targetMode == mode)
+        sendEffectLook(mode);
     }
 
     // Optionally, send a response back to the client

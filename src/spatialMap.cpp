@@ -1,3 +1,5 @@
+#include <string.h>
+#include <math.h>
 #include <WiFi.h>
 #include <Preferences.h>
 #include "spatialMap.h"
@@ -16,12 +18,14 @@ SemaphoreHandle_t mapMutex;
 bool mapReady;
 Preferences spatialPrefs;
 bool spatialPrefsReady;
-std::atomic<int16_t> globalMappingRotation{0};
-int16_t savedGlobalMappingRotation = 0;
+std::atomic<int16_t> globalMappingRotation{45};
+int16_t savedGlobalMappingRotation = 45;
 std::atomic<int16_t> modeBaseRotation[SpatialRotation::kNumModes];
 std::atomic<int16_t> modeRotationSpeed[SpatialRotation::kNumModes];
 int16_t savedModeBaseRotation[SpatialRotation::kNumModes]{};
 int16_t savedModeRotationSpeed[SpatialRotation::kNumModes]{};
+EffectLook modeLook[SpatialRotation::kNumModes]{};
+EffectLook savedModeLook[SpatialRotation::kNumModes]{};
 std::atomic<uint32_t> frameUs{0}, frameCount{0};
 AsyncWebServerRequest *writer;
 bool uploadComplete;
@@ -227,6 +231,66 @@ void resetModeRotation(int mode, bool persist) {
   setModeRotationSpeed(mode, SpatialRotation::defaultModeRotationSpeed(mode),
                        persist);
 }
+namespace {
+int clampByte(int value, int lo, int hi) {
+  if (value < lo)
+    return lo;
+  if (value > hi)
+    return hi;
+  return value;
+}
+} // namespace
+EffectLook getEffectLook(int mode) {
+  if (mode < 0 || mode >= SpatialRotation::kNumModes)
+    return SpatialRotation::defaultEffectLook(0);
+  if (!mapMutex)
+    return SpatialRotation::defaultEffectLook(mode);
+  xSemaphoreTake(mapMutex, portMAX_DELAY);
+  EffectLook look = modeLook[mode];
+  xSemaphoreGive(mapMutex);
+  if (!look.density)
+    look = SpatialRotation::defaultEffectLook(mode);
+  return look;
+}
+void setEffectField(int mode, const char *field, int value, bool persist) {
+  if (!field || mode < 0 || mode >= SpatialRotation::kNumModes || !mapMutex)
+    return;
+  xSemaphoreTake(mapMutex, portMAX_DELAY);
+  EffectLook look = modeLook[mode];
+  if (!look.density)
+    look = SpatialRotation::defaultEffectLook(mode);
+  bool known = true;
+  if (!strcmp(field, "intensity"))
+    look.intensity = uint8_t(clampByte(value, 0, 255));
+  else if (!strcmp(field, "background"))
+    look.background = uint8_t(clampByte(value, 0, 255));
+  else if (!strcmp(field, "turbulence"))
+    look.turbulence = uint8_t(clampByte(value, 0, 100));
+  else if (!strcmp(field, "width"))
+    look.width = uint8_t(clampByte(value, 0, 255));
+  else if (!strcmp(field, "persistence"))
+    look.persistence = uint8_t(clampByte(value, 0, 100));
+  else if (!strcmp(field, "density"))
+    look.density = uint8_t(clampByte(value, 1, 100));
+  else if (!strcmp(field, "audio"))
+    look.audio = uint8_t(clampByte(value, 0, 100));
+  else if (!strcmp(field, "direction")) {
+    if (!SpatialRotation::modeSupportsDirection(mode))
+      known = false;
+    else
+      look.direction = value < 0 ? int8_t(-1) : int8_t(1);
+  } else
+    known = false;
+  if (known) {
+    modeLook[mode] = look;
+    if (persist && spatialPrefsReady &&
+        memcmp(&savedModeLook[mode], &look, sizeof(look)) != 0) {
+      savedModeLook[mode] = look;
+      spatialPrefs.putBytes("modeLook", savedModeLook, sizeof(savedModeLook));
+    }
+  }
+  xSemaphoreGive(mapMutex);
+}
 void setupSpatialMap() {
   mapMutex = xSemaphoreCreateMutex();
   if (!mapMutex)
@@ -238,11 +302,12 @@ void setupSpatialMap() {
     savedModeRotationSpeed[m] = defSpeed;
     modeBaseRotation[m].store(0);
     modeRotationSpeed[m].store(defSpeed);
+    modeLook[m] = savedModeLook[m] = SpatialRotation::defaultEffectLook(m);
   }
   spatialPrefsReady = spatialPrefs.begin("tree-spatial", false);
   if (spatialPrefsReady) {
     const int16_t savedGlobal = int16_t(
-        SpatialRotation::clampDegrees180(spatialPrefs.getShort("globalRot", 0)));
+        SpatialRotation::clampDegrees180(spatialPrefs.getShort("globalRot", 45)));
     savedGlobalMappingRotation = savedGlobal;
     globalMappingRotation.store(savedGlobal);
     if (spatialPrefs.isKey("modeBase") &&
@@ -266,6 +331,23 @@ void setupSpatialMap() {
         savedModeRotationSpeed[m] = int16_t(
             SpatialRotation::clampRotationSpeed(savedModeRotationSpeed[m]));
         modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
+      }
+    }
+    if (spatialPrefs.isKey("modeLook") &&
+        spatialPrefs.getBytesLength("modeLook") == sizeof(savedModeLook) &&
+        spatialPrefs.getBytes("modeLook", savedModeLook, sizeof(savedModeLook)) ==
+            sizeof(savedModeLook)) {
+      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
+        EffectLook look = savedModeLook[m];
+        look.intensity = uint8_t(clampByte(look.intensity, 0, 255));
+        look.background = uint8_t(clampByte(look.background, 0, 255));
+        look.turbulence = uint8_t(clampByte(look.turbulence, 0, 100));
+        look.width = uint8_t(clampByte(look.width, 0, 255));
+        look.persistence = uint8_t(clampByte(look.persistence, 0, 100));
+        look.density = uint8_t(clampByte(look.density, 1, 100));
+        look.audio = uint8_t(clampByte(look.audio, 0, 100));
+        look.direction = look.direction < 0 ? int8_t(-1) : int8_t(1);
+        savedModeLook[m] = modeLook[m] = look;
       }
     }
   }
@@ -371,10 +453,16 @@ void setupSpatialMap() {
 int rotatingSegmentCount = 4;
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static SpatialEffects effects;
-  effects.advance(selected, elapsed, ringSpeed, fadeAmount,
-                  (audio.bands[0] + audio.bands[1]) * .5f, shockwaveSensitivity,
-                  float(getModeBaseRotation(selected)),
-                  float(getModeRotationSpeed(selected)), rotatingSegmentCount);
+  const EffectLook look = getEffectLook(selected);
+  const float direction = look.direction < 0 ? -1.f : 1.f;
+  const float audioGain = look.audio / 50.f;
+  effects.advance(selected, elapsed, ringSpeed, 16,
+                  (audio.bands[0] + audio.bands[1]) * .5f * audioGain,
+                  shockwaveSensitivity, float(getModeBaseRotation(selected)),
+                  float(getModeRotationSpeed(selected)), direction,
+                  look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
+                  fmaxf(.05f, look.persistence / 45.f),
+                  fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   if (!mapMutex || !xSemaphoreTake(mapMutex, 0))
     return;
@@ -382,9 +470,16 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     const auto levels = effects.sample(points[i]);
     CRGB primary = color1,
          secondary = color2;
-    primary.nscale8(scale8(levels.first, ringIntensity));
-    secondary.nscale8(scale8(levels.second, ringIntensity));
+    primary.nscale8(levels.first);
+    secondary.nscale8(levels.second);
+    primary.nscale8(look.intensity);
+    secondary.nscale8(look.intensity);
     CRGB pixel = primary + secondary;
+    if (look.background && points[i].valid()) {
+      CRGB wash = color1;
+      wash.nscale8(look.background);
+      pixel += wash;
+    }
     leds[i] = pixel;
   }
   xSemaphoreGive(mapMutex);
