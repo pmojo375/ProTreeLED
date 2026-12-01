@@ -5,6 +5,7 @@ import {
   mergeRescan,
   pack,
   unpack,
+  rotatePointXZ,
   statuses,
 } from './spatial-core.mjs';
 const $ = (id) => document.getElementById(id),
@@ -26,9 +27,12 @@ let n = 0,
   run;
 let yaw = 0.55,
   pitch = 0.22,
+  globalRotation = 0,
+  rotationPreviewTimer = 0,
   screen = [],
   draftKey,
   storageWarning = '';
+const formatDeg = (d) => (d > 0 ? '+' + d : String(d)) + '°';
 const labels = ['top of tree', 'bottom center', 'left base boundary', 'right base boundary'];
 async function request(url, options = {}) {
   const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(6500), ...options });
@@ -346,14 +350,32 @@ function draw() {
     sy = Math.sin(yaw),
     ct = Math.cos(pitch),
     st = Math.sin(pitch);
-  points.forEach((p, i) => {
-    if (p.x === null || p.y === null || p.z === null) return;
-    const side = p.x * cy - p.z * sy,
-      depth = p.x * sy + p.z * cy,
-      up = p.y - 0.5;
+  const project = (x, y, z) => {
+    const side = x * cy - z * sy,
+      depth = x * sy + z * cy,
+      up = y - 0.5;
     const d = depth * ct + up * st,
       scale = (h * 0.8 * +$('zoom').value) / (1 - d * 0.28);
-    screen.push({ i, d, x: w / 2 + side * scale, y: h / 2 - (up * ct - depth * st) * scale });
+    return { d, x: w / 2 + side * scale, y: h / 2 - (up * ct - depth * st) * scale };
+  };
+  const origin = project(0, 0, 0),
+    front = project(0, 0, 0.36);
+  c.strokeStyle = '#90eac4';
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(origin.x, origin.y);
+  c.lineTo(front.x, front.y);
+  c.stroke();
+  c.fillStyle = '#90eac4';
+  c.beginPath();
+  c.arc(front.x, front.y, 4, 0, Math.PI * 2);
+  c.fill();
+  c.font = '12px system-ui, sans-serif';
+  c.fillText('Front 0°', front.x + 6, front.y + 4);
+  points.forEach((p, i) => {
+    if (p.x === null || p.y === null || p.z === null) return;
+    const u = rotatePointXZ(p, globalRotation);
+    screen.push({ i, ...project(u.x, u.y, u.z) });
   });
   screen.sort((a, b) => a.d - b.d);
   for (const { i, x, y } of screen) {
@@ -441,6 +463,42 @@ $('pose').onchange = () => {
   draw();
 };
 $('zoom').oninput = draw;
+function updateGlobalRotationUi(deg) {
+  globalRotation = Math.max(-180, Math.min(180, Math.round(deg)));
+  $('globalRotation').value = String(globalRotation);
+  $('globalRotationValue').textContent = formatDeg(globalRotation);
+  draw();
+}
+async function sendGlobalRotation(deg, persist) {
+  const body = new URLSearchParams({
+    rotation: String(Math.max(-180, Math.min(180, Math.round(deg)))),
+    persist: persist ? '1' : '0',
+  });
+  const res = await (await request('/xyz-rotation', { method: 'POST', body })).json();
+  if (persist && Number.isFinite(res.rotation)) {
+    updateGlobalRotationUi(res.rotation);
+    note('Global front offset saved (' + formatDeg(res.rotation) + ').');
+  }
+}
+$('globalRotation').oninput = () => {
+  updateGlobalRotationUi(+$('globalRotation').value);
+  clearTimeout(rotationPreviewTimer);
+  rotationPreviewTimer = setTimeout(() => {
+    sendGlobalRotation(globalRotation, false).catch(() => {});
+  }, 120);
+};
+$('globalRotation').onchange = () => {
+  clearTimeout(rotationPreviewTimer);
+  updateGlobalRotationUi(+$('globalRotation').value);
+  sendGlobalRotation(globalRotation, true).catch((e) => note(e.message));
+};
+$('globalRotationPresets').onclick = (e) => {
+  const btn = e.target.closest('button[data-rot]');
+  if (!btn) return;
+  clearTimeout(rotationPreviewTimer);
+  updateGlobalRotationUi(+btn.dataset.rot);
+  sendGlobalRotation(globalRotation, true).catch((e) => note(e.message));
+};
 $('led').oninput = detail;
 $('missing').onchange = () => {
   if ($('missing').value !== '') {
@@ -529,6 +587,7 @@ async function init() {
   n = state.pixels;
   rings = ring.ends;
   sides = side.ends;
+  updateGlobalRotationUi(Number.isFinite(state.rotation) ? state.rotation : 0);
   $('probeIndex').max = $('led').max = n - 1;
   draftKey = 'TreeLED-xyz-v1-' + (state.device || location.host) + '-' + n;
   let draft;

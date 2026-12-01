@@ -32,6 +32,12 @@ The algorithm assumes a stationary tree, stable light, approximate right angles 
 
 LittleFS holds `/xyz.t3d`. Explicit saves stream to a separate staging file and validate in 16-record blocks before atomic rename. A disconnected upload or reset before rename leaves the old map in place. Boot ignores orphaned staging data. `spatialPoint(index, out)` copies an entry and reports its rendering validity. The cache includes angle and radius, calculated once on load. The five spatial modes use fixed particle arrays and no per-frame heap allocations. Existing modes retain IDs 0–24.
 
+## Global front offset and per-mode rotation
+
+If the 3D scan was captured with `0°` rotated away from the room's true front (for example, 45° off), adjust **Global front offset** (`−180°` to `+180°`) from **Mapping alignment** on the main controller page or from **Inspect map** in `/mapping`. The raw coordinates in `/xyz.t3d` remain untouched; the controller rebuilds the active user-frame point cache (`x' = x cos θ − z sin θ`, `z' = x sin θ + z cos θ`) from the raw map whenever the offset changes and persists the offset in NVS (`tree-spatial`). Setting **Rotating Plane** (mode 26) to `0°/s` draws a vertical plane through the user-frame front (`0°`), which makes dialing in the global front offset easy on a live tree.
+
+Direction-aware modes (Candy Cane, Aurora Borealis, Spiral Rings, Gradient Rings, Wave Rings, FFT Equalizer, Audio Color Spectrum, Side Swap, Zipper Chase, Double Helix, and Rotating Plane) expose per-mode **Base rotation** (`−180°` to `+180°` in the user frame) and **Rotation speed** (`−180°/s` to `+180°/s`, with `0°/s` holding the pattern statically at the chosen base rotation). Per-mode base rotation and speed are saved independently in NVS and can be restored to defaults with **Reset mode**.
+
 ## Measurements and verification
 
 The ProS3 board definition in espressif32 6.12.0 selects Arduino's `default_16MB.csv`. It has two 6,553,600-byte OTA slots and a 3,538,944-byte filesystem partition. This feature uses the existing partition table. A 500-LED map needs **4,012 bytes**; allow **8,024 bytes** plus filesystem metadata during replacement. The XYZ/cylindrical cache takes **6,000 bytes** at 500 LEDs, and the decoder's record buffer takes 128 bytes.

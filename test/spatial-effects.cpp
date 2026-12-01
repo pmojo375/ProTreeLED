@@ -1,11 +1,144 @@
 #include "spatialEffects.h"
+#include "spatialRotation.h"
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
+#include <cstdlib>
 #include <initializer_list>
 
+static SpatialPoint makePoint(int16_t x, int16_t y, int16_t z, uint8_t status = 2) {
+  float a = atan2f(float(z), float(x));
+  if (a < 0.0f) a += 2.0f * 3.14159265358979323846f;
+  uint16_t angle = uint16_t(lroundf(a * (65536.0f / (2.0f * 3.14159265358979323846f))));
+  uint16_t radius = uint16_t(lroundf(hypotf(float(x), float(z))));
+  return {x, y, z, status, 255, radius, angle};
+}
+
+static void testRotationMathAndModes() {
+  // 45-degree global offset aligns raw (45 deg right-of-front) to user-frame front (x=0, z=+R).
+  const int16_t diag = int16_t(lroundf(3000.0f * 0.70710678f));
+  const SpatialPoint raw45 = makePoint(diag, 5000, diag);
+  const SpatialPoint userFront = SpatialRotation::rotatePoint(raw45, 45);
+  assert(std::abs(userFront.x) <= 2);
+  assert(userFront.y == 5000);
+  assert(std::abs(userFront.z - 3000) <= 2);
+  assert(userFront.radius == raw45.radius);
+  assert(userFront.status == raw45.status);
+  assert(std::abs(int(int16_t(userFront.angle - 16384))) <= 32);
+
+  // +90 degree rotation moves raw right (3000, y, 0) to user front (0, y, 3000).
+  const SpatialPoint rawRight = makePoint(3000, 2500, 0);
+  const SpatialPoint rot90 = SpatialRotation::rotatePoint(rawRight, 90);
+  assert(std::abs(rot90.x) <= 1);
+  assert(rot90.y == 2500);
+  assert(std::abs(rot90.z - 3000) <= 1);
+  assert(rot90.angle == 16384);
+
+  // 180 degrees flips both X and Z, preserving Y.
+  const SpatialPoint rot180 = SpatialRotation::rotatePoint(rawRight, 180);
+  assert(std::abs(rot180.x + 3000) <= 1);
+  assert(rot180.y == 2500);
+  assert(std::abs(rot180.z) <= 1);
+
+  // Invalid points are left untouched.
+  const SpatialPoint partial = makePoint(1000, 2000, 3000, 1);
+  const SpatialPoint partialRot = SpatialRotation::rotatePoint(partial, 45);
+  assert(partialRot.x == partial.x && partialRot.z == partial.z && partialRot.status == 1);
+
+  // RotationTracker resets on static speed=0 or mode entry and tracks forward/reverse motion.
+  SpatialRotation::RotationTracker tracker;
+  assert(fabsf(tracker.advance(200, 45, 0, false) - 45.0f) < 1e-4f);
+  assert(fabsf(tracker.advance(200, 45, 90, false) - 63.0f) < 1e-4f);
+  assert(fabsf(tracker.advance(200, 45, -45, false) - 54.0f) < 1e-4f);
+  assert(fabsf(tracker.advance(200, -30, 60, true) - (-30.0f)) < 1e-4f);
+  assert(fabsf(tracker.advance(200, -30, 0, false) - (-30.0f)) < 1e-4f);
+
+  // Mode 26 (Rotating Plane) held static at 0 deg/s illuminates exact user-frame angles.
+  SpatialEffects effects;
+  const SpatialPoint pFront = makePoint(0, 5000, 3000);
+  const SpatialPoint pBack = makePoint(0, 5000, -3000);
+  const SpatialPoint pRight = makePoint(3000, 5000, 0);
+  const SpatialPoint pLeft = makePoint(-3000, 5000, 0);
+  const SpatialPoint pFrontRight = makePoint(diag, 5000, diag);
+  const SpatialPoint pFrontLeft = makePoint(-diag, 5000, diag);
+
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f);
+  assert(effects.sample(pFront).first > 200);
+  assert(effects.sample(pBack).first > 200);
+  assert(effects.sample(pRight).first == 0);
+  assert(effects.sample(pLeft).first == 0);
+  // Global 45 deg offset brings raw45 onto the 0 deg user-frame plane.
+  assert(effects.sample(userFront).first > 200);
+
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 90.0f, 0.0f);
+  assert(effects.sample(pRight).first > 200);
+  assert(effects.sample(pLeft).first > 200);
+  assert(effects.sample(pFront).first == 0);
+  assert(effects.sample(pBack).first == 0);
+
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 45.0f, 0.0f);
+  assert(effects.sample(pFrontRight).first > 200);
+  assert(effects.sample(pFrontLeft).first == 0);
+
+  effects.advance(26, 33, 5, 16, 0.0f, 65, -45.0f, 0.0f);
+  assert(effects.sample(pFrontLeft).first > 200);
+  assert(effects.sample(pFrontRight).first == 0);
+
+  // Mode 25 (Double Helix) held static at 0 deg/s stays fixed, shifts cleanly with baseRotationDeg,
+  // and spins in the same positive direction as baseRotationDeg.
+  const SpatialPoint h0 = makePoint(3000, 0, 0);
+  const SpatialPoint hBack = makePoint(0, 0, -3000);
+  effects.advance(25, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f);
+  auto firstA = effects.sample(h0);
+  effects.advance(25, 500, 5, 16, 0.0f, 65, 0.0f, 0.0f);
+  auto firstB = effects.sample(h0);
+  assert(firstA.first == firstB.first && firstA.second == firstB.second);
+  assert(firstA.first > 200);
+  assert(effects.sample(hBack).first == 0);
+
+  effects.advance(25, 33, 5, 16, 0.0f, 65, 90.0f, 0.0f);
+  assert(effects.sample(hBack).first > 200);
+  assert(effects.sample(h0).first == 0);
+
+  // Positive rotation speed advances strand A in the same direction (+90 deg after 5 * 200ms at 90 deg/s).
+  effects.advance(26, 33, 5, 16, 0.0f, 65, 0.0f, 0.0f); // switch away
+  effects.advance(25, 0, 5, 16, 0.0f, 65, 0.0f, 90.0f);  // enter mode 25 at phase 0
+  for (int step = 0; step < 5; ++step)
+    effects.advance(25, 200, 5, 16, 0.0f, 65, 0.0f, 90.0f);
+  assert(effects.sample(hBack).first > 200);
+  assert(effects.sample(h0).first == 0);
+}
+
+static void testHelixStrandsStayContinuousAcrossWrap() {
+  SpatialEffects effects;
+  effects.advance(25, 0, 5, 16, 0.0f, 65, 0.0f, 50.0f);
+  SpatialLevels previous[72]{};
+  int maxJumpA = 0, maxJumpB = 0;
+  // 50 deg/s crosses the 360 deg phase wrap after 7.2 s; 12 s covers it twice over the probe ring.
+  for (int step = 0; step < 600; ++step) {
+    effects.advance(25, 20, 5, 16, 0.0f, 65, 0.0f, 50.0f);
+    for (int k = 0; k < 72; ++k) {
+      SpatialPoint p{};
+      p.status = 2;
+      p.y = 3000;
+      p.angle = uint16_t(k * 65536 / 72);
+      const SpatialLevels now = effects.sample(p);
+      if (step > 0) {
+        maxJumpA = std::max(maxJumpA, std::abs(int(now.first) - int(previous[k].first)));
+        maxJumpB = std::max(maxJumpB, std::abs(int(now.second) - int(previous[k].second)));
+      }
+      previous[k] = now;
+    }
+  }
+  assert(maxJumpA < 40);
+  assert(maxJumpB < 40);
+}
+
 int main() {
+  testRotationMathAndModes();
+  testHelixStrandsStayContinuousAcrossWrap();
   SpatialPoint tree[500]{};
   for (int i = 0; i < 500; i++) {
     float h = i / 499.f, a = i * .21f, r = 3000 * (1 - h);

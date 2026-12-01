@@ -1,4 +1,6 @@
 #include "ringCalibration.h"
+#include "spatialMap.h"
+#include "spatialRotation.h"
 #include "webSockets.h"
 #include <Preferences.h>
 
@@ -140,7 +142,7 @@ void setupRingCalibration() {
   server.on("/rings", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(LittleFS, "/rings.html", "text/html"); });
 }
 
-void drawSideEffect(bool zipper, uint32_t elapsedMs) {
+void drawSideEffect(bool zipper, uint32_t elapsedMs, bool entering) {
   static uint16_t boundaries[2 * NUM_LEDS];
   portENTER_CRITICAL(&lock);
   int n = sideCount;
@@ -156,6 +158,12 @@ void drawSideEffect(bool zipper, uint32_t elapsedMs) {
   }
   if (!n) return;
   static float phase = 0;
+  static SpatialRotation::RotationTracker rot;
+  const int modeId = zipper ? 24 : 23;
+  const float totalDeg = rot.advance(
+      elapsedMs, float(getModeBaseRotation(modeId)), float(getModeRotationSpeed(modeId)), entering);
+  const float rad = totalDeg * SpatialRotation::kDegToRad;
+  const float cosR = cosf(rad), sinR = sinf(rad);
   float span = zipper ? n : 1;
   phase = fmodf(phase + elapsedMs * 0.001f * (zipper ? (1 + ringSpeed * 0.5f) : (0.15f + ringSpeed * 0.045f)), span);
   uint8_t swap = sin8(uint8_t(phase * (zipper ? 1 : 255)));
@@ -173,5 +181,26 @@ void drawSideEffect(bool zipper, uint32_t elapsedMs) {
     }
     if (boundaries[h] > start) fill_solid(&leds[start], boundaries[h] - start, light);
     start = boundaries[h];
+  }
+  const int spatialRings = max(1, n / 2);
+  const float spatialSpan = float(spatialRings * 2);
+  const float spatialPhase = zipper ? fmodf(phase, spatialSpan) : 0.0f;
+  for (int i = 0; i < NUM_LEDS; ++i) {
+    SpatialPoint p{};
+    if (!spatialPoint(i, p)) continue;
+    const bool rightSide = (p.x * cosR - p.z * sinR) >= 0.0f;
+    CRGB light;
+    if (zipper) {
+      const int r = min(spatialRings - 1, max(0, int(constrain(p.height(), 0.0f, 1.0f) * spatialRings)));
+      const int h = r * 2 + (rightSide ? 1 : 0);
+      const float trail = fmodf(spatialPhase - h + spatialSpan, spatialSpan);
+      const float glow = fmaxf(0, 1 - trail / 3);
+      light = rightSide ? color2 : color1;
+      light.nscale8(uint8_t(ringIntensity * glow * glow));
+    } else {
+      light = blend(color1, color2, rightSide ? 255 - swap : swap);
+      light.nscale8(ringIntensity);
+    }
+    leds[i] = light;
   }
 }

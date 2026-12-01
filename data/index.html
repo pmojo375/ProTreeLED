@@ -61,6 +61,9 @@
     .picker { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
     input[type=color] { width: 48px; padding: .1rem; border: 1px solid var(--line); background: var(--field); }
     .presets { display: flex; flex-wrap: wrap; margin-top: .25rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .45rem; }
+    .chip { min-height: 36px; padding: .25rem .65rem; background: #24352c; color: var(--ink); border: 1px solid var(--line); font-size: .875rem; font-weight: 560; }
+    .chip[aria-pressed=true] { background: var(--accent); color: var(--field); border-color: transparent; }
     .swatch { display: grid; place-items: center; width: 32px; min-height: 40px; background: transparent; padding: 0; }
     .swatch::before { content: ''; width: 21px; height: 21px; border-radius: 50%; border: 1px solid #aabbb1; background: var(--swatch); }
     .swatch[aria-pressed=true]::before { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -241,13 +244,38 @@
               <input type="range" id="auroraColorRange" data-key="Aurora Color Range" min="20" max="120" step="1" value="60">
             </div>
           </section>
-          <section data-modes="10,11,12,13,14,15,16,17,21,22,23,24,25,26,27,28,29" hidden>
+          <section data-modes="3,9,10,13,15,19,20,23,24,25,26" hidden>
+            <h2>Rotation</h2>
+            <div>
+              <div class="setting-line"><label for="modeBaseRotation">Base rotation (user frame)</label><span class="setting-value" id="modeBaseRotationValue">0°</span></div>
+              <input type="range" id="modeBaseRotation" data-key="Mode Base Rotation" min="-180" max="180" step="1" value="0">
+              <div class="chips" data-rot-target="modeBaseRotation">
+                <button type="button" class="chip" data-rot="-90">−90°</button>
+                <button type="button" class="chip" data-rot="-45">−45°</button>
+                <button type="button" class="chip" data-rot="0">0°</button>
+                <button type="button" class="chip" data-rot="45">+45°</button>
+                <button type="button" class="chip" data-rot="90">+90°</button>
+              </div>
+              <p class="hint">Base angle for this mode in your user frame (0° = front). Saved per mode.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="modeRotationSpeed">Rotation speed</label><span class="setting-value" id="modeRotationSpeedValue">0°/s (static)</span></div>
+              <input type="range" id="modeRotationSpeed" data-key="Mode Rotation Speed" min="-180" max="180" step="5" value="0">
+              <div class="chips">
+                <button type="button" class="chip" id="reverseRotation">Reverse</button>
+                <button type="button" class="chip" id="stopRotation">Stop (0°/s)</button>
+                <button type="button" class="chip" id="resetModeRotation">Reset mode</button>
+              </div>
+              <p class="hint">0°/s holds the exact base rotation. Positive spins forward; negative reverses.</p>
+            </div>
+          </section>
+          <section data-modes="10,11,12,13,14,15,16,17,21,22,23,24,27,28,29" hidden>
             <h2>Motion settings</h2>
             <div data-modes="10,11,12,13,14,15,16,17,21,22,23,24" hidden>
               <div class="setting-line"><label for="ringIntensity">Ring Intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
               <input type="range" id="ringIntensity" data-key="Ring Intensity" min="50" max="255" step="1" value="200">
             </div>
-            <div data-modes="10,11,12,13,14,15,21,22,23,24,25,26,27,28,29" hidden>
+            <div data-modes="11,12,13,14,15,21,22,23,24,27,28,29" hidden>
               <div class="setting-line"><label for="ringSpeed">Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
               <input type="range" id="ringSpeed" data-key="Ring Speed" min="1" max="30" step="1" value="5">
             </div>
@@ -363,6 +391,22 @@
               <input type="range" id="fadeAmount" data-key="Fade Amount" min="0" max="255" step="1" value="128">
             </div>
           </section>
+          <details id="mappingAlignment">
+            <summary>Mapping alignment · <span class="setting-value" id="globalRotationSummary">0°</span></summary>
+            <div>
+              <div class="setting-line"><label for="globalMappingRotation">Global front offset</label><span class="setting-value" id="globalMappingRotationValue">0°</span></div>
+              <input type="range" id="globalMappingRotation" data-key="Global Mapping Rotation" min="-180" max="180" step="1" value="0">
+              <div class="chips" data-rot-target="globalMappingRotation">
+                <button type="button" class="chip" data-rot="-90">−90°</button>
+                <button type="button" class="chip" data-rot="-45">−45°</button>
+                <button type="button" class="chip" data-rot="0">0°</button>
+                <button type="button" class="chip" data-rot="45">+45°</button>
+                <button type="button" class="chip" data-rot="90">+90°</button>
+              </div>
+              <p class="hint">Rotates your saved 3D map so 0° faces the front of your tree. Persists across reboots and applies to all 3D modes. Tip: pause Rotating Plane at 0° to aim straight at the front.</p>
+              <p class="hint"><a href="/mapping" style="color: var(--accent);">Open 3D map inspector</a></p>
+            </div>
+          </details>
           <details>
             <summary>Audio-reactive brightness</summary>
             <label class="toggle"><input type="checkbox" id="autoBrightnessEnabled" data-key="Auto Brightness Enabled"> Adjust brightness with the microphone</label>
@@ -414,9 +458,20 @@
     let activeMode = null;
     let mapStatus = null;
     let mapRequest = 0;
-    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22]);
+    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24]);
     const requiredModes = new Set([25,26,27,28,29]);
     const ringFallback = new Set([10,11,12,13,14,15,21,22]);
+    const sideFallback = new Set([23,24]);
+    const rotationPreviewTimers = new Map();
+    const formatDeg = v => {
+      const n = Number(v);
+      return (n > 0 ? '+' + n : String(n)) + '°';
+    };
+    const formatSpeed = v => {
+      const n = Number(v);
+      if (n === 0) return '0°/s (static)';
+      return (n > 0 ? '+' + n : String(n)) + '°/s';
+    };
     for (const option of byId("mode").options) {
       const id = Number(option.value);
       if (mappedModes.has(id) || requiredModes.has(id)) option.textContent += " · 3D";
@@ -438,14 +493,16 @@
           message = required ? "3D map available · unmapped LEDs stay dark" : "3D map available · unmapped LEDs use fallback";
         } else if (mapStatus === false) {
           state = "warning";
-          message = required ? "No saved 3D map · effect requires mapping" : "No saved 3D map · using " + (ringFallback.has(activeMode) ? "ring fallback" : "standard fallback");
+          const fallback = sideFallback.has(activeMode) ? "half-ring fallback"
+            : (ringFallback.has(activeMode) ? "ring fallback" : "standard fallback");
+          message = required ? "No saved 3D map · effect requires mapping" : "No saved 3D map · using " + fallback;
         } else {
           message = "3D-capable · map status unavailable";
         }
-      } else if (activeMode === 23 || activeMode === 24 || activeMode === 16) {
-        message = activeMode === 16 ? "Location: ring calibration / estimated rings" : "Location: half-ring geometry";
+      } else if (activeMode === 16) {
+        message = "Location: ring calibration / estimated rings";
         link.hidden = false;
-        link.href = activeMode === 16 ? "/rings" : "/sides";
+        link.href = "/rings";
         link.textContent = "Calibration";
       }
       row.dataset.state = state;
@@ -455,15 +512,24 @@
     async function refreshMapStatus() {
       const request = ++mapRequest;
       let valid = null;
+      let savedRotation = null;
       try {
         const response = await fetch("/xyz-state", { cache: "no-store", signal: AbortSignal.timeout(4000) });
         if (response.ok) {
           const data = await response.json();
           if (typeof data.valid === "boolean") valid = data.valid;
+          if (Number.isFinite(data.rotation)) savedRotation = data.rotation;
         }
       } catch { /* Older firmware or disconnected controller. */ }
       if (request !== mapRequest || activeMode === null) return;
       mapStatus = valid;
+      if (savedRotation !== null) {
+        const globalField = byId('globalMappingRotation');
+        if (document.activeElement !== globalField) {
+          globalField.value = String(savedRotation);
+          displayValue(globalField);
+        }
+      }
       renderLocationSource();
     }
 
@@ -473,15 +539,31 @@
       }
     }
 
-    function send(type, value) {
+    function send(type, value, extra = {}) {
       if (controls.disabled || socket?.readyState !== WebSocket.OPEN) return false;
-      socket.send(JSON.stringify({ type, value }));
+      socket.send(JSON.stringify({ type, value, ...extra }));
       return true;
     }
 
     function displayValue(field) {
       if (field.type === 'range') {
-        byId(field.id + 'Value').textContent = field.value;
+        const out = byId(field.id + 'Value');
+        if (field.id === 'globalMappingRotation' || field.id === 'modeBaseRotation') {
+          const label = formatDeg(field.value);
+          out.textContent = label;
+          if (field.id === 'globalMappingRotation') byId('globalRotationSummary').textContent = label;
+          const tray = controls.querySelector('[data-rot-target="' + field.id + '"]');
+          if (tray) {
+            for (const chip of tray.querySelectorAll('.chip[data-rot]')) {
+              chip.setAttribute('aria-pressed', String(Number(chip.dataset.rot) === Number(field.value)));
+            }
+          }
+        } else if (field.id === 'modeRotationSpeed') {
+          out.textContent = formatSpeed(field.value);
+          byId('stopRotation').setAttribute('aria-pressed', String(Number(field.value) === 0));
+        } else {
+          out.textContent = field.value;
+        }
       } else if (field.type === 'color') {
         const slot = field.closest('.color-slot');
         slot.querySelector('.hex').textContent = field.value.toUpperCase();
@@ -592,6 +674,60 @@
       [byId('autoBrightnessMinAmplitude'), byId('autoBrightnessMaxAmplitude')]
     ]);
 
+    const liveRotationKeys = new Set([
+      'Global Mapping Rotation',
+      'Mode Base Rotation',
+      'Mode Rotation Speed'
+    ]);
+    function rotationPayload(key, persist) {
+      const extra = { persist };
+      if (key !== 'Global Mapping Rotation' && activeMode !== null) extra.mode = activeMode;
+      return extra;
+    }
+    function scheduleRotationPreview(field) {
+      const key = field.dataset.key;
+      if (!liveRotationKeys.has(key)) return;
+      clearTimeout(rotationPreviewTimers.get(key));
+      rotationPreviewTimers.set(key, setTimeout(() => {
+        rotationPreviewTimers.delete(key);
+        send(key, field.value, rotationPayload(key, false));
+      }, 100));
+    }
+
+    for (const tray of controls.querySelectorAll('[data-rot-target]')) {
+      tray.addEventListener('click', ({ target }) => {
+        const chip = target.closest('.chip[data-rot]');
+        if (!chip) return;
+        const field = byId(tray.dataset.rotTarget);
+        const key = field.dataset.key;
+        clearTimeout(rotationPreviewTimers.get(key));
+        rotationPreviewTimers.delete(key);
+        field.value = chip.dataset.rot;
+        displayValue(field);
+        send(key, field.value, rotationPayload(key, true));
+      });
+    }
+    byId('reverseRotation').onclick = () => {
+      const field = byId('modeRotationSpeed');
+      const current = Number(field.value);
+      clearTimeout(rotationPreviewTimers.get('Mode Rotation Speed'));
+      field.value = String(current === 0 ? -45 : -current);
+      displayValue(field);
+      send('Mode Rotation Speed', field.value, rotationPayload('Mode Rotation Speed', true));
+    };
+    byId('stopRotation').onclick = () => {
+      const field = byId('modeRotationSpeed');
+      clearTimeout(rotationPreviewTimers.get('Mode Rotation Speed'));
+      field.value = '0';
+      displayValue(field);
+      send('Mode Rotation Speed', '0', rotationPayload('Mode Rotation Speed', true));
+    };
+    byId('resetModeRotation').onclick = () => {
+      clearTimeout(rotationPreviewTimers.get('Mode Base Rotation'));
+      clearTimeout(rotationPreviewTimers.get('Mode Rotation Speed'));
+      send('Reset Mode Rotation', '1', activeMode !== null ? { mode: activeMode } : {});
+    };
+
     controls.addEventListener('input', ({ target }) => {
       for (const [min, max] of pairedLimits) {
         if ((target === min || target === max) && min.valueAsNumber > max.valueAsNumber) {
@@ -599,6 +735,7 @@
         }
       }
       displayValue(target);
+      scheduleRotationPreview(target);
       if (target.type === 'text' || target.type === 'number') target.setCustomValidity('');
       if (target.id === 'startRange') byId('endRange').setCustomValidity('');
     });
@@ -619,6 +756,12 @@
         send(reference.dataset.key, reference.value);
         send(floor.dataset.key, floor.value);
       } else if (target.type === 'range' || target.type === 'color') {
+        if (liveRotationKeys.has(key)) {
+          clearTimeout(rotationPreviewTimers.get(key));
+          rotationPreviewTimers.delete(key);
+          send(key, target.value, rotationPayload(key, true));
+          return;
+        }
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
         send(key, value);

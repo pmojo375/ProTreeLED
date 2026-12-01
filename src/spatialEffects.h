@@ -15,7 +15,9 @@ struct SpatialLevels {
 class SpatialEffects {
 public:
   void advance(int mode, uint32_t elapsed, int speed, uint8_t thickness,
-               float bass, int sensitivity = 35);
+               float bass, int sensitivity = 35,
+               float baseRotationDeg = 0.0f,
+               float rotationSpeedDegPerSec = 50.0f);
   SpatialLevels sample(const SpatialPoint &point) const;
 
 private:
@@ -23,8 +25,9 @@ private:
     float x, y, z, age;
   };
   Particle flakes[10]{}, sparks[12]{}, velocities[12]{}, wave{};
-  float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 0, nz = 0,
-        planeWidth = 0;
+  float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 1, nz = 0,
+        planeWidth = 0, rotationPhaseDeg = 0, helixBaseTurns = 0,
+        helixSpinTurns = 0, helixSpinBTurns = 0;
   int selected = -1;
   uint32_t seed = 1234567;
   float unitRandom();

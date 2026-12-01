@@ -44,6 +44,7 @@ void ledControlTask(void *parameter) {
       continue;
     }
     uint32_t renderStart = micros();
+    const bool entering = previousMode != selected;
     if (selected >= 25 && selected <= 29) {
       renderSpatial(selected, audio, elapsed);
     } else if (selected == 5) {
@@ -66,26 +67,26 @@ void ledControlTask(void *parameter) {
     } else if (selected == 2) {
       twinklingStars(color1);
     } else if (selected == 3) {
-      candyCane(color1, color2);
+      candyCane(color1, color2, elapsed, entering);
     } else if (selected == 4) {
       risingSparklesEffect();
     } else if (selected == 6) {
       random16_add_entropy(random());
       Fire2012WithPalette();  // run simulation frame, using palette colors
     } else if (selected == 9) {
-      auroraBorealis();
+      auroraBorealis(elapsed, entering);
     } else if (selected == 10) {
-      spiralRings();
+      spiralRings(elapsed, entering);
     } else if (selected == 11) {
       expandingRings();
     } else if (selected == 12) {
       chasingRings();
     } else if (selected == 13) {
-      gradientRings();
+      gradientRings(elapsed, entering);
     } else if (selected == 14) {
       twinklingRings();
     } else if (selected == 15) {
-      waveRings();
+      waveRings(elapsed, entering);
     } else if (selected == 16) {
       singleRingTest();
     } else if (selected == 17) {
@@ -95,16 +96,16 @@ void ledControlTask(void *parameter) {
       audioAmplitudeEffect(audio);
     } else if (selected == 19) {
       // FFT equalizer visualization
-      fftEqualizerEffect(audio);
+      fftEqualizerEffect(audio, elapsed, entering);
     } else if (selected == 20) {
       // Spectrum waves across bass, midrange and treble regions
-      audioColorSpectrumEffect(audio, elapsed);
+      audioColorSpectrumEffect(audio, elapsed, entering);
     } else if (selected == 21) {
       snowfallEffect(elapsed);
     } else if (selected == 23 || selected == 24) {
-      drawSideEffect(selected == 24, elapsed);
+      drawSideEffect(selected == 24, elapsed, entering);
     } else if (selected == 22) {
-      bassRippleEffect(audio, elapsed, previousMode != selected);
+      bassRippleEffect(audio, elapsed, entering);
     } else if (selected == 7) {
       // Illuminate the half-open range [start, end).
       fill_solid(leds, NUM_LEDS, CRGB::Black);

@@ -1,5 +1,16 @@
 // All lengths are fractions of the physical tree's height.
 export const statuses = ['unmapped', 'partial', 'mapped', 'estimated'];
+export function rotatePointXZ(p, degrees) {
+  if (!p || p.x === null || p.z === null || !degrees) return p;
+  const rad = (degrees * Math.PI) / 180;
+  const c = Math.cos(rad),
+    s = Math.sin(rad);
+  return {
+    ...p,
+    x: p.x * c - p.z * s,
+    z: p.x * s + p.z * c,
+  };
+}
 export function reference([top, base, left, right]) {
   const dx = top.x - base.x,
     dy = base.y - top.y;
