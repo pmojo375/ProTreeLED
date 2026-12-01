@@ -31,7 +31,7 @@ void ledControlTask(void *parameter) {
     lastFrame = now;
     const int selected = mode;
     interval = 1000 / (fps + random16(fpsVariability));
-    if ((selected >= 10 && selected <= 16) || selected == 21 || selected == 22) prepareRingMap();
+    if ((selected >= 10 && selected <= 16) || (selected >= 21 && selected <= 24)) prepareRingMap();
     const AudioFrame audio = latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
@@ -96,6 +96,8 @@ void ledControlTask(void *parameter) {
       audioColorSpectrumEffect(audio, elapsed);
     } else if (selected == 21) {
       snowfallEffect(elapsed);
+    } else if (selected == 23 || selected == 24) {
+      drawSideEffect(selected == 24, elapsed);
     } else if (selected == 22) {
       bassRippleEffect(audio, elapsed, previousMode != selected);
     } else if (selected == 7) {

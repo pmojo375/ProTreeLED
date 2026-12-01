@@ -186,7 +186,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 22L);
+      mode = constrain(value.toInt(), 0L, 24L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
     } else if (type == "Increment gHue") {
       if (value == "true") {
