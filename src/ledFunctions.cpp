@@ -1,4 +1,5 @@
 #include "ringCalibration.h"
+#include "spatialMap.h"
 #include <ledFunctions.h>
 #include <atomic>
 
@@ -480,7 +481,7 @@ void risingSparklesEffect() {
 }
 
 void auroraBorealis() {
-    static uint16_t timeOffset = 0;
+    static uint32_t timeOffset = 0;
     
     // Increment time offset based on speed (higher speed = faster movement)
     timeOffset += auroraSpeed;
@@ -491,7 +492,22 @@ void auroraBorealis() {
     
     // Create multiple wave layers for depth
     for (int i = 0; i < NUM_LEDS; i++) {
-        float ledPosition = (float)i / NUM_LEDS; // 0.0 to 1.0
+        float ledPosition = (float)i / NUM_LEDS;
+        SpatialPoint p{};
+        if (spatialPoint(i, p)) {
+            const float y = constrain(p.height(), 0.0f, 1.0f);
+            const float x = p.x / 10000.0f, z = p.z / 10000.0f;
+            const float t = timeOffset * 0.001f;
+            // Curved curtains travel across the physical tree, not the wire.
+            const float bend = 0.13f * sinf(y * 5.0f + t * 0.7f);
+            const float w = sinf((x + bend) * auroraWaveCount * 8.0f + z * 4.0f + t);
+            const float detail = sinf(z * 9.0f - y * 5.0f + t * 0.65f);
+            const float curtain = 0.5f + 0.35f * w + 0.15f * detail;
+            const float glow = curtain * curtain * (0.55f + 0.45f * sinf(y * PI));
+            leds[i] = CHSV(uint8_t(96 + curtain * auroraColorRange), 240,
+                           uint8_t(constrain(glow * auroraIntensity, 0.0f, 255.0f)));
+            continue;
+        }
         
         // Combine multiple sine waves for organic, flowing motion
         float wave1 = sin((ledPosition * PI * 2 * auroraWaveCount) + (timeOffset * 0.001));
@@ -987,6 +1003,14 @@ void audioAmplitudeEffect(const AudioFrame& audio) {
         leds[i] = blend(color1, color2, i * 255 / NUM_LEDS);
     }
     if (count > 0) leds[count - 1] = color3;
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue;
+        const float y = constrain(p.height(), 0.0f, 1.0f);
+        const float edge = audio.level - y;
+        leds[i] = audio.level <= 0 || edge < 0 ? CRGB::Black :
+            (edge < 0.035f ? color3 : blend(color1, color2, uint8_t(y * 255)));
+    }
 }
 
 void fftEqualizerEffect(const AudioFrame& audio) {
@@ -998,6 +1022,16 @@ void fftEqualizerEffect(const AudioFrame& audio) {
         for (int i = 0; i < lit; ++i) {
             leds[first + i] = CHSV(band * 210 / (FFT_BANDS - 1), i == lit - 1 ? 130 : 255, 255);
         }
+    }
+    // Frequency columns wrap around the tree; height represents magnitude.
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue;
+        const unsigned band = (uint32_t(p.angle) * FFT_BANDS) >> 16;
+        const float y = constrain(p.height(), 0.0f, 1.0f);
+        const float edge = audio.bands[band] - y;
+        leds[i] = audio.bands[band] <= 0 || edge < 0 ? CRGB::Black :
+            CRGB(CHSV(band * 210 / (FFT_BANDS - 1), edge < 0.045f ? 130 : 255, 255));
     }
 }
 
@@ -1013,11 +1047,16 @@ void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs) {
         regions[region] = fmaxf(regions[region], audio.bands[b]);
     }
     for (int i = 0; i < NUM_LEDS; ++i) {
-        float pos = 2.0f * i / (NUM_LEDS - 1);
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(i) / (NUM_LEDS - 1);
+        float pos = 2.0f * height;
         int from = pos < 1 ? 0 : 1;
         float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
-        uint8_t wave = sin8(uint8_t(i * 512 / NUM_LEDS - int(phase)));
-        leds[i] = CHSV(uint8_t(int(hue) + i * 160 / NUM_LEDS), 225, level * (100 + scale8(wave, 155)));
+        const int angle = mapped ? p.angle >> 8 : 0;
+        uint8_t wave = sin8(uint8_t(int(height * 512) + angle - int(phase)));
+        leds[i] = CHSV(uint8_t(int(hue) + int(height * 160) + angle / 4), 225,
+                       uint8_t(constrain(level * (100 + scale8(wave, 155)), 0.0f, 255.0f)));
     }
 }
 
