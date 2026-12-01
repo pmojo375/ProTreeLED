@@ -14,7 +14,7 @@ float SpatialEffects::unitRandom() {
   return (seed >> 8) / 16777216.f;
 }
 void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
-                             uint8_t thickness, float bass) {
+                             uint8_t thickness, float bass, int sensitivity) {
   bool reset = selected != mode;
   selected = mode;
   planeWidth = .015f + thickness * .0006f;
@@ -52,12 +52,18 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
   if (selected == 29) {
     if (reset) {
       wave.age = 2;
-      bassEnvelope = 0;
+      bassEnvelope = bass;
     }
     wave.age += dt;
-    if (wave.age > .22f && bass > .13f && bass > bassEnvelope + .06f)
+    const float gain = fminf(100.f, fmaxf(0.f, sensitivity)) / 100.f;
+    const float minimum = .65f - .52f * gain;
+    const float rise = .24f - .18f * gain;
+    const float cooldown = .90f - .68f * gain;
+    if (gain > 0 && wave.age > cooldown && bass > minimum &&
+        bass > bassEnvelope + rise)
       wave = {0, .35f, 0, 0};
-    bassEnvelope += .22f * (bass - bassEnvelope);
+    const float realDt = fminf(elapsed * .001f, .2f);
+    bassEnvelope += (1.f - expf(-realDt * 7.f)) * (bass - bassEnvelope);
   }
   nx = cosf(clock);
   nz = sinf(clock);
