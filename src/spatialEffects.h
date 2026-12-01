@@ -15,7 +15,7 @@ struct SpatialLevels {
 class SpatialEffects {
 public:
   void advance(int mode, uint32_t elapsed, int speed, uint8_t thickness,
-               float bass);
+               float bass, int sensitivity = 35);
   SpatialLevels sample(const SpatialPoint &point) const;
 
 private:
