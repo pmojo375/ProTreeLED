@@ -52,6 +52,9 @@
     input[type=range] { width: 100%; margin: 0; height: 36px; display: block; }
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; }
     .toggle { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+    #locationSource[data-state="active"] { color: var(--accent); }
+    #locationSource[data-state="warning"] { color: #edba6c; }
+    #locationSource a { color: inherit; }
     .hint, footer { font-size: .875rem; color: var(--muted); }
     .colors, .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     .color-slot { min-width: 0; }
@@ -115,6 +118,7 @@
               <button id="applyMode">Apply</button>
             </div>
             <p class="hint" id="activeMode" role="status">Reading active mode…</p>
+            <p class="hint" id="locationSource" role="status" hidden><span id="locationText"></span> <a id="locationLink" href="/mapping" hidden>Inspect map</a></p>
             <div>
               <div class="setting-line"><label for="brightness">Brightness</label><span class="setting-value" id="brightnessValue">128</span></div>
               <input type="range" id="brightness" data-key="Brightness" min="0" max="255" step="1" value="128">
@@ -169,10 +173,6 @@
             </select>
               <button id="applyPalette">Apply</button>
             </div>
-          </section>
-          <section data-modes="25,26,27,28,29" hidden>
-            <h2>Spatial settings</h2>
-            <p>These modes use LEDs with complete saved coordinates. <a href="/mapping">Inspect coverage</a></p>
           </section>
           <section data-modes="8" hidden>
             <h2>LED groups</h2>
@@ -411,6 +411,61 @@
     const modeSections = controls.querySelectorAll('[data-modes]');
     let socket;
     let confirmationTimer;
+    let activeMode = null;
+    let mapStatus = null;
+    let mapRequest = 0;
+    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22]);
+    const requiredModes = new Set([25,26,27,28,29]);
+    const ringFallback = new Set([10,11,12,13,14,15,21,22]);
+    for (const option of byId("mode").options) {
+      const id = Number(option.value);
+      if (mappedModes.has(id) || requiredModes.has(id)) option.textContent += " · 3D";
+    }
+
+    function renderLocationSource() {
+      const row = byId("locationSource"), link = byId("locationLink");
+      row.hidden = activeMode === null;
+      if (row.hidden) return;
+      const optional = mappedModes.has(activeMode), required = requiredModes.has(activeMode);
+      let message = "Location: standard / no 3D mapping";
+      let state = "neutral";
+      link.hidden = !(optional || required);
+      if (optional || required) {
+        link.href = "/mapping";
+        link.textContent = "Inspect map";
+        if (mapStatus === true) {
+          state = "active";
+          message = required ? "3D map available · unmapped LEDs stay dark" : "3D map available · unmapped LEDs use fallback";
+        } else if (mapStatus === false) {
+          state = "warning";
+          message = required ? "No saved 3D map · effect requires mapping" : "No saved 3D map · using " + (ringFallback.has(activeMode) ? "ring fallback" : "standard fallback");
+        } else {
+          message = "3D-capable · map status unavailable";
+        }
+      } else if (activeMode === 23 || activeMode === 24 || activeMode === 16) {
+        message = activeMode === 16 ? "Location: ring calibration / estimated rings" : "Location: half-ring geometry";
+        link.hidden = false;
+        link.href = activeMode === 16 ? "/rings" : "/sides";
+        link.textContent = "Calibration";
+      }
+      row.dataset.state = state;
+      byId("locationText").textContent = message;
+    }
+
+    async function refreshMapStatus() {
+      const request = ++mapRequest;
+      let valid = null;
+      try {
+        const response = await fetch("/xyz-state", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        if (response.ok) {
+          const data = await response.json();
+          if (typeof data.valid === "boolean") valid = data.valid;
+        }
+      } catch { /* Older firmware or disconnected controller. */ }
+      if (request !== mapRequest || activeMode === null) return;
+      mapStatus = valid;
+      renderLocationSource();
+    }
 
     function showMode(value) {
       for (const section of modeSections) {
@@ -471,6 +526,9 @@
           byId('applyMode').disabled = false;
           byId('activeMode').textContent = 'Active: ' + field.selectedOptions[0].textContent;
           showMode(value);
+          activeMode = Number(value);
+          renderLocationSource();
+          refreshMapStatus();
           controls.disabled = false;
           byId('status').textContent = 'Connected';
           byId('status').classList.add('online');
@@ -479,6 +537,10 @@
       socket.onclose = () => {
         clearTimeout(confirmationTimer);
         byId('activeMode').textContent = 'Reading active mode…';
+        activeMode = null;
+        mapStatus = null;
+        ++mapRequest;
+        renderLocationSource();
         controls.disabled = true;
         byId('micRMSValue').textContent = '—';
         byId('calibrationRms').textContent = '—';
@@ -600,6 +662,10 @@
     }
     showMode(byId('mode').value);
     connect();
+    window.addEventListener('focus', () => { if (activeMode !== null) refreshMapStatus(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && activeMode !== null) refreshMapStatus();
+    });
   </script>
 </body>
 </html>
