@@ -444,7 +444,14 @@ void candyCane(CRGB color1, CRGB color2) {
 
 
   for (int i = 0; i < NUM_LEDS; i++) {
-    leds[i] = (i + stripePattern) % 4 < 2 ? color1 : color2;
+    SpatialPoint p{};
+    if (spatialPoint(i, p)) {
+        // Two broad helical stripes, independent of the wiring route.
+        const float phase = p.angle / 65536.0f + p.height() * 2.5f - stripePattern / 256.0f;
+        leds[i] = (phase - floorf(phase)) < 0.5f ? color1 : color2;
+    } else {
+        leds[i] = (i + stripePattern) % 4 < 2 ? color1 : color2;
+    }
   }
 
   // Increment the stripe pattern every 4th call
@@ -603,8 +610,11 @@ void spiralRings() {
         int positionInRing = i - firstLED;
         
         // Create rotating pattern within each ring
-        float angle = ((float)positionInRing / ledsInRing) * TWO_PI;
-        float rotation = ((float)rotationOffset / 1000.0) + (ring * 0.3); // Different phase per ring
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
+        float angle = (mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) * TWO_PI;
+        float rotation = ((float)rotationOffset / 1000.0) + (height * maxRings * 0.3); // Different phase per ring
         
         // Calculate brightness based on sine wave
         float wave = sin(angle + rotation) * 0.5 + 0.5;
@@ -612,7 +622,7 @@ void spiralRings() {
 
         
         // Use palette for color variation based on ring position
-        uint8_t colorIndex = (ring * 255 / maxRings) + (rotationOffset / 256);
+        uint8_t colorIndex = int(height * 255) + (rotationOffset / 256);
         CRGB color = ColorFromPalette(currentPalette, colorIndex, waveBrightness, LINEARBLEND);
         leds[i] = color;
     }
@@ -632,7 +642,10 @@ void expandingRings() {
         }
         
         // Create expanding pulse effect
-        float ringPosition = (float)ring / maxRings; // 0.0 to 1.0
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
+        float ringPosition = height;
         float pulsePhase = ((float)pulseOffset / 1000.0) - (ringPosition * 3.0);
         float pulse = sin(pulsePhase) * 0.5 + 0.5;
         
@@ -640,7 +653,7 @@ void expandingRings() {
 
         
         // Use palette for color gradient from bottom to top
-        uint8_t colorIndex = ring * 255 / maxRings;
+        uint8_t colorIndex = uint8_t(height * 255);
         CRGB color = ColorFromPalette(currentPalette, colorIndex, pulseBrightness, LINEARBLEND);
         leds[i] = color;
     }
@@ -661,7 +674,10 @@ void chasingRings() {
         
         // Calculate which rings are lit (chasing effect)
         float chasePhase = (float)chaseOffset / 1000.0;
-        float ringPhase = (float)ring / maxRings;
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
+        float ringPhase = height;
         float distance = fabs(ringPhase - fmod(chasePhase, 1.0));
         if (distance > 0.5) distance = 1.0 - distance;
         
@@ -703,10 +719,13 @@ void gradientRings() {
         int positionInRing = i - firstLED;
         
         // Gradient within ring
-        float ringGradient = (float)positionInRing / ledsInRing;
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
+        float ringGradient = mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing;
         
         // Overall gradient from bottom to top
-        float verticalGradient = (float)ring / maxRings;
+        float verticalGradient = height;
         
         // Use palette for gradient - perfect match!
         float huePosition = verticalGradient + ((float)gradientOffset / 65535.0);
@@ -749,6 +768,9 @@ void twinklingRings() {
     int ringsToRender = min(maxRings, maxStoredRings);
     for (int i = 0; i < NUM_LEDS; i++) {
         int ring = getRingForLED(i);
+        SpatialPoint p{};
+        if (spatialPoint(i, p) && maxRings > 0)
+            ring = min(maxRings - 1, int(constrain(p.height(), 0.0f, 1.0f) * maxRings));
         if (ring >= 0 && ring < ringsToRender && ringStates[ring]) {
             uint8_t ringBrightness = ringIntensity;
 
@@ -784,12 +806,15 @@ void waveRings() {
         int positionInRing = i - firstLED;
         
         // Wave traveling through rings
-        float ringPosition = (float)ring / maxRings;
+        SpatialPoint p{};
+        const bool mapped = spatialPoint(i, p);
+        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(ring) / maxRings;
+        float ringPosition = height;
         float wavePhase = ((float)waveOffset / 1000.0) - (ringPosition * 4.0);
         float wave = sin(wavePhase) * 0.5 + 0.5;
         
         // Add rotation within ring
-        float rotation = ((float)positionInRing / ledsInRing) * TWO_PI;
+        float rotation = (mapped ? p.angle / 65536.0f : float(positionInRing) / ledsInRing) * TWO_PI;
         float ringWave = sin(rotation + wavePhase) * 0.3 + 0.7;
         
         float combinedWave = wave * ringWave;
@@ -797,7 +822,7 @@ void waveRings() {
 
         
         // Use palette for color based on ring and wave position
-        uint8_t colorIndex = (ring * 255 / maxRings) + (waveOffset / 256);
+        uint8_t colorIndex = int(height * 255) + (waveOffset / 256);
         CRGB color = ColorFromPalette(currentPalette, colorIndex, waveBrightness, LINEARBLEND);
         leds[i] = color;
     }
@@ -1126,7 +1151,7 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     baseline += (1.0f - expf(-float(elapsedMs) / 350.0f)) * rise;
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     int rings = getRingCount();
-    float width = fmaxf(0.09f, 1.25f / rings);
+    float width = fmaxf(0.09f, 1.25f / max(1, rings));
     for (auto& wave : waves) {
         if (wave.position > 1 + width) wave.strength = 0;
         if (wave.strength == 0) continue;
@@ -1139,6 +1164,19 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
             int first = getFirstLEDInRing(r);
             int end = first + getLEDsInRing(r);
             for (int i = first; i < end; ++i) leds[i] += color;
+        }
+    }
+    // Replace the fallback ring rendering for measured LEDs.
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue;
+        leds[i] = CRGB::Black;
+        float y = constrain(p.height(), 0.0f, 1.0f);
+        for (const auto& wave : waves) {
+            float edge = 1.0f - fabsf(y - wave.position) / width;
+            if (wave.strength > 0 && edge > 0)
+                leds[i] += ColorFromPalette(currentPalette, wave.color,
+                    uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);
         }
     }
 }
