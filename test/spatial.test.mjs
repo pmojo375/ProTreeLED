@@ -7,6 +7,7 @@ import {
   mergeRescan,
   pack,
   unpack,
+  rotatePointXZ,
 } from '../data/spatial-core.mjs';
 
 const tree = Array.from({ length: 500 }, (_, i) => {
@@ -125,4 +126,33 @@ test('targeted scan after importing a partial map keeps measured axes', () => {
     c: 0.7,
   });
   assert.deepEqual(mergeRescan(prior, reconstruct(1, [])[0]), prior);
+});
+
+test('global mapping rotation aligns offset scans to user-frame front', () => {
+  const s = Math.SQRT1_2 * 0.3;
+  // Raw point captured 45 deg right of camera 0 deg becomes user-frame front (x=0, z=+r) at +45 deg offset.
+  const raw45 = { x: s, y: 0.42, z: s, status: 'mapped', c: 0.9 };
+  const aligned = rotatePointXZ(raw45, 45);
+  assert.ok(Math.abs(aligned.x) < 1e-12);
+  assert.equal(aligned.y, 0.42);
+  assert.ok(Math.abs(aligned.z - 0.3) < 1e-12);
+
+  // +90 deg moves raw right (0.3, y, 0) to front (0, y, 0.3) and raw front (0, y, 0.3) to left (-0.3, y, 0).
+  const fromRight = rotatePointXZ({ x: 0.3, y: 0.5, z: 0, status: 'mapped', c: 1 }, 90);
+  assert.ok(Math.abs(fromRight.x) < 1e-12);
+  assert.ok(Math.abs(fromRight.z - 0.3) < 1e-12);
+  const fromFront = rotatePointXZ({ x: 0, y: 0.5, z: 0.3, status: 'mapped', c: 1 }, 90);
+  assert.ok(Math.abs(fromFront.x + 0.3) < 1e-12);
+  assert.ok(Math.abs(fromFront.z) < 1e-12);
+
+  // Inverse composition restores original coordinates.
+  const roundTrip = rotatePointXZ(rotatePointXZ({ x: 0.17, y: 0.73, z: -0.24, status: 'mapped', c: 0.8 }, 45), -45);
+  assert.ok(Math.abs(roundTrip.x - 0.17) < 1e-12);
+  assert.equal(roundTrip.y, 0.73);
+  assert.ok(Math.abs(roundTrip.z + 0.24) < 1e-12);
+
+  // 0 deg and partial/missing axes are preserved safely.
+  const partial = { x: null, y: 0.5, z: 0.2, status: 'partial', c: 0.3 };
+  assert.equal(rotatePointXZ(partial, 45), partial);
+  assert.equal(rotatePointXZ(raw45, 0), raw45);
 });
