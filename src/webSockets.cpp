@@ -160,6 +160,8 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String((int)(audioSmoothing * 100)) + "\"}");
     client->text("{\"type\":\"Audio Color Speed\",\"value\":\"" +
                          String(audioColorSpeed) + "\"}");
+    client->text("{\"type\":\"Shockwave Sensitivity\",\"value\":\"" +
+                         String(shockwaveSensitivity) + "\"}");
     client->text("{\"type\":\"Audio Wave Speed\",\"value\":\"" +
                          String(audioWaveSpeed) + "\"}");
     client->text("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
@@ -338,6 +340,8 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       audioColorSpeed = value.toInt();
       if (audioColorSpeed < 1) audioColorSpeed = 1;
       if (audioColorSpeed > 100) audioColorSpeed = 100;
+    } else if (type == "Shockwave Sensitivity") {
+      shockwaveSensitivity = constrain(value.toInt(), 0L, 100L);
     } else if (type == "Audio Wave Speed") {
       audioWaveSpeed = value.toInt();
       if (audioWaveSpeed < 1) audioWaveSpeed = 1;
