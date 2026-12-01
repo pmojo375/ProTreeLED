@@ -56,6 +56,7 @@ extern float audioMinAmplitude; // Minimum amplitude threshold for audio modes
 extern float audioMaxAmplitude; // Maximum amplitude threshold for audio modes
 extern float audioSmoothing; // Smoothing factor (0.0-1.0, higher = more smoothing)
 extern int audioColorSpeed; // Color shift speed for mode 20 (1-100)
+extern int shockwaveSensitivity;
 extern int audioWaveSpeed; // Wave speed multiplier for mode 20 (1-100)
 
 // Auto Brightness Parameters

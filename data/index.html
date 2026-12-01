@@ -308,8 +308,13 @@
               <p class="hint">Time to hold at peak brightness (0 = no hold)</p>
             </div>
           </section>
-          <section data-modes="18,19,20,22" hidden>
+          <section data-modes="18,19,20,22,29" hidden>
             <h2>Audio response</h2>
+            <div data-modes="29" hidden>
+              <div class="setting-line"><label for="shockwaveSensitivity">Shockwave sensitivity</label><span class="setting-value" id="shockwaveSensitivityValue">35</span></div>
+              <input type="range" id="shockwaveSensitivity" data-key="Shockwave Sensitivity" min="0" max="100" step="1" value="35">
+              <p class="hint">Lower for stronger bass hits and fewer waves. Zero disables new waves; 100 is most sensitive.</p>
+            </div>
             <p>Live microphone RMS <span id="calibrationRms">—</span></p>
             <div>
               <div class="setting-line"><label for="audioMinAmplitude">Noise floor (RMS)</label></div>

@@ -202,7 +202,7 @@ void setupSpatialMap() {
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static SpatialEffects effects;
   effects.advance(selected, elapsed, ringSpeed, fadeAmount,
-                  (audio.bands[0] + audio.bands[1]) * .5f);
+                  (audio.bands[0] + audio.bands[1]) * .5f, shockwaveSensitivity);
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   if (!mapMutex || !xSemaphoreTake(mapMutex, 0))
     return;
