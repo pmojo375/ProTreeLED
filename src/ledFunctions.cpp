@@ -44,6 +44,7 @@ float audioMinAmplitude = 80.0; // Minimum amplitude threshold
 float audioMaxAmplitude = 1500.0; // Maximum amplitude threshold
 float audioSmoothing = 0.7; // Smoothing factor (0.0-1.0, higher = more smoothing)
 int audioColorSpeed = 30; // Color shift speed for mode 20 (1-100)
+int shockwaveSensitivity = 35;
 int audioWaveSpeed = 50; // Wave speed multiplier for mode 20 (1-100)
 
 // Auto Brightness Parameters
