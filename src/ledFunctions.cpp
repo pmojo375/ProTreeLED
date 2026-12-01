@@ -466,6 +466,22 @@ void risingSparklesEffect() {
     const uint8_t sparkleFade = 1;  // Sparkle fade out speed
     static uint32_t lastFadeTime = 0;
 
+    struct Spark { float y; float angle; uint8_t hue; bool active; };
+    static Spark sparks[16]{};
+    static unsigned next = 0;
+    static uint32_t previous = millis();
+    const uint32_t nowMs = millis();
+    const float dt = fminf((nowMs - previous) * .001f, .1f);
+    previous = nowMs;
+    if (random8() < sparkleChance) {
+        sparks[next] = {0, random16() / 65536.0f, random8(160, 200), true};
+        next = (next + 1) % 16;
+    }
+    for (auto& spark : sparks) {
+        if (!spark.active) continue;
+        spark.y += dt * .35f;
+        if (spark.y > 1.12f) spark.active = false;
+    }
     // Shift everything up one pixel per frame
     for (int i = NUM_LEDS - 1; i > 0; --i) {
         leds[i] = leds[i - 1];
@@ -485,6 +501,20 @@ void risingSparklesEffect() {
     if (now - lastFadeTime >= 5) {
         fadeToBlackBy(leds, NUM_LEDS, sparkleFade);
         lastFadeTime = now;
+    }
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue;
+        leds[i] = CRGB::Black;
+        for (const auto& spark : sparks) {
+            if (!spark.active) continue;
+            const float dy = spark.y - p.height();
+            if (dy < -.035f || dy > .12f) continue;
+            const float da = fabsf(remainderf(p.angle / 65536.0f - spark.angle, 1.0f));
+            const float light = fmaxf(0, 1 - da / .09f) *
+                fmaxf(0, 1 - fabsf(dy) / (dy < 0 ? .035f : .12f));
+            leds[i] += CRGB(CHSV(spark.hue, 255, uint8_t(light * 255)));
+        }
     }
 }
 
@@ -1119,6 +1149,23 @@ void snowfallEffect(uint32_t elapsedMs) {
         }
     }
     seeded = true;
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue;
+        leds[i] = CRGB(0, 1, 5);
+        for (int flake = 0; flake < 14; ++flake) {
+            const float phase = phases[flake];
+            const float y = 1.08f - phase * 1.16f;
+            const float dy = fabsf(p.height() - y);
+            if (dy >= .065f) continue;
+            const float angle = flake * .618034f + sinf(phase * TWO_PI + flake) * .07f;
+            const float da = fabsf(remainderf(p.angle / 65536.0f - angle, 1.0f));
+            const float light = (1 - dy / .065f) * fmaxf(0, 1 - da / .09f);
+            CRGB color(185, 218, 255);
+            color.nscale8(uint8_t(ringIntensity * light));
+            leds[i] += color;
+        }
+    }
 }
 
 // Compare bass with a moving baseline; a sustained note should launch only one wave.
