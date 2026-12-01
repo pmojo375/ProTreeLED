@@ -8,6 +8,10 @@ bool storageReady;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 uint16_t ends[NUM_LEDS];
 int count;
+uint16_t sideEnds[NUM_LEDS];
+int sideCount;
+bool sidePreview;
+int split;
 int first, stop;
 uint32_t refreshed;
 
@@ -25,7 +29,9 @@ void state(AsyncWebServerRequest* request) {
   JsonDocument doc;
   doc["pixels"] = NUM_LEDS;
   JsonArray saved = doc["ends"].to<JsonArray>();
-  for (int i = 0; i < count; ++i) saved.add(ends[i]);
+  bool sides = request->url() == "/sides/state";
+  int n = sides ? sideCount : count;
+  for (int i = 0; i < n; ++i) saved.add(sides ? sideEnds[i] : ends[i]);
   String json;
   serializeJson(doc, json);
   auto response = request->beginResponse(200, "application/json", json);
@@ -47,16 +53,19 @@ void save(AsyncWebServerRequest* request) {
     next[n++] = v.as<uint16_t>();
   }
   if (!valid(next, n)) { request->send(400, "text/plain", "Rings must cover the strip in order."); return; }
-  if (!storageReady || (n ? prefs.putBytes("ends", next, n * sizeof(uint16_t)) != n * sizeof(uint16_t)
-                          : prefs.isKey("ends") && !prefs.remove("ends"))) {
+  bool sides = request->url() == "/sides/save";
+  const char* key = sides ? "sideEnds" : "ends";
+  if (!storageReady || (n ? prefs.putBytes(key, next, n * sizeof(uint16_t)) != n * sizeof(uint16_t)
+                          : prefs.isKey(key) && !prefs.remove(key))) {
     request->send(500, "text/plain", "Could not save ring map."); return;
   }
   portENTER_CRITICAL(&lock);
-  memcpy(ends, next, n * sizeof(uint16_t));
-  count = n;
+  memcpy(sides ? sideEnds : ends, next, n * sizeof(uint16_t));
+  if (sides) sideCount = n;
+  else count = n;
   stop = 0;
   portEXIT_CRITICAL(&lock);
-  invalidateRingMap();
+  if (!sides) invalidateRingMap();
   request->send(200, "text/plain", "Saved");
 }
 }
@@ -71,11 +80,17 @@ int copyMeasuredEnds(uint16_t* destination) {
 
 bool previewCalibration() {
   portENTER_CRITICAL(&lock);
-  int a = first, b = stop;
+  int a = first, b = stop, mid = split;
+  bool sides = sidePreview;
   if (millis() - refreshed >= 12000) b = stop = 0;
   portEXIT_CRITICAL(&lock);
   if (b == 0) return false;
   fill_solid(leds, NUM_LEDS, CRGB::Black);
+  if (sides) {
+    for (int i = a; i < b; ++i) leds[i] = i < mid ? CRGB(0,100,180) : CRGB(200,78,0);
+    leds[b - 1] = CRGB::White;
+    return true;
+  }
   for (int i = a; i < b; ++i) leds[i] = CRGB(25,25,25);
   leds[a] = CRGB::Green;
   leds[b - 1] = CRGB::Orange;
@@ -90,18 +105,73 @@ void setupRingCalibration() {
         prefs.getBytes("ends", ends, bytes) == bytes && valid(ends, bytes / sizeof(uint16_t)))
       count = bytes / sizeof(uint16_t);
   }
+  if (storageReady && prefs.isKey("sideEnds")) {
+    size_t bytes = prefs.getBytesLength("sideEnds");
+    if (bytes && bytes <= sizeof(sideEnds) && bytes % sizeof(uint16_t) == 0 &&
+        prefs.getBytes("sideEnds", sideEnds, bytes) == bytes && valid(sideEnds, bytes / sizeof(uint16_t)))
+      sideCount = bytes / sizeof(uint16_t);
+  }
+  server.on("/sides/state", HTTP_GET, state);
+  server.on("/sides/save", HTTP_POST, save);
   server.on("/rings/state", HTTP_GET, state);
   server.on("/rings/save", HTTP_POST, save);
-  server.on("/rings/preview", HTTP_POST, [](AsyncWebServerRequest* r) {
+  auto preview = [](AsyncWebServerRequest* r) {
     if (!r->hasParam("first", true) || !r->hasParam("end", true)) { r->send(400); return; }
     long a = r->getParam("first", true)->value().toInt();
     long b = r->getParam("end", true)->value().toInt();
     if (!(a == 0 && b == 0) && (a < 0 || a >= b || b > NUM_LEDS)) { r->send(400); return; }
+    bool sides = r->url() == "/sides/preview";
+    long mid = b;
+    if (sides) {
+      if (!r->hasParam("split", true)) { r->send(400); return; }
+      mid = r->getParam("split", true)->value().toInt();
+      if (mid < a || mid > b) { r->send(400); return; }
+    }
     portENTER_CRITICAL(&lock);
+    sidePreview = sides; split = mid;
     first = a; stop = b; refreshed = millis();
     portEXIT_CRITICAL(&lock);
     r->send(200, "text/plain", "OK");
-  });
+  };
+  server.on("/sides/preview", HTTP_POST, preview);
+  server.on("/rings/preview", HTTP_POST, preview);
+  server.on("/sides", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(LittleFS, "/rings.html", "text/html"); });
   // Register the page last: ESPAsyncWebServer also matches its child paths.
   server.on("/rings", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(LittleFS, "/rings.html", "text/html"); });
+}
+
+void drawSideEffect(bool zipper, uint32_t elapsedMs) {
+  static uint16_t boundaries[2 * NUM_LEDS];
+  portENTER_CRITICAL(&lock);
+  int n = sideCount;
+  memcpy(boundaries, sideEnds, n * sizeof(uint16_t));
+  portEXIT_CRITICAL(&lock);
+  // Until calibrated, split each existing wrap at its midpoint.
+  if (!n) {
+    for (int r = 0; r < getRingCount(); ++r) {
+      int start = getFirstLEDInRing(r), length = getLEDsInRing(r);
+      boundaries[n++] = start + (length + 1) / 2;
+      boundaries[n++] = start + length;
+    }
+  }
+  if (!n) return;
+  static float phase = 0;
+  float span = zipper ? n : 1;
+  phase = fmodf(phase + elapsedMs * 0.001f * (zipper ? (1 + ringSpeed * 0.5f) : (0.15f + ringSpeed * 0.045f)), span);
+  uint8_t swap = sin8(uint8_t(phase * (zipper ? 1 : 255)));
+  int start = 0;
+  for (int h = 0; h < n; ++h) {
+    CRGB light;
+    if (zipper) {
+      float trail = fmodf(phase - h + n, span);
+      float glow = fmaxf(0, 1 - trail / 3);
+      light = h % 2 ? color2 : color1;
+      light.nscale8(uint8_t(ringIntensity * glow * glow));
+    } else {
+      light = blend(color1, color2, h % 2 ? 255 - swap : swap);
+      light.nscale8(ringIntensity);
+    }
+    if (boundaries[h] > start) fill_solid(&leds[start], boundaries[h] - start, light);
+    start = boundaries[h];
+  }
 }

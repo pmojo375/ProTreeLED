@@ -25,7 +25,7 @@
   <section id="step" hidden>
     <h2 id="title"></h2>
     <div id="measure">
-      <p>Stand in one spot. Green marks the first light. Move the orange tip until the lit strand makes one full turn and the next bulb would start the next wrap. At the treetop, include the last bulb even for a partial turn.</p>
+      <p id="instructions">Stand in one spot. Green marks the first light. Move the orange tip until the lit strand makes one full turn and the next bulb would start the next wrap. At the treetop, include the last bulb even for a partial turn.</p>
       <label>Last lit LED <input id="last" type="number" step="1" inputmode="numeric"></label>
       <div class="row" id="nudges">
         <button value="-5">−5</button><button value="-1">−1</button>
@@ -41,36 +41,60 @@
   <p id="message" role="status"></p>
   <script>
     const el = id => document.getElementById(id);
+    const sides = location.pathname.replace(/\/$/, '') === '/sides';
+    const root = sides ? '/sides/' : '/rings/';
+    let wraps = [];
+    if (sides) {
+      document.title = 'Side calibration · ProTreeLED';
+      document.querySelector('h1').textContent = 'Calibrate sides';
+      el('begin').textContent = 'Measure half-wraps';
+      el('reset').textContent = 'Use estimated sides';
+      el('instructions').textContent = 'Stand at the front of the tree. Adjust the white tip to the last bulb on the current half. Left is blue; it stays lit while you measure right in amber. Include any partial half at the treetop.';
+    }
     let pixels, saved = [], marks = [], end, running = false, busy = false;
     const first = () => marks.length ? marks[marks.length - 1] : 0;
     const done = () => first() === pixels;
     async function post(route, values) {
-      const response = await fetch('/rings/' + route, {method:'POST', body:new URLSearchParams(values)});
+      const response = await fetch(root + route, {method:'POST', body:new URLSearchParams(values)});
       if (!response.ok) throw Error((await response.text()) || 'Controller rejected the request.');
     }
     function limit(value) { return Math.max(first() + 1, Math.min(pixels, value)); }
     function guess() {
-      const previous = marks.length ? first() - (marks[marks.length - 2] || 0) : 75;
+      if (sides && !(saved[marks.length] > first())) {
+        const wrapEnd = wraps[Math.floor(marks.length / 2)];
+        if (wrapEnd > first()) return limit(marks.length % 2 ? wrapEnd : Math.ceil((first() + wrapEnd) / 2));
+      }
+      const previous = marks.length ? first() - (marks[marks.length - 2] || 0) : (sides ? 38 : 75);
       return limit(saved[marks.length] > first() ? saved[marks.length] : first() + previous);
     }
     function render() {
       el('summary').textContent = saved.length ? saved.length + ' measured rings saved on this tree. These override the geometry sliders.' : 'Using estimated rings.';
+      if (sides) el('summary').textContent = saved.length ? saved.length + ' measured half-wraps saved.' : 'Using estimated half-wraps.';
       el('begin').hidden = running;
       el('begin').disabled = !pixels;
       el('reset').hidden = running || !saved.length;
       el('step').hidden = !running;
       if (!running) return;
       el('title').textContent = done() ? 'Review measurements' : 'Wrap ' + (marks.length + 1);
+      if (sides && !done()) {
+        const side = marks.length % 2 ? 'right' : 'left';
+        el('title').textContent = 'Wrap ' + (Math.floor(marks.length / 2) + 1) + ' · ' + side;
+        el('next').textContent = 'Mark ' + side;
+      }
       el('measure').hidden = done();
       el('save').hidden = !done();
       el('next').hidden = done();
       el('back').disabled = !marks.length;
       el('last').min = first(); el('last').max = pixels - 1; if (document.activeElement !== el('last')) el('last').value = end - 1;
-      el('progress').textContent = done() ? marks.length + ' wraps cover all ' + pixels + ' LEDs.' :
-        'LEDs ' + first() + '–' + (end - 1) + ' · ' + (end - first()) + ' lights in this wrap';
+      el('progress').textContent = done() ? marks.length + (sides ? ' half-wraps cover all ' : ' wraps cover all ') + pixels + ' LEDs.' :
+        'LEDs ' + first() + '–' + (end - 1) + ' · ' + (end - first()) + (sides ? ' lights on this side' : ' lights in this wrap');
     }
     function preview() {
-      return running && !done() ? post('preview', {first:first(), end}) : post('preview',{first:0,end:0});
+      if (!running || done()) return post('preview', {first:0, end:0, split:0});
+      if (sides && marks.length % 2) {
+        return post('preview', {first:marks[marks.length - 2] || 0, split:first(), end});
+      }
+      return post('preview', {first:first(), split:end, end});
     }
     async function act(action) {
       if (busy) return;
@@ -100,13 +124,17 @@
       await post('save',{ends:JSON.stringify(marks)}); saved = marks.slice(); running = false;
     });
     el('reset').onclick = () => {
-      if (confirm('Remove the measured map and use the geometry sliders again?'))
+      if (confirm(sides ? 'Remove side measurements and split each ring at its midpoint?' : 'Remove the measured map and use the geometry sliders again?'))
         act(async () => { await post('save',{ends:'[]'}); saved = []; });
     };
     setInterval(() => { if (running && !done() && !document.hidden) act(preview); }, 4000);
     act(async () => {
-      const response = await fetch('/rings/state',{cache:'no-store'});
+      const response = await fetch(root + 'state',{cache:'no-store'});
       if (!response.ok) throw Error('Ring calibration firmware is required.');
+      if (sides) {
+        const rings = await fetch('/rings/state',{cache:'no-store'});
+        if (rings.ok) wraps = (await rings.json()).ends;
+      }
       const state = await response.json(); pixels = state.pixels; saved = state.ends;
     });
   </script>
