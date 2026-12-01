@@ -1,3 +1,4 @@
+#include "spatialMap.h"
 #include "ringCalibration.h"
 #include <webSockets.h>
 #include <bitset>
@@ -186,7 +187,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 24L);
+      mode = constrain(value.toInt(), 0L, 29L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
     } else if (type == "Increment gHue") {
       if (value == "true") {
@@ -387,6 +388,10 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
   }
 }
 
+static bool reservedUploadName(const String& name) {
+  return name.indexOf('/') >= 0 || name == "xyz.t3d" || name == "xyz.tmp";
+}
+
 void setupWebSockets() {
   for (int i = 0; i < 50 && i < NUM_LEDS; ++i) groups[i / 10][i] = true;
   // Initialize the filesystem
@@ -417,11 +422,19 @@ void setupWebSockets() {
   server.on(
       "/file-upload", HTTP_POST,
       [](AsyncWebServerRequest *request) {
+        for (size_t i = 0; i < request->params(); ++i) {
+          auto param = request->getParam(i);
+          if (param->isFile() && reservedUploadName(param->value())) {
+            request->send(400, "text/plain", "Reserved filename");
+            return;
+          }
+        }
         Serial.println("Upload handler triggered");
         request->send(200, "text/plain", "File uploaded successfully!");
       },
       [](AsyncWebServerRequest *request, String filename, size_t index,
          uint8_t *data, size_t len, bool final) {
+        if (reservedUploadName(filename)) return;
         if (!index) {
           Serial.printf("Starting upload: %s\n", filename.c_str());
           File file = LittleFS.open("/" + filename, "w");
@@ -488,5 +501,6 @@ void setupWebSockets() {
 
   // Start the server
   setupRingCalibration();
+  setupSpatialMap();
   server.begin();
 }

@@ -106,6 +106,11 @@
               <option value="22">Bass Ripples</option>
               <option value="23">Side Swap</option>
               <option value="24">Zipper Chase</option>
+              <option value="25">Double Helix</option>
+              <option value="26">Rotating Plane</option>
+              <option value="27">Spatial Snowfall</option>
+              <option value="28">Spatial Fireworks</option>
+              <option value="29">Audio Shockwave</option>
             </select>
               <button id="applyMode">Apply</button>
             </div>
@@ -115,15 +120,15 @@
               <input type="range" id="brightness" data-key="Brightness" min="0" max="255" step="1" value="128">
             </div>
           </section>
-          <section data-modes="0,2,3,12,18,23,24" hidden>
+          <section data-modes="0,2,3,12,18,23,24,25,26,28,29" hidden>
             <h2>Colors</h2>
             <div class="colors">
-              <div class="color-slot" data-modes="0,2,3,12,18,23,24" hidden>
+              <div class="color-slot" data-modes="0,2,3,12,18,23,24,25,26,28,29" hidden>
                 <label for="Color1">Color 1</label>
                 <div class="picker"><input type="color" id="Color1" data-key="Color 1" value="#ff0000"><span class="hex"></span></div>
                 <div class="presets"></div>
               </div>
-              <div class="color-slot" data-modes="0,3,18,23,24" hidden>
+              <div class="color-slot" data-modes="0,3,18,23,24,25,28" hidden>
                 <label for="Color2">Color 2</label>
                 <div class="picker"><input type="color" id="Color2" data-key="Color 2" value="#00ff00"><span class="hex"></span></div>
                 <div class="presets"></div>
@@ -164,6 +169,10 @@
             </select>
               <button id="applyPalette">Apply</button>
             </div>
+          </section>
+          <section data-modes="25,26,27,28,29" hidden>
+            <h2>Spatial settings</h2>
+            <p>These modes use LEDs with complete saved coordinates. <a href="/mapping">Inspect coverage</a></p>
           </section>
           <section data-modes="8" hidden>
             <h2>LED groups</h2>
@@ -232,14 +241,14 @@
               <input type="range" id="auroraColorRange" data-key="Aurora Color Range" min="20" max="120" step="1" value="60">
             </div>
           </section>
-          <section data-modes="10,11,12,13,14,15,16,17,21,22,23,24" hidden>
-            <h2>Ring settings</h2>
-            <div>
+          <section data-modes="10,11,12,13,14,15,16,17,21,22,23,24,25,26,27,28,29" hidden>
+            <h2>Motion settings</h2>
+            <div data-modes="10,11,12,13,14,15,16,17,21,22,23,24" hidden>
               <div class="setting-line"><label for="ringIntensity">Ring Intensity</label><span class="setting-value" id="ringIntensityValue">200</span></div>
               <input type="range" id="ringIntensity" data-key="Ring Intensity" min="50" max="255" step="1" value="200">
             </div>
-            <div data-modes="10,11,12,13,14,15,21,22,23,24" hidden>
-              <div class="setting-line"><label for="ringSpeed">Ring Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
+            <div data-modes="10,11,12,13,14,15,21,22,23,24,25,26,27,28,29" hidden>
+              <div class="setting-line"><label for="ringSpeed">Speed</label><span class="setting-value" id="ringSpeedValue">5</span></div>
               <input type="range" id="ringSpeed" data-key="Ring Speed" min="1" max="30" step="1" value="5">
             </div>
             <div data-modes="16" hidden>
@@ -344,8 +353,8 @@
               <div class="setting-line"><label for="fps_variability">FPS Variability</label><span class="setting-value" id="fps_variabilityValue">0</span></div>
               <input type="range" id="fps_variability" data-key="FPS Variability" min="0" max="66" step="1" value="0">
             </div>
-            <div data-modes="0" hidden>
-              <div class="setting-line"><label for="fadeAmount">Fade Amount</label><span class="setting-value" id="fadeAmountValue">128</span></div>
+            <div data-modes="0,26" hidden>
+              <div class="setting-line"><label for="fadeAmount">Fade amount / plane thickness</label><span class="setting-value" id="fadeAmountValue">128</span></div>
               <input type="range" id="fadeAmount" data-key="Fade Amount" min="0" max="255" step="1" value="128">
             </div>
           </section>
@@ -381,6 +390,7 @@
       </div>
     </fieldset>
     <footer aria-label="Controller tools">
+      <a href="/mapping">Automatic 3D Mapping</a>
       <a href="/rings">Calibrate rings</a>
       <a href="/sides">Calibrate sides</a>
       <a href="/logs">Live logs</a>

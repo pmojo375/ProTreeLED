@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Automatic 3D Mapping · TreeLED</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 16px/1.5 system-ui;
+        background: #101817;
+        color: #eef8f2;
+      }
+      body {
+        max-width: 760px;
+        margin: auto;
+        padding: 1rem;
+      }
+      section {
+        background: #192623;
+        padding: 1rem;
+        margin: 1rem 0;
+        border-radius: 12px;
+      }
+      a {
+        color: #90eac4;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        padding: 0.4rem;
+        margin: 0.2rem;
+      }
+      button {
+        cursor: pointer;
+      }
+      input[type='number'] {
+        width: 5rem;
+      }
+      label {
+        display: inline-block;
+      }
+      h1,
+      h2 {
+        line-height: 1.15;
+      }
+      canvas,
+      video {
+        width: 100%;
+        display: block;
+      }
+      canvas {
+        touch-action: none;
+      }
+      #stage {
+        position: relative;
+        background: #080f0d;
+      }
+      #overlay {
+        position: absolute;
+        inset: 0;
+        height: 100%;
+      }
+      #cloud {
+        background: #0b1412;
+        border-radius: 8px;
+      }
+      #message {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: #263a32;
+        padding: 0.45rem;
+      }
+      progress {
+        width: 100%;
+      }
+      fieldset {
+        border: 0;
+        margin: 0;
+        padding: 0;
+      }
+      small {
+        display: block;
+        color: #bed2c8;
+      }
+    </style>
+  </head>
+  <body>
+    <a href="/">← Controller</a>
+    <h1>Automatic 3D Mapping</h1>
+    <p id="message" role="status">Connecting to the tree…</p>
+    <section>
+      <h2>Camera position</h2>
+      <p>
+        Start at the front used for half-ring calibration. Move around the tree at the same height
+        and distance. Use the standard 1× rear lens, frame the whole tree, and support the phone
+        during each scan.
+      </p>
+      <fieldset id="setup">
+        <button id="camera">Open rear camera</button
+        ><select id="lens" aria-label="Camera lens"></select>
+        <label
+          >View
+          <select id="view">
+            <option value="0">Front · 0°</option>
+            <option value="90">Right · 90°</option>
+            <option value="180">Back · 180°</option>
+            <option value="270">Left · 270°</option>
+          </select></label
+        >
+        <label>Extra angle ° <input id="angle" type="number" min="0" max="359" value="45" /></label
+        ><button id="add">Add view</button>
+        <div id="stage">
+          <video autoplay playsinline muted id="video"></video><canvas id="overlay"></canvas>
+        </div>
+        <p id="guide">Open the camera to mark references.</p>
+        <button id="resetRefs">Mark references again</button>
+        <details>
+          <summary>Detection settings</summary>
+          <label
+            >LED brightness <input id="brightness" type="number" value="100" min="1" max="255"
+          /></label>
+          <label
+            >Change threshold <input id="threshold" type="number" value="25" min="4" max="200"
+          /></label>
+          <label
+            >Settle (ms) <input id="delay" type="number" value="220" min="30" max="2000"
+          /></label>
+          <label
+            >Min confidence
+            <input id="confidence" type="number" value=".5" min=".05" max="1" step=".05"
+          /></label>
+        </details>
+        <label>Test LED <input id="probeIndex" type="number" min="0" value="0" /></label
+        ><button id="probe">Test detection</button>
+        <button id="scan">Scan / repeat this view</button
+        ><button id="target">Scan unresolved LEDs</button>
+      </fieldset>
+      <button id="pause" disabled>Pause</button><button id="cancel" disabled>Cancel scan</button>
+      <progress id="progress" max="1" value="0"></progress><output id="counts"></output>
+      <p id="completed"></p>
+    </section>
+    <section>
+      <h2>Inspect map</h2>
+      <p id="coverage"></p>
+      <canvas id="cloud" width="640" height="400" aria-label="Rotatable point cloud"></canvas>
+      <small
+        >Drag to rotate. Tap a point to select it. Green indicates higher confidence, amber an
+        estimate. Partial and unmapped LEDs appear in the index list below.</small
+      >
+      <label
+        >Orientation
+        <select id="pose">
+          <option>Perspective</option>
+          <option>Front</option>
+          <option>Side</option>
+          <option>Top</option>
+        </select></label
+      >
+      <label>Zoom <input id="zoom" type="range" min=".5" max="3" step=".05" value="1" /></label>
+      <fieldset id="edit">
+        <label>LED index <input id="led" type="number" min="0" value="0" /></label
+        ><button id="verify">Illuminate for 8 s</button>
+        <label
+          >Unresolved
+          <select id="missing"></select
+        ></label>
+        <p id="detail"></p>
+        <label>X <input id="x" type="number" step=".001" /></label
+        ><label>Y <input id="y" type="number" step=".001" /></label
+        ><label>Z <input id="z" type="number" step=".001" /></label
+        ><button id="correct">Apply correction</button>
+        <hr />
+        <button id="restart">Start a new phone draft</button
+        ><button id="load">Load saved map</button><button id="save">Save map to tree</button
+        ><button id="export">Export map</button
+        ><label>Import <input type="file" id="import" accept=".t3d" /></label
+        ><button id="clear">Clear saved map</button>
+      </fieldset>
+    </section>
+    <script type="module" src="/mapping.mjs"></script>
+  </body>
+</html>

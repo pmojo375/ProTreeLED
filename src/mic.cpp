@@ -27,7 +27,7 @@ void captureAudio() {
   const int selected = mode;
   bool chartOpen = ws_chart.count() > 0;
   const AudioFrame& frame = analysis.update(words, err == ESP_OK ? bytes / sizeof(words[0]) : 0,
-      selected == 19 || selected == 20 || selected == 22 || chartOpen, audioMinAmplitude, audioMaxAmplitude, audioSmoothing);
+      selected == 19 || selected == 20 || selected == 22 || selected == 29 || chartOpen, audioMinAmplitude, audioMaxAmplitude, audioSmoothing);
   portENTER_CRITICAL(&audioLock);
   published = frame;
   portEXIT_CRITICAL(&audioLock);
