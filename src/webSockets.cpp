@@ -199,7 +199,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 29L);
+      mode = constrain(value.toInt(), 0L, 32L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                            String(getModeBaseRotation(mode)) + "\"}");

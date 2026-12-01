@@ -151,7 +151,7 @@ int main() {
                uint16_t(int(a * 10430.38f))};
   }
   SpatialEffects effects;
-  for (int m = 25; m <= 29; m++) {
+  for (int m = 25; m <= 32; m++) {
     unsigned light = 0;
     auto start = std::chrono::steady_clock::now();
     for (int frame = 0; frame < 1000; frame++) {

@@ -45,7 +45,7 @@ void ledControlTask(void *parameter) {
     }
     uint32_t renderStart = micros();
     const bool entering = previousMode != selected;
-    if (selected >= 25 && selected <= 29) {
+    if (selected >= 25 && selected <= 32) {
       renderSpatial(selected, audio, elapsed);
     } else if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
@@ -122,7 +122,7 @@ void ledControlTask(void *parameter) {
     }
     previousMode = selected;
     FastLED.show();
-    if (selected >= 25 && selected <= 29) recordSpatialFrame(micros() - renderStart);
+    if (selected >= 25 && selected <= 32) recordSpatialFrame(micros() - renderStart);
     vTaskDelay(1);
   }
 }

@@ -365,7 +365,14 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
          secondary = color2;
     primary.nscale8(levels.first);
     secondary.nscale8(levels.second);
-    leds[i] = primary + secondary;
+    CRGB pixel = primary + secondary;
+    // Windy / Tornado keep a dim wash of color 1 behind the moving accents.
+    if ((selected == 30 || selected == 31) && points[i].valid()) {
+      CRGB wash = color1;
+      wash.nscale8(22);
+      pixel += wash;
+    }
+    leds[i] = pixel;
   }
   xSemaphoreGive(mapMutex);
 }
