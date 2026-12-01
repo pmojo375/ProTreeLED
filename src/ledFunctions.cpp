@@ -107,6 +107,42 @@ void Fire2012WithPalette() {
       }
       leds[pixelnumber] = color;
     }
+
+    // Coherent, upward-moving flame field. Noise is sampled in physical
+    // coordinates, so neighboring bulbs share a flame even on different wraps.
+    static uint32_t lastFireMs = millis();
+    static uint32_t fireTravel = 0;
+    static uint32_t fireRemainder = 0;
+    const uint32_t now = millis();
+    const uint32_t dt = min(now - lastFireMs, uint32_t(100));
+    lastFireMs = now;
+    // Fixed-point advection: about one noise cell every 0.4 seconds.
+    fireRemainder += dt * 650;
+    fireTravel += fireRemainder / 1000;
+    fireRemainder %= 1000;
+    const uint16_t travel = uint16_t(fireTravel);
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        SpatialPoint p{};
+        if (!spatialPoint(i, p)) continue; // retain the original Fire2012 fallback
+        const float y = constrain(gReverseDirection ? 1.f - p.height() : p.height(), 0.f, 1.f);
+        const uint16_t x = uint16_t(16000 + int32_t(p.x) * 1800 / 10000);
+        const uint16_t z = uint16_t(24000 + int32_t(p.z) * 1800 / 10000);
+        const uint16_t vertical = uint16_t(12000 + int(y * 1850) - travel);
+        const float base = inoise8(x / 2, z / 2, uint16_t(travel / 3)) / 255.f;
+        const float turbulence = inoise8(x, vertical, z) / 255.f;
+        const float detail = inoise8(uint16_t(x * 2), uint16_t(vertical * 2), uint16_t(z * 2)) / 255.f;
+        // Broad hot coals, narrowing flame tongues and a dark upper region.
+        const float flameHeight = .20f + .65f * base;
+        const float envelope = constrain(1.f - y / flameHeight, 0.f, 1.f);
+        const float tongue = constrain((turbulence - .30f) * 2.3f, 0.f, 1.f);
+        const float coal = constrain(1.f - y / .16f, 0.f, 1.f);
+        const float hot = fmaxf(coal * (.70f + .30f * detail),
+            envelope * (.30f + .70f * tongue) * 1.65f);
+        const uint8_t temperature = uint8_t(constrain(hot, 0.f, 1.f) * 255);
+        // HeatColor transitions black -> red -> orange/yellow -> white.
+        leds[i] = HeatColor(temperature);
+    }
+
 }
 
 void drawTwinkles( CRGBSet& L)
