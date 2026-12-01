@@ -1,3 +1,4 @@
+#include "spatialMap.h"
 #include "ringCalibration.h"
 #include <Arduino.h>
 #include <wifi_config.h>
@@ -22,6 +23,7 @@ void ledControlTask(void *parameter) {
   uint32_t interval = 0;
   int previousMode = -1;
   for (;;) {
+    if (showScanLed()) { vTaskDelay(1); continue; }
     uint32_t now = millis();
     uint32_t elapsed = now - lastFrame;
     if (elapsed < interval) {
@@ -41,7 +43,10 @@ void ledControlTask(void *parameter) {
       vTaskDelay(1);
       continue;
     }
-    if (selected == 5) {
+    uint32_t renderStart = micros();
+    if (selected >= 25 && selected <= 29) {
+      renderSpatial(selected, audio, elapsed);
+    } else if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
         chooseNextColorPalette(gTargetPalette);
       }
@@ -116,6 +121,7 @@ void ledControlTask(void *parameter) {
     }
     previousMode = selected;
     FastLED.show();
+    if (selected >= 25 && selected <= 29) recordSpatialFrame(micros() - renderStart);
     vTaskDelay(1);
   }
 }

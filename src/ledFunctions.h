@@ -5,7 +5,9 @@
 
 #include "audioAnalysis.h"
 
+#ifndef NUM_LEDS
 #define NUM_LEDS 500
+#endif
 #define DATA_PIN 5
 #define LED_TYPE WS2811
 #define COLOR_ORDER RGB

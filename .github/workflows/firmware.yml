@@ -16,6 +16,8 @@ jobs:
         run: |
           cp include/wifi_config.example.h include/wifi_config.h
           pio run -e um_pros3
+      - run: sh test/check-spatial.sh
+      - run: pio run -e um_pros3 -t buildfs
       - name: Check audio response with synthetic tones
         run: |
           fft=.pio/libdeps/um_pros3/arduinoFFT/src

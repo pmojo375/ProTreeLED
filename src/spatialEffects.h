@@ -1,0 +1,31 @@
+#pragma once
+#include <stdint.h>
+struct SpatialPoint {
+  int16_t x, y, z; // 1/10000 tree height; INT16_MIN = unknown
+  uint8_t status, confidence;
+  uint16_t radius; // same units as XYZ
+  uint16_t angle;  // one full turn = 65536
+  bool valid() const { return status == 2 || status == 3; }
+  float height() const { return y / 10000.f; }
+};
+
+struct SpatialLevels {
+  uint8_t first, second;
+};
+class SpatialEffects {
+public:
+  void advance(int mode, uint32_t elapsed, int speed, uint8_t thickness,
+               float bass);
+  SpatialLevels sample(const SpatialPoint &point) const;
+
+private:
+  struct Particle {
+    float x, y, z, age;
+  };
+  Particle flakes[10]{}, sparks[12]{}, velocities[12]{}, wave{};
+  float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 0, nz = 0,
+        planeWidth = 0;
+  int selected = -1;
+  uint32_t seed = 1234567;
+  float unitRandom();
+};
