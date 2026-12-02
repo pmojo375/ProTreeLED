@@ -31,7 +31,5 @@ private:
   int selected = -1;
   uint32_t seed = 1234567;
   float unitRandom();
-  void respawnWindy(int index, bool scattered);
-  void respawnTornado(int index, bool scattered);
   void respawnRain(int index, bool scattered);
 };
