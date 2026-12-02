@@ -14,6 +14,7 @@
 #include <freertos/FreeRTOS.h>
 
 TaskHandle_t ledTaskHandle;
+extern bool captureEffectPreview(uint8_t level, uint32_t now);
 
 FASTLED_USING_NAMESPACE
 
@@ -137,6 +138,7 @@ void ledControlTask(void *parameter) {
       }
     }
     previousMode = selected;
+    if (captureEffectPreview(FastLED.getBrightness(), millis())) FastLED.setBrightness(0);
     FastLED.show();
     if (selected >= 25 && selected <= 34) recordSpatialFrame(micros() - renderStart);
     vTaskDelay(1);

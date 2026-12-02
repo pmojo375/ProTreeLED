@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TreeLED Live Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101713;color:#e5eee8;font:16px system-ui}header,main{max-width:1200px;margin:auto;padding:16px}a{color:#9edab7}h1{font-size:1.5rem;margin:0 0 8px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,420px);gap:16px}canvas{width:100%;height:clamp(300px,55vh,650px);background:#090e0b;border-radius:12px;touch-action:none}button,input{accent-color:#83c7a2}button{background:#263e30;color:white;border:1px solid #456052;border-radius:6px;padding:9px}label{display:inline-flex;align-items:center;gap:6px;margin:8px 12px 8px 0}.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}iframe{width:100%;height:75vh;border:1px solid #456052;border-radius:12px;background:#19231e}small{color:#a8bcb0}@media(max-width:760px){.layout{grid-template-columns:1fr}iframe{height:65vh}}
+</style>
+<header><h1>Live 3D effect preview</h1><a href="/">Back to controller</a> · <small>Actual firmware output · shared controller settings</small></header>
+<main class="layout"><section>
+<canvas id="view" aria-label="Interactive mapped LED tree"></canvas>
+<div class="bar"><button id="play">Pause</button><button id="front">Front</button><button id="side">Side</button><button id="top">Top</button><button id="reload">Reload map</button><button id="full">Fullscreen</button></div>
+<label>Zoom <input id="zoom" type="range" min=".5" max="2.5" step=".05" value="1"></label>
+<label>Glow <input id="glow" type="range" min="0" max="12" value="5"></label>
+<label><input id="mute" type="checkbox"> Mute physical LEDs while streaming</label>
+<p id="status" role="status">Loading map…</p><small>Drag to orbit. Pausing or hiding this page restores physical output within one second. Calibration takes priority. Colors approximate physical brightness; LED correction and optics are not simulated.</small>
+</section><section><iframe title="Existing TreeLED animation controls" src="/"></iframe></section></main>
+<script>
+const $=id=>document.getElementById(id),c=$('view'),ctx=c.getContext('2d');
+let points=[],rgb=null,count=0,yaw=0,pitch=.08,paused=false,ready=false,busy=false,lastSeq=-1,frames=0,statTime=performance.now(),fps=0,drag=null,generation=0;
+async function loadMap(){
+ ready=false;generation++;rgb=null;$('status').textContent='Loading map…';
+ try{
+ const state=await fetch('/xyz-state',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('State unavailable');return r.json()});
+ if(!state.valid)throw Error('No saved 3D map. Complete mapping first.');
+ const buf=await fetch('/xyz-file',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Map unavailable');return r.arrayBuffer()});
+ const d=new DataView(buf);if(buf.byteLength<12||d.getUint32(0,false)!==0x54334431)throw Error('Invalid map');
+ count=d.getUint16(4,true);if(d.getUint16(6,true)!==8||buf.byteLength!==12+8*count||count!==state.pixels)throw Error('Map size mismatch');
+ let hash=2166136261;for(const b of new Uint8Array(buf,12))hash=Math.imul(hash^b,16777619)>>>0;
+ if(hash!==d.getUint32(8,true))throw Error('Map checksum mismatch');
+ const angle=Number(state.rotation||0)*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle);
+ points=[];for(let i=0;i<count;i++){let o=12+i*8;if(d.getUint8(o+6)<2)continue;let x=d.getInt16(o,true)/10000,y=d.getInt16(o+2,true)/10000,z=d.getInt16(o+4,true)/10000;points.push({i,x:x*co-z*si,y:y-.5,z:x*si+z*co})}
+ if(!points.length)throw Error('No valid mapped LEDs');ready=true;lastSeq=-1;$('status').textContent=points.length+' mapped LEDs';
+ }catch(e){$('status').textContent=e.message}
+}
+async function poll(){
+ if(!ready||paused||document.hidden||busy)return;
+ busy=true;const g=generation,started=performance.now(),abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),800);
+ try{const r=await fetch('/preview-frame?mute='+($('mute').checked?1:0),{cache:'no-store',signal:abort.signal});if(!r.ok)throw Error('Frame unavailable');
+ const data=new Uint8Array(await r.arrayBuffer());if(data.length!==count*3)throw Error('Frame size mismatch');
+ if(g!==generation||paused||document.hidden)return;
+ rgb=data;const seq=Number(r.headers.get('X-Preview-Sequence'));if(seq!==lastSeq){frames++;lastSeq=seq}
+ const now=performance.now();if(now-statTime>=1000){fps=frames*1000/(now-statTime);frames=0;statTime=now}
+ $('status').textContent=points.length+'/'+count+' mapped LEDs · '+fps.toFixed(1)+' FPS · '+Math.round(now-started)+' ms';
+ }catch(e){$('status').textContent='Preview disconnected; retrying…'}finally{clearTimeout(timeout);busy=false}
+}
+setInterval(poll,50);
+function draw(){
+ const w=c.clientWidth,h=c.clientHeight,dpr=Math.min(2,devicePixelRatio||1);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const co=Math.cos(yaw),si=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),scale=Math.min(w,h)*.82*Number($('zoom').value);
+ const p=points.map(q=>{const x=q.x*co-q.z*si,z=q.x*si+q.z*co;return {i:q.i,x,y:q.y*cp-z*sp,z:q.y*sp+z*cp}}).sort((a,b)=>a.z-b.z);
+ for(const q of p){let i=q.i*3,r=rgb?rgb[i]:0,g=rgb?rgb[i+1]:0,b=rgb?rgb[i+2]:0;const light=Math.max(r,g,b);ctx.fillStyle=light?'rgb('+r+','+g+','+b+')':'#17251d';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=light?Number($('glow').value)*light/255:0;ctx.beginPath();ctx.arc(w/2+q.x*scale,h/2-q.y*scale,Math.max(1.5,Math.min(4,scale/150)),0,Math.PI*2);ctx.fill()}ctx.shadowBlur=0;
+}
+let dirty=true;function animate(){if(!document.hidden&&(dirty||(!paused&&ready))){draw();dirty=false}requestAnimationFrame(animate)}requestAnimationFrame(animate);
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.012;pitch=Math.max(-1.57,Math.min(1.57,pitch+(e.clientY-drag[1])*.012));drag=[e.clientX,e.clientY];dirty=true};c.onpointerup=c.onpointercancel=()=>drag=null;
+$('front').onclick=()=>{yaw=0;pitch=0;dirty=true};$('side').onclick=()=>{yaw=Math.PI/2;pitch=0;dirty=true};$('top').onclick=()=>{pitch=Math.PI/2;dirty=true};$('zoom').oninput=$('glow').oninput=()=>dirty=true;
+$('play').onclick=()=>{paused=!paused;$('play').textContent=paused?'Resume':'Pause';if(paused)$('status').textContent='Paused';else{frames=0;statTime=performance.now()}};
+$('reload').onclick=()=>loadMap().then(()=>dirty=true);$('full').onclick=()=>{if(c.requestFullscreen)c.requestFullscreen().catch(()=>{})};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){frames=0;statTime=performance.now();dirty=true}});
+loadMap().then(()=>dirty=true);
+</script></html>
