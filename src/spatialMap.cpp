@@ -380,17 +380,11 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     return;
   for (int i = 0; mapReady && i < NUM_LEDS; ++i) {
     const auto levels = effects.sample(points[i]);
-    CRGB primary = selected == 27 ? CRGB(150, 205, 255) : color1,
+    CRGB primary = color1,
          secondary = color2;
-    primary.nscale8(levels.first);
-    secondary.nscale8(levels.second);
+    primary.nscale8(scale8(levels.first, ringIntensity));
+    secondary.nscale8(scale8(levels.second, ringIntensity));
     CRGB pixel = primary + secondary;
-    // Windy / Tornado keep a dim wash of color 1 behind the moving accents.
-    if ((selected == 30 || selected == 31) && points[i].valid()) {
-      CRGB wash = color1;
-      wash.nscale8(22);
-      pixel += wash;
-    }
     leds[i] = pixel;
   }
   xSemaphoreGive(mapMutex);
