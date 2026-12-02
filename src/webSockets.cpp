@@ -12,6 +12,7 @@ AsyncWebSocket ws_logs("/ws_logs");        // WebSocket for logs
 AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
+extern int rotatingSegmentCount;
 namespace {
 using LedGroup = std::bitset<NUM_LEDS>;
 LedGroup groups[5];
@@ -101,6 +102,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          CRGBToHex(color4) + "\"}");
     client->text("{\"type\":\"FPS\",\"value\":\"" + String(fps) +
                          "\"}");
+    client->text("{\"type\":\"Segment Count\",\"value\":\"" + String(rotatingSegmentCount) + "\"}");
     client->text("{\"type\":\"Fade Amount\",\"value\":\"" +
                          String(fadeAmount) + "\"}");
     client->text("{\"type\":\"Brightness\",\"value\":\"" +
@@ -199,7 +201,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 32L);
+      mode = constrain(value.toInt(), 0L, 34L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                            String(getModeBaseRotation(mode)) + "\"}");
@@ -246,6 +248,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       color4 = hexToCRGB(value);
     } else if (type == "FPS") {
       fps = constrain(value.toInt(), 1L, 66L);
+    } else if (type == "Segment Count") {
+      rotatingSegmentCount = constrain(value.toInt(), 2L, 16L);
+      rotatingSegmentCount -= rotatingSegmentCount % 2;
     } else if (type == "Fade Amount") {
       fadeAmount = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Brightness") {
