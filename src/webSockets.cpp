@@ -3,6 +3,7 @@
 #include "ringCalibration.h"
 #include <webSockets.h>
 #include <bitset>
+#include <atomic>
 #include <map>
 #include <vector>
 
@@ -14,6 +15,32 @@ AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
 extern CRGB effectBackgroundColor;
 extern uint8_t effectBackgroundLevels[33];
+namespace {
+std::atomic<uint32_t> previewRequested{0};
+std::atomic<uint32_t> previewMuteRequested{0};
+portMUX_TYPE previewLock = portMUX_INITIALIZER_UNLOCKED;
+uint8_t previewRGB[NUM_LEDS * 3];
+uint32_t previewSequence = 0;
+uint32_t previewLastCapture = 0;
+bool previewLease(uint32_t stamp, uint32_t now) {
+  return stamp != 0 && uint32_t(now - stamp) < 1000;
+}
+}
+bool captureEffectPreview(uint8_t level, uint32_t now) {
+  if (!previewLease(previewRequested.load(), now)) return false;
+  if (uint32_t(now - previewLastCapture) >= 50) {
+    previewLastCapture = now;
+    portENTER_CRITICAL(&previewLock);
+    for (int i = 0; i < NUM_LEDS; ++i) {
+      previewRGB[i*3] = uint16_t(leds[i].r) * level / 255;
+      previewRGB[i*3+1] = uint16_t(leds[i].g) * level / 255;
+      previewRGB[i*3+2] = uint16_t(leds[i].b) * level / 255;
+    }
+    ++previewSequence;
+    portEXIT_CRITICAL(&previewLock);
+  }
+  return previewLease(previewMuteRequested.load(), now);
+}
 namespace {
 using LedGroup = std::bitset<NUM_LEDS>;
 LedGroup groups[5];
@@ -472,6 +499,28 @@ void setupWebSockets() {
   server.addHandler(&ws_logs);
 
   // Serve upload.html specifically at "/upload"
+  server.on("/preview", HTTP_GET, [](AsyncWebServerRequest *r) {
+    r->send(LittleFS, "/preview.html", "text/html");
+  });
+  server.on("/preview-frame", HTTP_GET, [](AsyncWebServerRequest *r) {
+    const uint32_t now = millis();
+    previewRequested.store(now ? now : 1);
+    if (r->hasParam("mute") && r->getParam("mute")->value() == "1")
+      previewMuteRequested.store(now ? now : 1);
+    else
+      previewMuteRequested.store(0);
+    uint8_t copy[NUM_LEDS * 3];
+    uint32_t seq;
+    portENTER_CRITICAL(&previewLock);
+    memcpy(copy, previewRGB, sizeof(copy));
+    seq = previewSequence;
+    portEXIT_CRITICAL(&previewLock);
+    auto *response = r->beginResponseStream("application/octet-stream");
+    response->addHeader("Cache-Control", "no-store");
+    response->addHeader("X-Preview-Sequence", String(seq));
+    response->write(copy, sizeof(copy));
+    r->send(response);
+  });
   server.on("/upload", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/upload.html", "text/html");
   });
