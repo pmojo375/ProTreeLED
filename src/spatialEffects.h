@@ -17,7 +17,7 @@ public:
   void advance(int mode, uint32_t elapsed, int speed, uint8_t thickness,
                float bass, int sensitivity = 35,
                float baseRotationDeg = 0.0f,
-               float rotationSpeedDegPerSec = 50.0f);
+               float rotationSpeedDegPerSec = 50.0f, int segments = 4);
   SpatialLevels sample(const SpatialPoint &point) const;
 
 private:
@@ -28,6 +28,8 @@ private:
   float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 1, nz = 0,
         planeWidth = 0, rotationPhaseDeg = 0, helixBaseTurns = 0,
         helixSpinTurns = 0, helixSpinBTurns = 0;
+  float pulsePhase = 0;
+  int segmentCount = 4;
   int selected = -1;
   uint32_t seed = 1234567;
   float unitRandom();
