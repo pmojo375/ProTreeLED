@@ -8,6 +8,8 @@ CRGBPalette16 currentPalette = RainbowColors_p;
 //CRGB leds[NUM_LEDS];
 CRGBArray<NUM_LEDS> leds;
 
+CRGB effectBackgroundColor = CRGB(0, 0, 255);
+uint8_t effectBackgroundLevels[33] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,22,22,0};
 CRGB gBackgroundColor = CRGB::Black; 
 bool gReverseDirection = false;
 CRGBPalette16 gPal = HeatColors_p;
@@ -118,7 +120,7 @@ void Fire2012WithPalette() {
     const uint32_t dt = min(now - lastFireMs, uint32_t(100));
     lastFireMs = now;
     // Fixed-point advection: about one noise cell every 0.4 seconds.
-    fireRemainder += dt * 650;
+    fireRemainder += dt * (250 + ringSpeed * 80);
     fireTravel += fireRemainder / 1000;
     fireRemainder %= 1000;
     const uint16_t travel = uint16_t(fireTravel);
@@ -133,7 +135,7 @@ void Fire2012WithPalette() {
         const float turbulence = inoise8(x, vertical, z) / 255.f;
         const float detail = inoise8(uint16_t(x * 2), uint16_t(vertical * 2), uint16_t(z * 2)) / 255.f;
         // Broad hot coals, narrowing flame tongues and a dark upper region.
-        const float flameHeight = .20f + .65f * base;
+        const float flameHeight = .55f + 1.0f * base;
         const float envelope = constrain(1.f - y / flameHeight, 0.f, 1.f);
         const float tongue = constrain((turbulence - .30f) * 2.3f, 0.f, 1.f);
         const float coal = constrain(1.f - y / .16f, 0.f, 1.f);
@@ -513,7 +515,7 @@ void risingSparklesEffect() {
     }
     for (auto& spark : sparks) {
         if (!spark.active) continue;
-        spark.y += dt * .35f;
+        spark.y += dt * (.10f + ringSpeed * .05f);
         if (spark.y > 1.12f) spark.active = false;
     }
     // Shift everything up one pixel per frame
@@ -525,7 +527,7 @@ void risingSparklesEffect() {
     if (random8() < sparkleChance) {
         // Scale brightness properly
         uint8_t sparkleBrightness = 255;
-        leds[0] = CHSV(random8(160, 200), 255, sparkleBrightness); // Cool color range
+        leds[0] = CRGB(color1).nscale8(sparkleBrightness); // Cool color range
     } else {
         leds[0] = CRGB::Black;
     }
@@ -547,7 +549,7 @@ void risingSparklesEffect() {
             const float da = fabsf(remainderf(p.angle / 65536.0f - spark.angle, 1.0f));
             const float light = fmaxf(0, 1 - da / .09f) *
                 fmaxf(0, 1 - fabsf(dy) / (dy < 0 ? .035f : .12f));
-            leds[i] += CRGB(CHSV(spark.hue, 255, uint8_t(light * 255)));
+            leds[i] += CRGB(color1).nscale8(uint8_t(light * ringIntensity));
         }
     }
 }
@@ -565,7 +567,7 @@ void auroraBorealis(uint32_t elapsedMs, bool entering) {
     
     // Base hue for Aurora (green-blue-purple range)
     // Typical Aurora colors: green (~96), cyan (~128), blue (~160), purple (~192)
-    uint8_t baseHue = 96; // Start with green
+    uint8_t baseHue = rgb2hsv_approximate(color1).hue; // Start with green
     
     // Create multiple wave layers for depth
     for (int i = 0; i < NUM_LEDS; i++) {
@@ -583,7 +585,7 @@ void auroraBorealis(uint32_t elapsedMs, bool entering) {
             const float detail = sinf(z * 9.0f - y * 5.0f + t * 0.65f);
             const float curtain = 0.5f + 0.35f * w + 0.15f * detail;
             const float glow = curtain * curtain * (0.55f + 0.45f * sinf(y * PI));
-            leds[i] = CHSV(uint8_t(96 + curtain * auroraColorRange), 240,
+            leds[i] = CHSV(uint8_t(baseHue + curtain * auroraColorRange), 240,
                            uint8_t(constrain(glow * auroraIntensity, 0.0f, 255.0f)));
             continue;
         }
@@ -1188,7 +1190,7 @@ void snowfallEffect(uint32_t elapsedMs) {
     static float phases[14];
     static bool seeded = false;
     const int rings = getRingCount();
-    fill_solid(leds, NUM_LEDS, CRGB(0, 1, 5));
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
     for (int flake = 0; flake < 14; ++flake) {
         float& phase = phases[flake];
         if (!seeded) phase = flake / 14.0f;
@@ -1201,7 +1203,7 @@ void snowfallEffect(uint32_t elapsedMs) {
         for (int ring = lower; ring <= lower + 1; ++ring) {
             if (ring < 0 || ring >= rings) continue;
             int pixel = getFirstLEDInRing(ring) + int(angle * getLEDsInRing(ring));
-            CRGB light(185, 218, 255);
+            CRGB light = color1;
             light.nscale8(uint8_t(ringIntensity * (1.0f - fabsf(height - ring))));
             leds[pixel] += light;
         }
@@ -1210,7 +1212,7 @@ void snowfallEffect(uint32_t elapsedMs) {
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
-        leds[i] = CRGB(0, 1, 5);
+        leds[i] = CRGB::Black;
         for (int flake = 0; flake < 14; ++flake) {
             const float phase = phases[flake];
             const float y = 1.08f - phase * 1.16f;
@@ -1219,7 +1221,7 @@ void snowfallEffect(uint32_t elapsedMs) {
             const float angle = flake * .618034f + sinf(phase * TWO_PI + flake) * .07f;
             const float da = fabsf(remainderf(p.angle / 65536.0f - angle, 1.0f));
             const float light = (1 - dy / .065f) * fmaxf(0, 1 - da / .09f);
-            CRGB color(185, 218, 255);
+            CRGB color = color1;
             color.nscale8(uint8_t(ringIntensity * light));
             leds[i] += color;
         }
