@@ -135,7 +135,7 @@ void Fire2012WithPalette() {
         const float turbulence = inoise8(x, vertical, z) / 255.f;
         const float detail = inoise8(uint16_t(x * 2), uint16_t(vertical * 2), uint16_t(z * 2)) / 255.f;
         // Broad hot coals, narrowing flame tongues and a dark upper region.
-        const float flameHeight = .55f + .85f * base;
+        const float flameHeight = .55f + 1.0f * base;
         const float envelope = constrain(1.f - y / flameHeight, 0.f, 1.f);
         const float tongue = constrain((turbulence - .30f) * 2.3f, 0.f, 1.f);
         const float coal = constrain(1.f - y / .16f, 0.f, 1.f);
@@ -585,7 +585,7 @@ void auroraBorealis(uint32_t elapsedMs, bool entering) {
             const float detail = sinf(z * 9.0f - y * 5.0f + t * 0.65f);
             const float curtain = 0.5f + 0.35f * w + 0.15f * detail;
             const float glow = curtain * curtain * (0.55f + 0.45f * sinf(y * PI));
-            leds[i] = CHSV(uint8_t(rgb2hsv_approximate(color1).hue + curtain * auroraColorRange), 240,
+            leds[i] = CHSV(uint8_t(baseHue + curtain * auroraColorRange), 240,
                            uint8_t(constrain(glow * auroraIntensity, 0.0f, 255.0f)));
             continue;
         }
