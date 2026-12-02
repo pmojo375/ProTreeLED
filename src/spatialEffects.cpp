@@ -138,6 +138,14 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
   const float x = p.x * .0001f, y = p.height(), z = p.z * .0001f;
   float a = 0, b = 0;
   if (selected == 33) {
+    const float turns = p.angle / 65536.f - helixBaseTurns;
+    const float cell = (turns - floorf(turns)) * segmentCount;
+    if (int(cell) % 2 == 0) a = 1.f;
+    else b = 1.f;
+  } else if (selected == 34) {
+    const float center = 1.f - fabsf(1.f - pulsePhase);
+    a = glow(y - center, planeWidth);
+  } else if (selected == 25) {
     const float turns = p.angle / 65536.f + helixBaseTurns - y * 1.5f;
     a = glow(remainderf(turns + helixSpinTurns, 1), .09f);
     b = glow(remainderf(turns + .5f - helixSpinBTurns, 1),
