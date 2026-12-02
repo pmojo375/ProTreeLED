@@ -12,6 +12,8 @@ AsyncWebSocket ws_logs("/ws_logs");        // WebSocket for logs
 AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
+extern CRGB effectBackgroundColor;
+extern uint8_t effectBackgroundLevels[35];
 extern int rotatingSegmentCount;
 namespace {
 using LedGroup = std::bitset<NUM_LEDS>;
@@ -92,6 +94,8 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String(inc_gHueState) + "\"}");
     client->text("{\"type\":\"Palette\",\"value\":\"" +
                          String(getPalette()) + "\"}");
+    client->text("{\"type\":\"Effect Background Color\",\"value\":\"" + CRGBToHex(effectBackgroundColor) + "\"}");
+    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
     client->text("{\"type\":\"Color 1\",\"value\":\"" +
                          CRGBToHex(color1) + "\"}");
     client->text("{\"type\":\"Color 2\",\"value\":\"" +
@@ -203,6 +207,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, 34L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
+      sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                            String(getModeBaseRotation(mode)) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
@@ -238,6 +243,10 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       }
     } else if (type == "Palette") {
       setPalette(value.toInt());
+    } else if (type == "Effect Background Color") {
+      effectBackgroundColor = hexToCRGB(value);
+    } else if (type == "Effect Background Level") {
+      effectBackgroundLevels[constrain(mode, 0, 34)] = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Color 1") {
       color1 = hexToCRGB(value);
     } else if (type == "Color 2") {
@@ -295,7 +304,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       if (ringSpeed > 30) ringSpeed = 30;
     } else if (type == "Ring Intensity") {
       ringIntensity = value.toInt();
-      if (ringIntensity < 50) ringIntensity = 50;
+      if (ringIntensity < 0) ringIntensity = 0;
       if (ringIntensity > 255) ringIntensity = 255;
     } else if (type == "Tree Taper Ratio") {
       treeTaperRatio = value.toFloat() / 100.0;
