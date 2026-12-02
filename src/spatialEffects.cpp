@@ -14,26 +14,6 @@ float SpatialEffects::unitRandom() {
   seed ^= seed << 5;
   return (seed >> 8) / 16777216.f;
 }
-void SpatialEffects::respawnWindy(int index, bool scattered) {
-  const float across = (unitRandom() - .5f) * .72f;
-  const float upwind = scattered ? (unitRandom() - .5f) * .9f : -.48f;
-  sparks[index] = {upwind * nx - across * nz, unitRandom(),
-                   upwind * nz + across * nx, unitRandom() * 6.28318f};
-  // age of velocity = color lane; x = along-wind speed; y = vertical bias;
-  // z = leaf size
-  velocities[index] = {.28f + .34f * unitRandom(), (unitRandom() - .5f) * .18f,
-                       .045f + .04f * unitRandom(), unitRandom() < .55f ? 0.f : 1.f};
-}
-void SpatialEffects::respawnTornado(int index, bool scattered) {
-  const float height = scattered ? unitRandom() : -.08f;
-  const float radius = .05f + .28f * (1.f - height) + .04f * unitRandom();
-  const float heading = unitRandom() * 6.28318f;
-  sparks[index] = {radius * cosf(heading), height, radius * sinf(heading),
-                   unitRandom() * 6.28318f};
-  // x = angular rate, y = climb rate, z = size, age = color lane
-  velocities[index] = {.9f + 1.4f * unitRandom(), .12f + .22f * unitRandom(),
-                       .05f + .035f * unitRandom(), unitRandom() < .5f ? 0.f : 1.f};
-}
 void SpatialEffects::respawnRain(int index, bool scattered) {
   sparks[index] = {(unitRandom() - .5f) * .58f, scattered ? unitRandom() : 1.08f,
                    (unitRandom() - .5f) * .58f, unitRandom() * 6.28318f};
