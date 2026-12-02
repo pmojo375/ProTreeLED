@@ -25,13 +25,24 @@ void SpatialEffects::respawnRain(int index, bool scattered) {
 void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
                              uint8_t thickness, float bass, int sensitivity,
                              float baseRotationDeg,
-                             float rotationSpeedDegPerSec) {
+                             float rotationSpeedDegPerSec, int segments) {
   bool reset = selected != mode;
   selected = mode;
   planeWidth = .015f + thickness * .0006f;
   const float realDt = fminf(elapsed * 0.001f, 0.2f);
   const float dt = realDt * (0.6f + ringSpeed * 0.08f);
   clock = fmodf(clock + dt, 3600.f);
+  if (selected == 33) {
+    segmentCount = segments < 2 ? 2 : (segments > 16 ? 16 : segments);
+    segmentCount -= segmentCount % 2;
+    if (reset) rotationPhaseDeg = 0;
+    rotationPhaseDeg = fmodf(rotationPhaseDeg + realDt * rotationSpeedDegPerSec, 360.f);
+    helixBaseTurns = (baseRotationDeg + rotationPhaseDeg) / 360.f;
+  }
+  if (selected == 34) {
+    if (reset) pulsePhase = 0;
+    pulsePhase = fmodf(pulsePhase + dt * .32f, 2.f);
+  }
   if (selected == 25 || selected == 26) {
     // Each helix strand wraps its own phase at one turn so neither jumps when
     // the shared rotation phase passes 360 degrees.
@@ -126,7 +137,15 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
     return {0, 0};
   const float x = p.x * .0001f, y = p.height(), z = p.z * .0001f;
   float a = 0, b = 0;
-  if (selected == 25) {
+  if (selected == 33) {
+    const float turns = p.angle / 65536.f - helixBaseTurns;
+    const float cell = (turns - floorf(turns)) * segmentCount;
+    if (int(cell) % 2 == 0) a = 1.f;
+    else b = 1.f;
+  } else if (selected == 34) {
+    const float center = 1.f - fabsf(1.f - pulsePhase);
+    a = glow(y - center, planeWidth);
+  } else if (selected == 25) {
     const float turns = p.angle / 65536.f + helixBaseTurns - y * 1.5f;
     a = glow(remainderf(turns + helixSpinTurns, 1), .09f);
     b = glow(remainderf(turns + .5f - helixSpinBTurns, 1),

@@ -45,7 +45,7 @@ void ledControlTask(void *parameter) {
     }
     uint32_t renderStart = micros();
     const bool entering = previousMode != selected;
-    if (selected >= 25 && selected <= 32) {
+    if (selected >= 25 && selected <= 34) {
       renderSpatial(selected, audio, elapsed);
     } else if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
@@ -123,11 +123,11 @@ void ledControlTask(void *parameter) {
     // Stateless effects can safely receive a background without feeding it
     // into the next frame's particle/trail state.
     extern CRGB effectBackgroundColor;
-    extern uint8_t effectBackgroundLevels[33];
-    if (selected >= 0 && selected < 33 &&
+    extern uint8_t effectBackgroundLevels[35];
+    if (selected >= 0 && selected < 35 &&
         (selected == 9 || (selected >= 10 && selected <= 13) ||
          selected == 15 || (selected >= 17 && selected <= 22) ||
-         (selected >= 25 && selected <= 32))) {
+         ((selected >= 25 && selected <= 32) || selected == 34))) {
       CRGB bg = effectBackgroundColor;
       bg.nscale8(effectBackgroundLevels[selected]);
       for (int i = 0; i < NUM_LEDS; ++i) {
@@ -138,7 +138,7 @@ void ledControlTask(void *parameter) {
     }
     previousMode = selected;
     FastLED.show();
-    if (selected >= 25 && selected <= 32) recordSpatialFrame(micros() - renderStart);
+    if (selected >= 25 && selected <= 34) recordSpatialFrame(micros() - renderStart);
     vTaskDelay(1);
   }
 }

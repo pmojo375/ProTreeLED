@@ -9,7 +9,7 @@ CRGBPalette16 currentPalette = RainbowColors_p;
 CRGBArray<NUM_LEDS> leds;
 
 CRGB effectBackgroundColor = CRGB(0, 0, 255);
-uint8_t effectBackgroundLevels[33] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,22,22,0};
+uint8_t effectBackgroundLevels[35] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,22,22,0};
 CRGB gBackgroundColor = CRGB::Black; 
 bool gReverseDirection = false;
 CRGBPalette16 gPal = HeatColors_p;

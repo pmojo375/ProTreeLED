@@ -5,7 +5,7 @@
 
 namespace SpatialRotation {
 
-constexpr int kNumModes = 33;
+constexpr int kNumModes = 35;
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
 constexpr float kDegToAngle16 = 65536.0f / 360.0f;
 
@@ -40,6 +40,7 @@ inline bool modeSupportsRotation(int mode) {
   case 26: // Rotating Plane
   case 30: // Windy
   case 31: // Tornado
+  case 33: // Rotating Segments
     return true;
   default:
     return false;
@@ -58,6 +59,8 @@ inline int defaultModeRotationSpeed(int mode) {
     return 55;
   case 31: // Tornado
     return 70;
+  case 33: // Rotating Segments
+    return 35;
   default:
     return 0;
   }

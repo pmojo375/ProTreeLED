@@ -13,7 +13,8 @@ AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
 extern CRGB effectBackgroundColor;
-extern uint8_t effectBackgroundLevels[33];
+extern uint8_t effectBackgroundLevels[35];
+extern int rotatingSegmentCount;
 namespace {
 using LedGroup = std::bitset<NUM_LEDS>;
 LedGroup groups[5];
@@ -94,7 +95,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     client->text("{\"type\":\"Palette\",\"value\":\"" +
                          String(getPalette()) + "\"}");
     client->text("{\"type\":\"Effect Background Color\",\"value\":\"" + CRGBToHex(effectBackgroundColor) + "\"}");
-    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 32)]) + "\"}");
+    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
     client->text("{\"type\":\"Color 1\",\"value\":\"" +
                          CRGBToHex(color1) + "\"}");
     client->text("{\"type\":\"Color 2\",\"value\":\"" +
@@ -105,6 +106,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          CRGBToHex(color4) + "\"}");
     client->text("{\"type\":\"FPS\",\"value\":\"" + String(fps) +
                          "\"}");
+    client->text("{\"type\":\"Segment Count\",\"value\":\"" + String(rotatingSegmentCount) + "\"}");
     client->text("{\"type\":\"Fade Amount\",\"value\":\"" +
                          String(fadeAmount) + "\"}");
     client->text("{\"type\":\"Brightness\",\"value\":\"" +
@@ -203,9 +205,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     // Act based on the type of message
     if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 32L);
+      mode = constrain(value.toInt(), 0L, 34L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
-      sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 32)]) + "\"}");
+      sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                            String(getModeBaseRotation(mode)) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
@@ -244,7 +246,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Effect Background Color") {
       effectBackgroundColor = hexToCRGB(value);
     } else if (type == "Effect Background Level") {
-      effectBackgroundLevels[constrain(mode, 0, 32)] = constrain(value.toInt(), 0L, 255L);
+      effectBackgroundLevels[constrain(mode, 0, 34)] = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Color 1") {
       color1 = hexToCRGB(value);
     } else if (type == "Color 2") {
@@ -255,6 +257,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       color4 = hexToCRGB(value);
     } else if (type == "FPS") {
       fps = constrain(value.toInt(), 1L, 66L);
+    } else if (type == "Segment Count") {
+      rotatingSegmentCount = constrain(value.toInt(), 2L, 16L);
+      rotatingSegmentCount -= rotatingSegmentCount % 2;
     } else if (type == "Fade Amount") {
       fadeAmount = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Brightness") {
