@@ -1,4 +1,5 @@
 #include "spatialMap.h"
+#include "audioLab.h"
 #include "ringCalibration.h"
 #include <Arduino.h>
 #include <wifi_config.h>
@@ -35,7 +36,7 @@ void ledControlTask(void *parameter) {
     const int selected = mode;
     interval = 1000 / (fps + random16(fpsVariability));
     if ((selected >= 10 && selected <= 16) || (selected >= 21 && selected <= 24)) prepareRingMap();
-    const AudioFrame audio = latestAudio();
+    const AudioFrame audio = labEngine.load() ? nativeLabFrame() : latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
     if (previewCalibration()) {
@@ -46,7 +47,9 @@ void ledControlTask(void *parameter) {
     }
     uint32_t renderStart = micros();
     const bool entering = previousMode != selected;
-    if (selected >= 25 && selected <= 34) {
+    if (selected >= 35 && selected <= 37) {
+      renderAudioLab(selected, audio, elapsed, entering);
+    } else if (selected >= 25 && selected <= 34) {
       renderSpatial(selected, audio, elapsed);
     } else if (selected == 5) {
       EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
@@ -165,7 +168,9 @@ void setup() {
 
   setupOTA("esp32-ota");
 
-  setupI2S();
+  loadAudioLabEngine();
+  if (labEngine.load()) setupAudioLab();
+  if (!labEngine.load()) setupI2S();
 
   // Initialize time
   configTime(-18000, 3600, "pool.ntp.org");
@@ -185,7 +190,8 @@ void setup() {
 }
 
 void loop() {
-  captureAudio();
+  if (!labEngine.load()) captureAudio();
+  else delay(1);
   handleOTA();
   ws_control.cleanupClients();
   ws_logs.cleanupClients();
