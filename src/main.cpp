@@ -17,7 +17,7 @@
 TaskHandle_t ledTaskHandle;
 extern bool captureEffectPreview(uint8_t level, uint32_t now);
 
-FASTLED_USING_NAMESPACE
+
 
 // LED Control Task running on Core 0
 void ledControlTask(void *parameter) {
