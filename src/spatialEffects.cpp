@@ -25,13 +25,23 @@ void SpatialEffects::respawnRain(int index, bool scattered) {
 void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
                              uint8_t thickness, float bass, int sensitivity,
                              float baseRotationDeg,
-                             float rotationSpeedDegPerSec, int segments) {
+                             float rotationSpeedDegPerSec, int segments, int faceSize, int faceHeight, int faceStroke) {
   bool reset = selected != mode;
   selected = mode;
   planeWidth = .015f + thickness * .0006f;
   const float realDt = fminf(elapsed * 0.001f, 0.2f);
   const float dt = realDt * (0.6f + ringSpeed * 0.08f);
   clock = fmodf(clock + dt, 3600.f);
+  if (selected == 35) {
+    if (reset || rotationSpeedDegPerSec == 0) rotationPhaseDeg = 0;
+    else rotationPhaseDeg = fmodf(rotationPhaseDeg + realDt * rotationSpeedDegPerSec, 360.f);
+    const float rad = (baseRotationDeg + rotationPhaseDeg) * SpatialRotation::kDegToRad;
+    nx = cosf(rad);
+    nz = sinf(rad);
+    smileScale = fmaxf(.5f, fminf(1.5f, faceSize * .01f));
+    smileHeight = fmaxf(.2f, fminf(.65f, faceHeight * .01f));
+    smileStroke = .025f + .0007f * fmaxf(0, fminf(100, faceStroke));
+  }
   if (selected == 33) {
     segmentCount = segments < 2 ? 2 : (segments > 16 ? 16 : segments);
     segmentCount -= segmentCount % 2;
@@ -137,7 +147,19 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
     return {0, 0};
   const float x = p.x * .0001f, y = p.height(), z = p.z * .0001f;
   float a = 0, b = 0;
-  if (selected == 33) {
+  if (selected == 35) {
+    // Project the front hemisphere onto a plane; the back stays dark.
+    const float depth = -x * nz + z * nx;
+    if (depth <= 0) return {0, 0};
+    const float u = (x * nx + z * nz) / (.18f * smileScale);
+    const float v = (y - smileHeight) / (.20f * smileScale);
+    const float eye = hypotf((fabsf(u) - .40f) / .19f, (v - .32f) / .24f);
+    const float eyeLight = fmaxf(0, fminf(1, (1.35f - eye) * 2.f));
+    // Parabolic smile: corners higher than the center.
+    const float curve = -.43f + .72f * u * u;
+    const float mouth = fabsf(u) <= .70f ? glow(v - curve, smileStroke / (.20f * smileScale)) : 0;
+    a = fmaxf(eyeLight, mouth);
+  } else if (selected == 33) {
     const float turns = p.angle / 65536.f - helixBaseTurns;
     const float cell = (turns - floorf(turns)) * segmentCount;
     if (int(cell) % 2 == 0) a = 1.f;
