@@ -421,37 +421,37 @@ String CRGBToHex(const CRGB& color) {
 }
 
 int getPalette() {
-  if (currentPalette == RainbowColors_p) {
+  if (currentPalette == CRGBPalette16(RainbowColors_p)) {
     return 0;
-  } else if (currentPalette == RainbowStripeColors_p) {
+  } else if (currentPalette == CRGBPalette16(RainbowStripeColors_p)) {
     return 1;
-  } else if (currentPalette == CloudColors_p) {
+  } else if (currentPalette == CRGBPalette16(CloudColors_p)) {
     return 2;
-  } else if (currentPalette == LavaColors_p) {
+  } else if (currentPalette == CRGBPalette16(LavaColors_p)) {
     return 3;
-  } else if (currentPalette == OceanColors_p) {
+  } else if (currentPalette == CRGBPalette16(OceanColors_p)) {
     return 4;
-  } else if (currentPalette == ForestColors_p) {
+  } else if (currentPalette == CRGBPalette16(ForestColors_p)) {
     return 5;
-  } else if (currentPalette == PartyColors_p) {
+  } else if (currentPalette == CRGBPalette16(PartyColors_p)) {
     return 6;
-  } else if (currentPalette == HeatColors_p) {
+  } else if (currentPalette == CRGBPalette16(HeatColors_p)) {
     return 7;
-  } else if (currentPalette == RetroC9_p) {
+  } else if (currentPalette == CRGBPalette16(RetroC9_p)) {
     return 8;
-  } else if (currentPalette == BlueWhite_p) {
+  } else if (currentPalette == CRGBPalette16(BlueWhite_p)) {
     return 9;
-  } else if (currentPalette == FairyLight_p) {
+  } else if (currentPalette == CRGBPalette16(FairyLight_p)) {
     return 10;
-  } else if (currentPalette == RedGreenWhite_p) {
+  } else if (currentPalette == CRGBPalette16(RedGreenWhite_p)) {
     return 11;
-  } else if (currentPalette == RedWhite_p) {
+  } else if (currentPalette == CRGBPalette16(RedWhite_p)) {
     return 12;
-  } else if (currentPalette == Snow_p) {
+  } else if (currentPalette == CRGBPalette16(Snow_p)) {
     return 13;
-  } else if (currentPalette == Holly_p) {
+  } else if (currentPalette == CRGBPalette16(Holly_p)) {
     return 14;
-  } else if (currentPalette == Ice_p) {
+  } else if (currentPalette == CRGBPalette16(Ice_p)) {
     return 15;
   } else {
     return 0;
