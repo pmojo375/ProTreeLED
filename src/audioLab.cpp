@@ -1,4 +1,5 @@
 #include "audioLab.h"
+#include <Preferences.h>
 #include "fl/audio/input.h"
 #include "fl/audio/audio_processor.h"
 
@@ -11,11 +12,25 @@ float clockTime=0, previousBass=0;
 uint32_t lastEvent=0;
 float clamp01(float x) { return fminf(1.f,fmaxf(0.f,x)); }
 }
+void loadAudioLabEngine() {
+  Preferences prefs;
+  if(prefs.begin("audio-lab",true)){labEngine.store(prefs.getInt("engine",0)==1);prefs.end();}
+}
+void saveAudioLabEngine(int engine) {
+  Preferences prefs;
+  if(prefs.begin("audio-lab",false)){prefs.putInt("engine",engine==1);prefs.end();}
+}
+AudioFrame nativeLabFrame() {
+  AudioFrame f;
+  f.level=clamp01(fmaxf(bass,fmaxf(mid,treble)));
+  for(int i=0;i<16;++i) f.bands[i]=i<4?bass:i<11?mid:treble;
+  return f;
+}
 void setupAudioLab() {
   // Called only at boot, before the legacy driver is installed.
   auto config = fl::AudioConfig::CreateInmp441(15,34,14,fl::Right);
   nativeAudio = FastLED.add(config);
-  if (!nativeAudio) return;
+  if (!nativeAudio) {labEngine.store(0);return;}
   nativeAudio->onBass([](float v){bass=clamp01(v);});
   nativeAudio->onMid([](float v){mid=clamp01(v);});
   nativeAudio->onTreble([](float v){treble=clamp01(v);});
