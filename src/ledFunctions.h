@@ -1,6 +1,7 @@
 #ifndef ledFunctions_h
 #define ledFunctions_h
 
+#include <Arduino.h>
 #include <FastLED.h>
 
 #include "audioAnalysis.h"

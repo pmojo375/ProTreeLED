@@ -1,4 +1,5 @@
 #include "spatialMap.h"
+#include "audioLab.h"
 #include "spatialRotation.h"
 #include "ringCalibration.h"
 #include <webSockets.h>
@@ -115,6 +116,11 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
   if (type == WS_EVT_CONNECT) {
     Serial.println("WebSocket client connected");
     client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
+    client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngine.load()) + "\"}");
+    client->text("{\"type\":\"Lab Layers\",\"value\":\"" + String(labLayers.load()) + "\"}");
+    client->text("{\"type\":\"Lab Gain\",\"value\":\"" + String(labGain.load()) + "\"}");
+    client->text("{\"type\":\"Lab Decay\",\"value\":\"" + String(labDecay.load()) + "\"}");
+    client->text("{\"type\":\"Lab Speed\",\"value\":\"" + String(labSpeed.load()) + "\"}");
     client->text("{\"type\":\"Mode\",\"value\":\"" + String(mode) +
                          "\"}");
     client->text("{\"type\":\"Increment gHue\",\"value\":\"" +
@@ -231,8 +237,19 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     }
 
     // Act based on the type of message
-    if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 34L);
+    if (type == "Lab Engine") {
+      saveAudioLabEngine(value.toInt()==1);
+      client->text("{\"type\":\"Lab Restart\",\"value\":\"Saved; reboot controller to switch engine\"}");
+    } else if (type == "Lab Layers") {
+      labLayers.store(constrain(value.toInt(),0L,31L));
+    } else if (type == "Lab Gain") {
+      labGain.store(constrain(value.toInt(),0L,300L));
+    } else if (type == "Lab Decay") {
+      labDecay.store(constrain(value.toInt(),0L,100L));
+    } else if (type == "Lab Speed") {
+      labSpeed.store(constrain(value.toInt(),1L,100L));
+    } else if (type == "Mode") {
+      mode = constrain(value.toInt(), 0L, 37L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +

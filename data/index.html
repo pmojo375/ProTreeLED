@@ -122,6 +122,9 @@
               <option value="32">Rain</option>
               <option value="33">Rotating Segments</option>
               <option value="34">Vertical Pulse</option>
+              <option value="35">Audio Playground</option>
+              <option value="36">Music Reactor</option>
+              <option value="37">Spectrum Aurora</option>
             </select>
               <button id="applyMode">Apply</button>
             </div>
@@ -357,7 +360,27 @@
               <p class="hint">Time to hold at peak brightness (0 = no hold)</p>
             </div>
           </section>
-          <section data-modes="18,19,20,22,29" hidden>
+          <section data-modes="35,36,37" hidden>
+            <h2>FastLED Audio Lab</h2>
+            <label for="labEngine">Audio engine (save then reboot controller)</label>
+            <select id="labEngine" data-key="Lab Engine"><option value="0">Legacy</option><option value="1">FastLED automatic</option></select>
+            <p id="labRestart" class="hint">Engine selection takes effect after reboot. Legacy remains available.</p>
+            <div data-modes="35" hidden>
+              <label>Layers</label>
+              <input type="hidden" id="labLayers" data-key="Lab Layers" value="31">
+              <div id="labLayerChecks">
+              <label><input type="checkbox" data-lab-bit="1" checked> Aurora</label>
+              <label><input type="checkbox" data-lab-bit="2" checked> Beat rings</label>
+              <label><input type="checkbox" data-lab-bit="4" checked> Treble waves</label>
+              <label><input type="checkbox" data-lab-bit="8" checked> Snare sparkles</label>
+              <label><input type="checkbox" data-lab-bit="16" checked> Hi-hat sparkles</label>
+              </div>
+            </div>
+            <label for="labGain">Response gain</label><input id="labGain" data-key="Lab Gain" type="range" min="0" max="300" value="100">
+            <label for="labDecay">Decay</label><input id="labDecay" data-key="Lab Decay" type="range" min="0" max="100" value="65">
+            <label for="labSpeed">Speed</label><input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
+          </section>
+          <section data-modes="18,19,20,22,29,35,36,37" hidden>
             <h2>Audio response</h2>
             <div data-modes="29" hidden>
               <div class="setting-line"><label for="shockwaveSensitivity">Shockwave sensitivity</label><span class="setting-value" id="shockwaveSensitivityValue">35</span></div>
@@ -617,6 +640,8 @@
           }
           return;
         }
+        if(type === 'Lab Restart'){byId('labRestart').textContent=value;return;}
+        if(type === 'Lab Layers'){document.querySelectorAll('[data-lab-bit]').forEach(c=>c.checked=(Number(value)&Number(c.dataset.labBit))!==0);}
         const field = fields.get(type);
         if (!field) return;
         if (field.type === 'checkbox') {
@@ -825,6 +850,10 @@
         send('Group' + form.dataset.group, [...leds]);
       };
     }
+    document.querySelectorAll('[data-lab-bit]').forEach(c=>c.addEventListener('change',()=>{
+      let mask=0;document.querySelectorAll('[data-lab-bit]:checked').forEach(x=>mask|=Number(x.dataset.labBit));
+      byId('labLayers').value=mask;send('Lab Layers',String(mask));
+    }));
     showMode(byId('mode').value);
     connect();
     window.addEventListener('focus', () => { if (activeMode !== null) refreshMapStatus(); });
