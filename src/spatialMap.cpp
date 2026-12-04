@@ -287,6 +287,24 @@ void setupSpatialMap() {
       }
     }
   }
+  // Import the previous 35-mode rotation table without resetting settings.
+  if (spatialPrefsReady) {
+    int16_t old[35];
+    if (spatialPrefs.getBytesLength("modeBase") == sizeof(old) &&
+        spatialPrefs.getBytes("modeBase", old, sizeof(old)) == sizeof(old)) {
+      for (int m = 0; m < 35; ++m) {
+        savedModeBaseRotation[m] = SpatialRotation::clampDegrees180(old[m]);
+        modeBaseRotation[m].store(savedModeBaseRotation[m]);
+      }
+    }
+    if (spatialPrefs.getBytesLength("modeSpeed") == sizeof(old) &&
+        spatialPrefs.getBytes("modeSpeed", old, sizeof(old)) == sizeof(old)) {
+      for (int m = 0; m < 35; ++m) {
+        savedModeRotationSpeed[m] = SpatialRotation::clampRotationSpeed(old[m]);
+        modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
+      }
+    }
+  }
   LittleFS.remove(staging);
   mapReady = readMap(path, true);
   server.on("/xyz-command", HTTP_POST, command);
@@ -369,12 +387,13 @@ void setupSpatialMap() {
 }
 
 int rotatingSegmentCount = 4;
+std::atomic<int> smileySize{100}, smileyHeight{40}, smileyStroke{50};
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static SpatialEffects effects;
   effects.advance(selected, elapsed, ringSpeed, fadeAmount,
                   (audio.bands[0] + audio.bands[1]) * .5f, shockwaveSensitivity,
                   float(getModeBaseRotation(selected)),
-                  float(getModeRotationSpeed(selected)), rotatingSegmentCount);
+                  float(getModeRotationSpeed(selected)), rotatingSegmentCount, smileySize.load(), smileyHeight.load(), smileyStroke.load());
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   if (!mapMutex || !xSemaphoreTake(mapMutex, 0))
     return;
