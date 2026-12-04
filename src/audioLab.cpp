@@ -5,7 +5,7 @@
 
 std::atomic<int> labEngine{0}, labLayers{31}, labGain{100}, labDecay{65}, labSpeed{50};
 namespace {
-fl::shared_ptr<fl::AudioProcessor> nativeAudio;
+fl::shared_ptr<fl::audio::Processor> nativeAudio;
 bool nativeStarted = false;
 float bass=0, mid=0, treble=0, pulse=0, snare=0, hat=0;
 float clockTime=0, previousBass=0;
@@ -28,7 +28,7 @@ AudioFrame nativeLabFrame() {
 }
 void setupAudioLab() {
   // Called only at boot, before the legacy driver is installed.
-  auto config = fl::AudioConfig::CreateInmp441(15,34,14,fl::Right);
+  auto config = fl::audio::Config::CreateInmp441(15,34,14,fl::audio::AudioChannel::Right);
   nativeAudio = FastLED.add(config);
   if (!nativeAudio) {labEngine.store(0);return;}
   nativeAudio->onBass([](float v){bass=clamp01(v);});
