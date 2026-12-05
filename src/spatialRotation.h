@@ -57,7 +57,9 @@ inline bool modeSupportsRotation(int mode) {
   }
 }
 
-inline bool modeSupportsDirection(int mode) { return modeSupportsRotation(mode); }
+inline bool modeSupportsDirection(int mode) {
+  return mode == 1 || mode == 34 || modeSupportsRotation(mode);
+}
 
 // Per-mode look. Scales are chosen so the defaults reproduce the previous look:
 // width 16, turbulence 40, persistence 45, density 100, audio 50, direction +1.

@@ -14,8 +14,6 @@ AsyncWebSocket ws_logs("/ws_logs");        // WebSocket for logs
 AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
-extern CRGB effectBackgroundColor;
-extern uint8_t effectBackgroundLevels[35];
 extern int rotatingSegmentCount;
 namespace {
 std::atomic<uint32_t> previewRequested{0};
@@ -126,10 +124,7 @@ void sendEffectLook(int m, AsyncWebSocketClient *client = nullptr) {
   send("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
 }
 int effectTargetMode(JsonDocument& jsonDoc) {
-  int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
-  if (targetMode < 0) targetMode = 0;
-  if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
-  return targetMode;
+  return jsonDoc["mode"].isNull() ? mode : jsonDoc["mode"].as<int>();
 }
 } // namespace
 
@@ -152,7 +147,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     client->text("{\"type\":\"Palette\",\"value\":\"" +
                          String(getPalette()) + "\"}");
     client->text("{\"type\":\"Effect Background Color\",\"value\":\"" + CRGBToHex(effectBackgroundColor) + "\"}");
-    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
+    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
     client->text("{\"type\":\"Color 1\",\"value\":\"" +
                          CRGBToHex(color1) + "\"}");
     client->text("{\"type\":\"Color 2\",\"value\":\"" +
@@ -276,7 +271,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, 37L);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
-      sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(effectBackgroundLevels[constrain(mode, 0, 34)]) + "\"}");
+      sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                            String(getModeBaseRotation(mode)) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
@@ -316,7 +311,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Effect Background Color") {
       effectBackgroundColor = hexToCRGB(value);
     } else if (type == "Effect Background Level") {
-      effectBackgroundLevels[constrain(mode, 0, 34)] = constrain(value.toInt(), 0L, 255L);
+      const int target = effectTargetMode(jsonDoc);
+      if (target >= 0 && target < SpatialRotation::kNumModes)
+        effectBackgroundLevels[target] = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Color 1") {
       color1 = hexToCRGB(value);
     } else if (type == "Color 2") {
@@ -489,27 +486,21 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                              String(getGlobalMappingRotation()) + "\"}");
       }
     } else if (type == "Mode Base Rotation") {
-      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
-      if (targetMode < 0) targetMode = 0;
-      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      const int targetMode = effectTargetMode(jsonDoc);
       setModeBaseRotation(targetMode, SpatialRotation::clampDegrees180(value.toInt()), persist);
       if (persist && targetMode == mode) {
         sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
                              String(getModeBaseRotation(mode)) + "\"}");
       }
     } else if (type == "Mode Rotation Speed") {
-      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
-      if (targetMode < 0) targetMode = 0;
-      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      const int targetMode = effectTargetMode(jsonDoc);
       setModeRotationSpeed(targetMode, SpatialRotation::clampRotationSpeed(value.toInt()), persist);
       if (persist && targetMode == mode) {
         sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                              String(getModeRotationSpeed(mode)) + "\"}");
       }
     } else if (type == "Reset Mode Rotation") {
-      int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
-      if (targetMode < 0) targetMode = 0;
-      if (targetMode >= SpatialRotation::kNumModes) targetMode = SpatialRotation::kNumModes - 1;
+      const int targetMode = effectTargetMode(jsonDoc);
       resetModeRotation(targetMode, true);
       if (targetMode == mode) {
         sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +

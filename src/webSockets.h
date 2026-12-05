@@ -16,6 +16,7 @@ extern AsyncWebSocket ws_logs;        // WebSocket for logs
 extern AsyncWebSocket ws_chart;      // WebSocket for mic chart
 extern AsyncWebSocket ws_control;  // WebSocket for your other page
 
+bool captureEffectPreview(uint8_t level, uint32_t now);
 void drawGroups();
 
 // Function to broadcast log messages;

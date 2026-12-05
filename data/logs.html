@@ -1,32 +1,41 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-  <title>Real-Time Logs</title>
-  <script>
-    let socket;
-
-
-    window.onload = function () {
-      socket = new WebSocket(`ws://${window.location.hostname}/ws_logs`);
-
-      socket.onopen = function () {
-        console.log("Log WebSocket connected");
-        document.getElementById("logs").insertAdjacentHTML('afterbegin', "<p>Log WebSocket connection established.</p>");
-      };
-
-      socket.onmessage = function (event) {
-        document.getElementById("logs").insertAdjacentHTML('afterbegin', `<p>${event.data}</p>`);
-      };
-
-      socket.onclose = function () {
-        console.log("Log WebSocket disconnected");
-        document.getElementById("logs").insertAdjacentHTML('afterbegin', "<p>Log WebSocket connection closed.</p>");
-      };
-    };
-  </script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live logs · ProTreeLED</title>
+  <style>
+    :root { color-scheme: dark; font: 100%/1.5 system-ui, sans-serif; }
+    main { max-width: 48rem; margin: auto; padding: 1rem; }
+    #logs { font-family: monospace; overflow-wrap: anywhere; }
+    #logs p { margin-block: .25rem; }
+  </style>
 </head>
-<body>
-  <h1>Real-Time Logs</h1>
+<body><main>
+  <a href="/">Tree controls</a>
+  <h1>Live logs</h1>
+  <p id="status" role="status">Connecting…</p>
   <div id="logs"></div>
-</body>
+  <script>
+    const logs = document.getElementById('logs');
+    const statusText = document.getElementById('status');
+    function connect() {
+      const url = new URL('/ws_logs', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(url);
+      socket.onopen = () => { statusText.textContent = 'Connected'; };
+      socket.onmessage = ({data}) => {
+        const entry = document.createElement('p');
+        entry.textContent = data;
+        logs.prepend(entry);
+        if (logs.childElementCount > 300) logs.lastElementChild.remove();
+      };
+      socket.onclose = () => {
+        statusText.textContent = 'Reconnecting…';
+        setTimeout(connect, 2000);
+      };
+    }
+    connect();
+  </script>
+</main></body>
 </html>
