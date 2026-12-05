@@ -110,16 +110,20 @@ void sendMessageToClients(const String &message) {
 }
 
 namespace {
-void sendEffectLook(int m) {
+void sendEffectLook(int m, AsyncWebSocketClient *client = nullptr) {
   const EffectLook look = getEffectLook(m);
-  sendMessageToClients("{\"type\":\"Effect Intensity\",\"value\":\"" + String(look.intensity) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Background\",\"value\":\"" + String(look.background) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Turbulence\",\"value\":\"" + String(look.turbulence) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Width\",\"value\":\"" + String(look.width) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Persistence\",\"value\":\"" + String(look.persistence) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Density\",\"value\":\"" + String(look.density) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Audio Sensitivity\",\"value\":\"" + String(look.audio) + "\"}");
-  sendMessageToClients("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
+  auto send = [&](const String &message) {
+    if (client) client->text(message);
+    else sendMessageToClients(message);
+  };
+  send("{\"type\":\"Effect Intensity\",\"value\":\"" + String(look.intensity) + "\"}");
+  send("{\"type\":\"Effect Background\",\"value\":\"" + String(look.background) + "\"}");
+  send("{\"type\":\"Effect Turbulence\",\"value\":\"" + String(look.turbulence) + "\"}");
+  send("{\"type\":\"Effect Width\",\"value\":\"" + String(look.width) + "\"}");
+  send("{\"type\":\"Effect Persistence\",\"value\":\"" + String(look.persistence) + "\"}");
+  send("{\"type\":\"Effect Density\",\"value\":\"" + String(look.density) + "\"}");
+  send("{\"type\":\"Effect Audio Sensitivity\",\"value\":\"" + String(look.audio) + "\"}");
+  send("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
 }
 int effectTargetMode(JsonDocument& jsonDoc) {
   int targetMode = jsonDoc["mode"].isNull() ? static_cast<int>(mode) : jsonDoc["mode"].as<int>();
@@ -136,7 +140,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
   if (type == WS_EVT_CONNECT) {
     Serial.println("WebSocket client connected");
     client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
-    client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngine.load()) + "\"}");
+    client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngineChoice.load()) + "\"}");
     client->text("{\"type\":\"Lab Layers\",\"value\":\"" + String(labLayers.load()) + "\"}");
     client->text("{\"type\":\"Lab Gain\",\"value\":\"" + String(labGain.load()) + "\"}");
     client->text("{\"type\":\"Lab Decay\",\"value\":\"" + String(labDecay.load()) + "\"}");
@@ -240,7 +244,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String(getModeBaseRotation(mode)) + "\"}");
     client->text("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                          String(getModeRotationSpeed(mode)) + "\"}");
-    sendEffectLook(mode);
+    sendEffectLook(mode, client);
   } else if (type == WS_EVT_DISCONNECT) {
     partial.erase(client->id());
     Serial.println("WebSocket client disconnected");
@@ -543,13 +547,18 @@ static bool reservedUploadName(const String& name) {
 
 void setupWebSockets() {
   for (int i = 0; i < 50 && i < NUM_LEDS; ++i) groups[i / 10][i] = true;
-  // Initialize the filesystem
-  if (!LittleFS.begin()) {
-    Serial.println("An error occurred while mounting LittleFS");
-    return;
+
+  // Corrupt images panic inside LittleFS.begin(); flash a known-good image with
+  // uploadfs, and only format as a last resort so the board can still boot.
+  bool fsOk = LittleFS.begin(false);
+  if (!fsOk) {
+    Serial.println("LittleFS mount failed; formatting");
+    fsOk = LittleFS.begin(true);
   }
-  
-  // WebSocket setup
+  if (!fsOk) {
+    Serial.println("LittleFS unavailable");
+  }
+
   ws_logs.onEvent([](AsyncWebSocket *server, AsyncWebSocketClient *client,
                      AwsEventType type, void *arg, uint8_t *data, size_t len) {
     if (type == WS_EVT_CONNECT) {
@@ -558,7 +567,6 @@ void setupWebSockets() {
   });
   server.addHandler(&ws_logs);
 
-  // Serve upload.html specifically at "/upload"
   server.on("/preview", HTTP_GET, [](AsyncWebServerRequest *r) {
     r->send(LittleFS, "/preview.html", "text/html");
   });
@@ -584,8 +592,6 @@ void setupWebSockets() {
   server.on("/upload", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/upload.html", "text/html");
   });
-
-  // Serve upload.html specifically at "/upload"
   server.on("/chart", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/chart.html", "text/html");
   });
@@ -648,7 +654,6 @@ void setupWebSockets() {
     request->send(404, "text/plain", "Not Found");
   });
 
-  // Add WebSocket event handler
   ws_control.onEvent(onWebSocketControlEvent);
   server.addHandler(&ws_control);
 
@@ -660,17 +665,13 @@ void setupWebSockets() {
   });
   server.addHandler(&ws_chart);
 
-  // Serve the HTML file
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/index.html", "text/html");
   });
-
-  // Serve the logs page
   server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send(LittleFS, "/logs.html", "text/html");  // Serve logs page
+    request->send(LittleFS, "/logs.html", "text/html");
   });
 
-  // Start the server
   setupRingCalibration();
   setupSpatialMap();
   server.begin();

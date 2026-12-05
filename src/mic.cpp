@@ -1,4 +1,5 @@
 #include "mic.h"
+#include "audioLab.h"
 #include "webSockets.h"
 #include <driver/i2s.h>
 
@@ -26,7 +27,9 @@ void captureAudio() {
   esp_err_t err = i2s_read(I2S_NUM_0, words, sizeof(words), &bytes, pdMS_TO_TICKS(45));
   const int selected = mode;
   bool chartOpen = ws_chart.count() > 0;
-  const AudioFrame& frame = analysis.update(words, err == ESP_OK ? bytes / sizeof(words[0]) : 0,
+  const unsigned count = err == ESP_OK ? bytes / sizeof(words[0]) : 0;
+  if (labEngine.load()) feedAudioLab(words, count);
+  const AudioFrame& frame = analysis.update(words, count,
       selected == 19 || selected == 20 || selected == 22 || selected == 29 || (selected >= 35 && selected <= 37) || chartOpen, audioMinAmplitude, audioMaxAmplitude, audioSmoothing);
   portENTER_CRITICAL(&audioLock);
   published = frame;

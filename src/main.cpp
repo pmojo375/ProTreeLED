@@ -37,7 +37,7 @@ void ledControlTask(void *parameter) {
     const int selected = mode;
     interval = 1000 / (fps + random16(fpsVariability));
     if ((selected >= 10 && selected <= 16) || (selected >= 21 && selected <= 24)) prepareRingMap();
-    const AudioFrame audio = labEngine.load() ? nativeLabFrame() : latestAudio();
+    const AudioFrame audio = latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
     if (previewCalibration()) {
@@ -172,21 +172,30 @@ void setup() {
   // Connect to Wi-Fi
   Serial.print("Connecting to Wi-Fi");
   setupWiFi(TREE_WIFI_SSID, TREE_WIFI_PASSWORD);
+  Serial.println("setup: wifi done");
+  Serial.flush();
+
+  // Bring OTA up before heavier init so a later crash is recoverable.
+  setupOTA("esp32-ota");
+  Serial.println("setup: ota ready");
+  Serial.flush();
 
   setupWebSockets();
+  Serial.println("setup: websockets done");
+  Serial.flush();
 
   chooseNextColorPalette(gTargetPalette);
 
-  setupOTA("esp32-ota");
-
   loadAudioLabEngine();
   if (labEngine.load()) setupAudioLab();
-  if (!labEngine.load()) setupI2S();
+  setupI2S();
+  Serial.println("setup: audio done");
+  Serial.flush();
 
   // Initialize time
   configTime(-18000, 3600, "pool.ntp.org");
   
-  // Create LED control task pinned to Core 0
+  // Keep LED rendering off the WiFi/protocomm core.
   xTaskCreatePinnedToCore(
     ledControlTask,        // Task function
     "LEDControlTask",      // Task name
@@ -194,15 +203,15 @@ void setup() {
     NULL,                  // Parameter to pass
     1,                     // Task priority (0-25, higher = higher priority)
     &ledTaskHandle,        // Task handle
-    0                      // Core ID (0 = Core 0)
+    1                      // Core ID (1 = app core)
   );
   
-  Serial.println("LED Control Task created on Core 0");
+  Serial.println("LED Control Task created on Core 1");
+  Serial.flush();
 }
 
 void loop() {
-  if (!labEngine.load()) captureAudio();
-  else delay(1);
+  captureAudio();
   handleOTA();
   ws_control.cleanupClients();
   ws_logs.cleanupClients();

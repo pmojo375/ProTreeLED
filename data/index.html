@@ -424,9 +424,12 @@
               <label><input type="checkbox" data-lab-bit="16" checked> Hi-hat sparkles</label>
               </div>
             </div>
-            <label for="labGain">Response gain</label><input id="labGain" data-key="Lab Gain" type="range" min="0" max="300" value="100">
-            <label for="labDecay">Decay</label><input id="labDecay" data-key="Lab Decay" type="range" min="0" max="100" value="65">
-            <label for="labSpeed">Speed</label><input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
+            <div class="setting-line"><label for="labGain">Response gain</label><span class="setting-value" id="labGainValue">100</span></div>
+            <input id="labGain" data-key="Lab Gain" type="range" min="0" max="300" value="100">
+            <div class="setting-line"><label for="labDecay">Decay</label><span class="setting-value" id="labDecayValue">65</span></div>
+            <input id="labDecay" data-key="Lab Decay" type="range" min="0" max="100" value="65">
+            <div class="setting-line"><label for="labSpeed">Speed</label><span class="setting-value" id="labSpeedValue">50</span></div>
+            <input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
           </section>
           <section data-modes="18,19,20,22,29,35,36,37" hidden>
             <h2>Audio response</h2>
@@ -643,6 +646,7 @@
       if (field.id === 'effectDirection') markDirection(field.value);
       if (field.type === 'range') {
         const out = byId(field.id + 'Value');
+        if (!out) return;
         if (field.id === 'globalMappingRotation' || field.id === 'modeBaseRotation') {
           const label = formatDeg(field.value);
           out.textContent = label;
@@ -661,17 +665,26 @@
         }
       } else if (field.type === 'color') {
         const slot = field.closest('.color-slot');
-        slot.querySelector('.hex').textContent = field.value.toUpperCase();
+        if (!slot) return;
+        const hex = slot.querySelector('.hex');
+        if (hex) hex.textContent = field.value.toUpperCase();
         for (const preset of slot.querySelectorAll('.swatch')) {
           preset.setAttribute('aria-pressed', String(preset.value === field.value));
         }
       }
     }
 
+    function markConnected() {
+      controls.disabled = false;
+      byId('status').textContent = 'Connected';
+      byId('status').classList.add('online');
+    }
+
     function connect() {
       const url = new URL('/ws_control', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(url);
+      socket.onopen = () => markConnected();
       socket.onmessage = ({ data }) => {
         let message;
         try { message = JSON.parse(data); } catch { return; }
@@ -703,14 +716,13 @@
         if (type === 'Mode') {
           clearTimeout(confirmationTimer);
           byId('applyMode').disabled = false;
-          byId('activeMode').textContent = 'Active: ' + field.selectedOptions[0].textContent;
+          const label = field.selectedOptions[0]?.textContent || value;
+          byId('activeMode').textContent = 'Active: ' + label;
           showMode(value);
           activeMode = Number(value);
           renderLocationSource();
           refreshMapStatus();
-          controls.disabled = false;
-          byId('status').textContent = 'Connected';
-          byId('status').classList.add('online');
+          markConnected();
         }
       };
       socket.onclose = () => {
@@ -883,6 +895,8 @@
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
         send(key, value);
+      } else if (target.id === 'labEngine') {
+        send(key, target.value);
       }
     });
 
