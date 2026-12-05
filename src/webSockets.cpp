@@ -1,5 +1,6 @@
 #include "spatialMap.h"
 #include "audioLab.h"
+#include "reactorMix.h"
 #include "spatialRotation.h"
 #include "ringCalibration.h"
 #include <webSockets.h>
@@ -136,6 +137,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     Serial.println("WebSocket client connected");
     client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
     client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngineChoice.load()) + "\"}");
+    for (const auto& setting : reactorMix) {
+      client->text(String("{\"type\":\"") + setting.key + "\",\"value\":" + setting.value.load() + "}");
+    }
     client->text("{\"type\":\"Lab Layers\",\"value\":\"" + String(labLayers.load()) + "\"}");
     client->text("{\"type\":\"Lab Gain\",\"value\":\"" + String(labGain.load()) + "\"}");
     client->text("{\"type\":\"Lab Decay\",\"value\":\"" + String(labDecay.load()) + "\"}");
@@ -254,6 +258,14 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     if (persist) {
       broadcastLog("Type: " + type);
       broadcastLog("Value: " + value);
+    }
+
+    for (int i = 0; i < ReactorControlCount; ++i) {
+      if (type != reactorMix[i].key) continue;
+      saveReactorSetting(static_cast<ReactorControl>(i), value.toInt());
+      sendMessageToClients(String("{\"type\":\"") + reactorMix[i].key +
+                           "\",\"value\":" + reactorMix[i].value.load() + "}");
+      return;
     }
 
     // Act based on the type of message

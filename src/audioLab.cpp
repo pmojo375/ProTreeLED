@@ -1,4 +1,5 @@
 #include "audioLab.h"
+#include "reactorMix.h"
 #include "ledFunctions.h"
 #include "spatialMap.h"
 #include <Preferences.h>
@@ -6,6 +7,23 @@
 #include "fl/audio/audio_processor.h"
 
 std::atomic<int> labEngine{0}, labEngineChoice{0}, labLayers{31}, labGain{100}, labDecay{65}, labSpeed{50};
+
+ReactorSetting reactorMix[ReactorControlCount] = {
+  {"Reactor Layers", 31, {3}}, {"Music Influence", 100, {35}},
+  {"Aurora Level", 100, {85}}, {"Ring Level", 100, {50}},
+  {"Treble Level", 100, {45}}, {"Snare Level", 100, {35}}, {"Hat Level", 100, {30}}
+};
+
+void saveReactorSetting(ReactorControl index, int value) {
+  auto& setting = reactorMix[index];
+  value = constrain(value, 0, setting.maximum);
+  if (setting.value.exchange(value) == value) return;
+  Preferences prefs;
+  if (prefs.begin("reactor-mix", false)) {
+    prefs.putInt(setting.key, value);
+    prefs.end();
+  }
+}
 
 namespace {
 enum Layer { Aurora = 1, Rings = 2, Treble = 4, Snare = 8, Hat = 16 };
@@ -37,7 +55,8 @@ struct BeatRing {
 struct MusicMotion {
   BeatRing rings[3];
   unsigned nextRing = 0;
-  uint32_t lastBeat = 0;
+  uint32_t lastBeat = 0, lastSnare = 0, lastHat = 0;
+  float smoothBass = 0, smoothMid = 0, smoothHigh = 0;
   float phase = 0, snare = 0, hat = 0;
   float previousBass = 0, previousMid = 0, previousHigh = 0;
   uint16_t snareSeed = 0, hatSeed = 0;
@@ -50,6 +69,13 @@ void loadAudioLabEngine() {
   int saved = 0;
   if (prefs.begin("audio-lab", true)) {
     saved = prefs.getInt("engine", 0) == 1;
+    prefs.end();
+  }
+  if (prefs.begin("reactor-mix", true)) {
+    for (auto& setting : reactorMix) {
+      const int value = prefs.getInt(setting.key, setting.value.load());
+      setting.value.store(constrain(value, 0, setting.maximum));
+    }
     prefs.end();
   }
   labEngineChoice.store(saved);
@@ -93,17 +119,25 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   const uint32_t now = millis();
   const float dt = elapsed * .001f;
   const float gain = labGain.load() * .01f;
-  const float speed = .5f + labSpeed.load() * .02f;
+  const bool reactor = selected == 36;
+  const float speed = (.5f + labSpeed.load() * .02f) * (reactor ? .48f : 1.f);
+  const float influence = reactor ? reactorMix[MusicInfluence].value.load() * .01f : 1.f;
+  const uint32_t beatGap = reactor ? uint32_t(650 - 370 * influence) : 150;
+  float level[5] = {1, 1, 1, 1, 1};
+  if (reactor) {
+    for (int i = 0; i < 5; ++i) level[i] = reactorMix[AuroraLevel + i].value.load() * .01f;
+  }
   const float decay = expf(-dt * (3.f + labDecay.load() * .08f));
   const int layers = selected == 35 ? labLayers.load() :
-                     selected == 36 ? Aurora | Rings | Snare | Hat : Aurora | Treble;
+                     reactor ? reactorMix[EnabledLayers].value.load() : Aurora | Treble;
   const float bass = peakBand(audio, 0, 6);
   const float mid = peakBand(audio, 6, 12);
   const float high = peakBand(audio, 12, FFT_BANDS);
   if (entering) {
     motion = MusicMotion{};
     hits = 0;
-    motion.lastBeat = now - 150;
+    motion.lastBeat = now - beatGap;
+    motion.lastSnare = motion.lastHat = now - 1000;
   } else if (!labEngine.load()) {
     if (bass - motion.previousBass > .10f) hits |= Rings;
     if (mid - motion.previousMid > .13f) hits |= Snare;
@@ -116,7 +150,15 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   for (BeatRing& ring : motion.rings) ring.height = fminf(2.f, ring.height + dt * speed * 1.4f);
   // Gate detector events with the same microphone floor used by the meter.
   if (audio.rms <= audioMinAmplitude) hits = 0;
-  if ((hits & Rings) && now - motion.lastBeat >= 150) {
+  if (reactor) {
+    hits &= layers;
+    if (influence == 0) hits = 0;
+    if (now - motion.lastSnare < beatGap) hits &= ~Snare;
+    if (now - motion.lastHat < beatGap / 2) hits &= ~Hat;
+    if (hits & Snare) motion.lastSnare = now;
+    if (hits & Hat) motion.lastHat = now;
+  }
+  if ((hits & Rings) && now - motion.lastBeat >= beatGap) {
     BeatRing& ring = motion.rings[motion.nextRing];
     ring.height = 0;
     ring.hue = uint8_t(4 + 30 * motion.phase);
@@ -128,6 +170,19 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   if (hits & Snare) motion.snareSeed = random16();
   if (hits & Hat) motion.hatSeed = random16();
 
+  // The moving wash provides continuity through rests. Smooth sustained bands
+  // separately from percussion so short transients do not flash the whole tree.
+  float lowWash = bass, midWash = mid, highWash = high;
+  if (reactor) {
+    const float blend = 1.f - expf(-dt / .32f);
+    motion.smoothBass += blend * (bass - motion.smoothBass);
+    motion.smoothMid += blend * (mid - motion.smoothMid);
+    motion.smoothHigh += blend * (high - motion.smoothHigh);
+    const float ambient = (1.f - influence) * .45f;
+    lowWash = ambient + influence * motion.smoothBass;
+    midWash = ambient + influence * motion.smoothMid;
+    highWash = ambient + influence * motion.smoothHigh;
+  }
   const float angle = motion.phase * 6.283185f;
   for (int i = 0; i < NUM_LEDS; ++i) {
     SpatialPoint p;
@@ -137,25 +192,25 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     CRGB color = CRGB::Black;
     if (layers & Aurora) {
       float wave = .5f + .5f * sinf(y * 13 + turn * 6.283185f - angle);
-      float energy = bass * (1.f - y) + mid * (.3f + .7f * y);
+      float energy = lowWash * (1.f - y) + midWash * (.3f + .7f * y);
       color += CHSV(uint8_t(115 + 65 * y + 30 * wave), 230,
-                    uint8_t(220 * clamp01(gain * energy * (.18f + .82f * wave))));
+                    uint8_t(220 * level[0] * clamp01(gain * energy * (.18f + .82f * wave))));
     }
     if (layers & Rings) {
       for (const BeatRing& ring : motion.rings) {
         float crest = 1.f - fabsf(y - ring.height) / .11f;
-        if (crest > 0) color += CHSV(ring.hue, 215, uint8_t(255 * clamp01(crest * gain)));
+        if (crest > 0) color += CHSV(ring.hue, 215, uint8_t(255 * level[1] * influence * clamp01(crest * gain)));
       }
     }
     if (layers & Treble) {
       float wave = .5f + .5f * sinf(turn * 12.566f + y * 8 - 2 * angle);
-      color += CHSV(uint8_t(160 + high * 65), 220, uint8_t(180 * clamp01(high * gain * wave)));
+      color += CHSV(uint8_t(160 + highWash * 65), 220, uint8_t(180 * level[2] * clamp01(highWash * gain * wave)));
     }
     // A hit selects a fixed constellation. The same pixels then fade together.
     if ((layers & Snare) && sparkleRank(i, motion.snareSeed) < 24)
-      color += CHSV(28, 55, uint8_t(235 * clamp01(motion.snare * gain)));
+      color += CHSV(28, 55, uint8_t(235 * level[3] * influence * clamp01(motion.snare * gain)));
     if ((layers & Hat) && y > .55f && sparkleRank(i, motion.hatSeed) < 32)
-      color += CHSV(150, 125, uint8_t(215 * clamp01(motion.hat * gain)));
+      color += CHSV(150, 125, uint8_t(215 * level[4] * influence * clamp01(motion.hat * gain)));
     leds[i] = color;
   }
 }
