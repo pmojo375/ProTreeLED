@@ -22,3 +22,6 @@ class AudioAnalysis {
   AudioFrame frame;
   float recentPeak = 0;
 };
+
+// Scale signed, left-aligned I2S words for the FastLED percussion detectors.
+void makeDetectorSamples(const int32_t* words, int16_t* out, unsigned count, float reference);

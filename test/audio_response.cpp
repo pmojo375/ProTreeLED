@@ -7,6 +7,12 @@
 static int32_t samples[SAMPLES];
 
 int main() {
+  int16_t pcm[4] = {};
+  const int32_t biased[] = {10000 * 256, 11500 * 256, 10000 * 256, 8500 * 256};
+  makeDetectorSamples(biased, pcm, 4, 1500);
+  assert(pcm[0] == 0 && pcm[1] == 4096 && pcm[2] == 0 && pcm[3] == -4096);
+  makeDetectorSamples(biased, pcm, 4, 1);
+  assert(pcm[1] == 32767 && pcm[3] == -32768);
   AudioAnalysis analyzer;
   std::fill_n(samples, SAMPLES, 12000 * 256);
   auto frame = analyzer.update(samples, SAMPLES, true, 80, 1500, 0.7f);

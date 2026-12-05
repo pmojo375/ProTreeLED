@@ -58,3 +58,16 @@ const AudioFrame& AudioAnalysis::update(const int32_t* words, unsigned count, bo
   }
   return frame;
 }
+
+void makeDetectorSamples(const int32_t* words, int16_t* out, unsigned count, float reference) {
+  if (!count) return;
+  float mean = 0;
+  for (unsigned i = 0; i < count; ++i) mean += float(words[i] >> 8);
+  mean /= count;
+  // At the configured loud reference, leave headroom for percussion peaks.
+  const float scale = 4096.f / fmaxf(1.f, reference);
+  for (unsigned i = 0; i < count; ++i) {
+    const float sample = (float(words[i] >> 8) - mean) * scale;
+    out[i] = int16_t(fminf(32767.f, fmaxf(-32768.f, sample)));
+  }
+}

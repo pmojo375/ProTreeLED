@@ -1,94 +1,161 @@
 #include "audioLab.h"
+#include "ledFunctions.h"
+#include "spatialMap.h"
 #include <Preferences.h>
 #include "fl/audio/input.h"
 #include "fl/audio/audio_processor.h"
 
 std::atomic<int> labEngine{0}, labEngineChoice{0}, labLayers{31}, labGain{100}, labDecay{65}, labSpeed{50};
+
 namespace {
+enum Layer { Aurora = 1, Rings = 2, Treble = 4, Snare = 8, Hat = 16 };
 fl::shared_ptr<fl::audio::Processor> nativeAudio;
-bool nativeStarted = false;
-float bass=0, mid=0, treble=0, pulse=0, snare=0, hat=0;
-float clockTime=0, previousBass=0;
-uint32_t lastEvent=0;
-float clamp01(float x) { return fminf(1.f,fmaxf(0.f,x)); }
+// FastLED fires callbacks synchronously on the capture task. Latch every kind
+// of hit until the renderer takes it, even if several blocks arrive per frame.
+std::atomic<unsigned> pendingHits{0};
+
+float clamp01(float x) { return fminf(1.f, fmaxf(0.f, x)); }
+
+float peakBand(const AudioFrame& audio, int first, int end) {
+  float peak = 0;
+  for (int i = first; i < end; ++i) peak = fmaxf(peak, audio.bands[i]);
+  return peak;
 }
+
+// Hash the LED index with a per-hit seed so sparkles persist through the fade.
+uint8_t sparkleRank(unsigned index, uint16_t seed) {
+  uint32_t bits = (index + (uint32_t(seed) << 10)) * 0x9e3779b9u;
+  bits ^= bits >> 16;
+  return uint8_t((bits * 0x85ebca6bu) >> 24);
+}
+
+struct BeatRing {
+  float height = 2;
+  uint8_t hue = 0;
+};
+
+struct MusicMotion {
+  BeatRing rings[3];
+  unsigned nextRing = 0;
+  uint32_t lastBeat = 0;
+  float phase = 0, snare = 0, hat = 0;
+  float previousBass = 0, previousMid = 0, previousHigh = 0;
+  uint16_t snareSeed = 0, hatSeed = 0;
+};
+MusicMotion motion;
+}
+
 void loadAudioLabEngine() {
   Preferences prefs;
   int saved = 0;
-  if(prefs.begin("audio-lab",true)){saved = prefs.getInt("engine",0)==1;prefs.end();}
+  if (prefs.begin("audio-lab", true)) {
+    saved = prefs.getInt("engine", 0) == 1;
+    prefs.end();
+  }
   labEngineChoice.store(saved);
   labEngine.store(saved);
-  Serial.printf("audio engine: %s\n", labEngine.load() ? "fastled" : "legacy");
+  Serial.printf("audio engine: %s\n", saved ? "fastled" : "legacy");
 }
+
 void saveAudioLabEngine(int engine) {
-  const int saved = engine==1;
   Preferences prefs;
-  if(prefs.begin("audio-lab",false)){prefs.putInt("engine",saved);prefs.end();}
-  // The running engine stays as it was at boot. The page shows this saved choice.
-  labEngineChoice.store(saved);
+  if (prefs.begin("audio-lab", false)) {
+    const int saved = engine == 1;
+    if (prefs.putInt("engine", saved)) labEngineChoice.store(saved);
+    prefs.end();
+  }
 }
-AudioFrame nativeLabFrame() {
-  AudioFrame f;
-  f.level=clamp01(fmaxf(bass,fmaxf(mid,treble)));
-  for(int i=0;i<16;++i) f.bands[i]=i<4?bass:i<11?mid:treble;
-  return f;
-}
+
 void setupAudioLab() {
-  // The INMP441 is already read by the 32-bit legacy driver. FastLED's own
-  // I2S input clocks that mic as 16-bit and was never pumped, so it held the
-  // port and the meter went dead. Detectors run on the samples we already have.
+  // Both engines use the existing 32-bit INMP441 capture driver.
   nativeAudio = fl::make_shared<fl::audio::Processor>();
-  if (!nativeAudio) {labEngine.store(0);return;}
-  nativeAudio->setSampleRate(16000);
-  nativeAudio->onBeat([](){pulse=1;});
-  nativeAudio->onKick([](){pulse=1;});
-  nativeAudio->onSnare([](){snare=1;});
-  nativeAudio->onHiHat([](){hat=1;});
-  nativeStarted=true;
-  Serial.println("audio engine: fastled detectors on legacy mic");
+  if (!nativeAudio) {
+    labEngine.store(0);
+    return;
+  }
+  nativeAudio->setSampleRate(SAMPLE_RATE);
+  nativeAudio->onBeat([]() { pendingHits.fetch_or(Rings); });
+  nativeAudio->onKick([]() { pendingHits.fetch_or(Rings); });
+  nativeAudio->onSnare([]() { pendingHits.fetch_or(Snare); });
+  nativeAudio->onHiHat([]() { pendingHits.fetch_or(Hat); });
 }
+
 void feedAudioLab(const int32_t* words, unsigned count) {
-  if (!nativeStarted || !nativeAudio || !words || !count) return;
-  if (count > 512) count = 512;
-  fl::i16 samples[512];
-  for (unsigned i = 0; i < count; ++i) samples[i] = fl::i16(words[i] >> 16);
+  if (!nativeAudio || !words || !count) return;
+  if (count > SAMPLES) count = SAMPLES;
+  fl::i16 samples[SAMPLES];
+  makeDetectorSamples(words, samples, count, audioMaxAmplitude);
   nativeAudio->update(fl::audio::Sample(fl::span<const fl::i16>(samples, count), millis()));
 }
-void renderAudioLab(int selected, const AudioFrame& legacy, uint32_t elapsed, bool entering) {
-  const float dt=fminf(.15f,elapsed*.001f);
-  const float gain=labGain.load()*.01f;
-  const int layers=selected==35?labLayers.load():selected==36?30:5;
-  bass=(legacy.bands[0]+legacy.bands[1]+legacy.bands[2])/3;
-  mid=(legacy.bands[5]+legacy.bands[6]+legacy.bands[7])/3;
-  treble=(legacy.bands[12]+legacy.bands[13]+legacy.bands[14])/3;
-  if(bass-previousBass>.12f && millis()-lastEvent>160){pulse=1;lastEvent=millis();}
-  if(treble>.5f){hat=fmaxf(hat,treble);snare=fmaxf(snare,treble*.6f);}
-  previousBass=bass;
-  if(entering){fill_solid(leds,NUM_LEDS,CRGB::Black);clockTime=0;}
-  clockTime+=dt*(.2f+labSpeed.load()*.04f);
-  const float decay=expf(-dt*(1.f+labDecay.load()*.15f));
-  const float lo=clamp01(bass*gain),mi=clamp01(mid*gain),hi=clamp01(treble*gain);
-  for(int i=0;i<NUM_LEDS;++i){
-    SpatialPoint p;
-    bool mapped=spatialPoint(i,p)&&p.valid();
-    float y=mapped?p.height():float(i)/(NUM_LEDS-1);
-    float a=mapped?p.angle/65536.f:float(i%23)/23;
-    CRGB c=CRGB::Black;
-    if(layers&1){
-      float w=.5f+.5f*sinf(y*13+a*6.283f-clockTime*2);
-      c+=CHSV(uint8_t(100+mi*90+w*40+clockTime*8),230,uint8_t(255*clamp01((lo*.6f+mi*.4f)*w)));
-    }
-    if(layers&2){
-      float ring=clamp01(1-fabsf(y-(1-pulse))/.13f)*pulse;
-      c+=CHSV(uint8_t(10+clockTime*20),240,uint8_t(255*clamp01(ring*gain)));
-    }
-    if(layers&4){
-      float w=.5f+.5f*sinf(a*12.566f+y*8-clockTime*3);
-      c+=CHSV(uint8_t(160+hi*65),220,uint8_t(180*hi*w));
-    }
-    if((layers&8)&&random8()<uint8_t(55*clamp01(snare*gain))) c+=CRGB::White;
-    if((layers&16)&&random8()<uint8_t(35*clamp01(hat*gain))) c+=CRGB(80,180,255);
-    leds[i]=c;
+
+void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
+  unsigned hits = pendingHits.exchange(0);
+  const uint32_t now = millis();
+  const float dt = elapsed * .001f;
+  const float gain = labGain.load() * .01f;
+  const float speed = .5f + labSpeed.load() * .02f;
+  const float decay = expf(-dt * (3.f + labDecay.load() * .08f));
+  const int layers = selected == 35 ? labLayers.load() :
+                     selected == 36 ? Aurora | Rings | Snare | Hat : Aurora | Treble;
+  const float bass = peakBand(audio, 0, 6);
+  const float mid = peakBand(audio, 6, 12);
+  const float high = peakBand(audio, 12, FFT_BANDS);
+  if (entering) {
+    motion = MusicMotion{};
+    hits = 0;
+    motion.lastBeat = now - 150;
+  } else if (!labEngine.load()) {
+    if (bass - motion.previousBass > .10f) hits |= Rings;
+    if (mid - motion.previousMid > .13f) hits |= Snare;
+    if (high - motion.previousHigh > .10f) hits |= Hat;
   }
-  pulse*=decay;snare*=decay;hat*=decay;
+  motion.previousBass = bass;
+  motion.previousMid = mid;
+  motion.previousHigh = high;
+  motion.phase = fmodf(motion.phase + dt * speed * .28f, 1.f);
+  for (BeatRing& ring : motion.rings) ring.height = fminf(2.f, ring.height + dt * speed * 1.4f);
+  // Gate detector events with the same microphone floor used by the meter.
+  if (audio.rms <= audioMinAmplitude) hits = 0;
+  if ((hits & Rings) && now - motion.lastBeat >= 150) {
+    BeatRing& ring = motion.rings[motion.nextRing];
+    ring.height = 0;
+    ring.hue = uint8_t(4 + 30 * motion.phase);
+    motion.nextRing = (motion.nextRing + 1) % 3;
+    motion.lastBeat = now;
+  }
+  motion.snare = hits & Snare ? 1.f : motion.snare * decay;
+  motion.hat = hits & Hat ? 1.f : motion.hat * decay * decay;
+  if (hits & Snare) motion.snareSeed = random16();
+  if (hits & Hat) motion.hatSeed = random16();
+
+  const float angle = motion.phase * 6.283185f;
+  for (int i = 0; i < NUM_LEDS; ++i) {
+    SpatialPoint p;
+    const bool mapped = spatialPoint(i, p);
+    const float y = mapped ? clamp01(p.height()) : float(i) / (NUM_LEDS - 1);
+    const float turn = mapped ? p.angle / 65536.f : float(i % 23) / 23;
+    CRGB color = CRGB::Black;
+    if (layers & Aurora) {
+      float wave = .5f + .5f * sinf(y * 13 + turn * 6.283185f - angle);
+      float energy = bass * (1.f - y) + mid * (.3f + .7f * y);
+      color += CHSV(uint8_t(115 + 65 * y + 30 * wave), 230,
+                    uint8_t(220 * clamp01(gain * energy * (.18f + .82f * wave))));
+    }
+    if (layers & Rings) {
+      for (const BeatRing& ring : motion.rings) {
+        float crest = 1.f - fabsf(y - ring.height) / .11f;
+        if (crest > 0) color += CHSV(ring.hue, 215, uint8_t(255 * clamp01(crest * gain)));
+      }
+    }
+    if (layers & Treble) {
+      float wave = .5f + .5f * sinf(turn * 12.566f + y * 8 - 2 * angle);
+      color += CHSV(uint8_t(160 + high * 65), 220, uint8_t(180 * clamp01(high * gain * wave)));
+    }
+    // A hit selects a fixed constellation. The same pixels then fade together.
+    if ((layers & Snare) && sparkleRank(i, motion.snareSeed) < 24)
+      color += CHSV(28, 55, uint8_t(235 * clamp01(motion.snare * gain)));
+    if ((layers & Hat) && y > .55f && sparkleRank(i, motion.hatSeed) < 32)
+      color += CHSV(150, 125, uint8_t(215 * clamp01(motion.hat * gain)));
+    leds[i] = color;
+  }
 }
