@@ -413,6 +413,22 @@
             <label for="labEngine">Audio engine (save then reboot controller)</label>
             <select id="labEngine" data-key="Lab Engine"><option value="0">Legacy</option><option value="1">FastLED automatic</option></select>
             <p id="labRestart" class="hint">Engine selection takes effect after reboot. Legacy remains available.</p>
+            <div data-modes="36" hidden>
+              <h3>Music Reactor mix</h3>
+              <p class="hint">Music influence blends a steady animation into a music-driven one. At zero, percussion goes quiet. These mix settings are saved on the tree.</p>
+              <div class="setting-line"><label for="musicInfluence">Music influence (%)</label><span id="musicInfluenceValue">35</span></div>
+              <input type="range" id="musicInfluence" data-key="Music Influence" min="0" max="100" value="35">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="1" checked> Aurora wash</label><span id="auroraLevelValue">85</span></div>
+              <input type="range" id="auroraLevel" aria-label="Aurora wash intensity (%)" data-key="Aurora Level" min="0" max="100" value="85">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="2" checked> Beat rings</label><span id="ringLevelValue">50</span></div>
+              <input type="range" id="ringLevel" aria-label="Beat rings intensity (%)" data-key="Ring Level" min="0" max="100" value="50">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="4"> Treble waves</label><span id="trebleLevelValue">45</span></div>
+              <input type="range" id="trebleLevel" aria-label="Treble waves intensity (%)" data-key="Treble Level" min="0" max="100" value="45">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="8"> Snare sparkles</label><span id="snareLevelValue">35</span></div>
+              <input type="range" id="snareLevel" aria-label="Snare sparkles intensity (%)" data-key="Snare Level" min="0" max="100" value="35">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="16"> Hi-hat sparkles</label><span id="hatLevelValue">30</span></div>
+              <input type="range" id="hatLevel" aria-label="Hi-hat sparkles intensity (%)" data-key="Hat Level" min="0" max="100" value="30">
+            </div>
             <div data-modes="35" hidden>
               <label>Layers</label>
               <input type="hidden" id="labLayers" data-key="Lab Layers" value="31">
@@ -426,8 +442,10 @@
             </div>
             <div class="setting-line"><label for="labGain">Response gain</label><span class="setting-value" id="labGainValue">100</span></div>
             <input id="labGain" data-key="Lab Gain" type="range" min="0" max="300" value="100">
-            <div class="setting-line"><label for="labDecay">Decay</label><span class="setting-value" id="labDecayValue">65</span></div>
-            <input id="labDecay" data-key="Lab Decay" type="range" min="0" max="100" value="65">
+            <div data-modes="35,36" hidden>
+              <div class="setting-line"><label for="labDecay">Decay</label><span class="setting-value" id="labDecayValue">65</span></div>
+              <input id="labDecay" data-key="Lab Decay" type="range" min="0" max="100" value="65">
+            </div>
             <div class="setting-line"><label for="labSpeed">Speed</label><span class="setting-value" id="labSpeedValue">50</span></div>
             <input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
           </section>
@@ -555,7 +573,7 @@
     let activeMode = null;
     let mapStatus = null;
     let mapRequest = 0;
-    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24]);
+    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24,35,36,37]);
     const requiredModes = new Set([25,26,27,28,29,30,31,32,33,34]);
     const ringFallback = new Set([10,11,12,13,14,15,21,22]);
     const sideFallback = new Set([23,24]);
@@ -704,6 +722,11 @@
           return;
         }
         if(type === 'Lab Restart'){byId('labRestart').textContent=value;return;}
+        if (type === 'Reactor Layers') {
+          for (const box of controls.querySelectorAll('[data-reactor-bit]'))
+            box.checked = (Number(value) & Number(box.dataset.reactorBit)) !== 0;
+          return;
+        }
         if(type === 'Lab Layers'){document.querySelectorAll('[data-lab-bit]').forEach(c=>c.checked=(Number(value)&Number(c.dataset.labBit))!==0);}
         const field = fields.get(type);
         if (!field) return;
@@ -728,6 +751,8 @@
       socket.onclose = () => {
         clearTimeout(confirmationTimer);
         byId('activeMode').textContent = 'Reading active mode…';
+        for (const timer of rotationPreviewTimers.values()) clearTimeout(timer);
+        rotationPreviewTimers.clear();
         activeMode = null;
         mapStatus = null;
         ++mapRequest;
@@ -810,9 +835,11 @@
       const key = field.dataset.key;
       if (!liveRotationKeys.has(key)) return;
       clearTimeout(rotationPreviewTimers.get(key));
+      const value = field.value;
+      const payload = rotationPayload(key, false);
       rotationPreviewTimers.set(key, setTimeout(() => {
         rotationPreviewTimers.delete(key);
-        send(key, field.value, rotationPayload(key, false));
+        send(key, value, payload);
       }, 100));
     }
 
@@ -871,6 +898,14 @@
     });
     controls.addEventListener('change', ({ target }) => {
       const key = target.dataset.key;
+      if (target.dataset.reactorBit) {
+        let mask = 0;
+        for (const box of controls.querySelectorAll('[data-reactor-bit]:checked'))
+          mask |= Number(box.dataset.reactorBit);
+        send('Reactor Layers', String(mask));
+        return;
+      }
+      if (!key) return;
       if (target.type === 'checkbox') {
         send(key, String(target.checked));
       } else if (target.id === 'audioMinAmplitude' || target.id === 'audioMaxAmplitude') {
@@ -894,7 +929,7 @@
         }
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
-        send(key, value);
+        send(key, value, key === 'Effect Background Level' ? { mode: activeMode } : {});
       } else if (target.id === 'labEngine') {
         send(key, target.value);
       }

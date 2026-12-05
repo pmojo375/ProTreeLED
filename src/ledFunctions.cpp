@@ -386,58 +386,24 @@ void chooseNextColorPalette( CRGBPalette16& pal)
 
   pal = *(ActivePaletteList[whichPalette]);
 }
-void setPalette(int i) {
-  switch (i) {
-    case 0:
-      currentPalette = RainbowColors_p;
-      break;
-    case 1:
-      currentPalette = RainbowStripeColors_p;
-      break;
-    case 2:
-      currentPalette = CloudColors_p;
-      break;
-    case 3:
-      currentPalette = LavaColors_p;
-      break;
-    case 4:
-      currentPalette = OceanColors_p;
-      break;
-    case 5:
-      currentPalette = ForestColors_p;
-      break;
-    case 6:
-      currentPalette = PartyColors_p;
-      break;
-    case 7:
-      currentPalette = HeatColors_p;
-      break;
-    case 8:
-      currentPalette = RetroC9_p;
-      break;
-    case 9:
-      currentPalette = BlueWhite_p;
-      break;
-    case 10:
-      currentPalette = FairyLight_p;
-      break;
-    case 11:
-      currentPalette = RedGreenWhite_p;
-      break;
-    case 12:
-      currentPalette = RedWhite_p;
-      break;
-    case 13:
-      currentPalette = Snow_p;
-      break;
-    case 14:
-      currentPalette = Holly_p;
-      break;
-    case 15:
-      currentPalette = Ice_p;
-      break;
-  }
+namespace {
+// Order matches the palette IDs used by the controller page.
+const TProgmemRGBPalette16* const selectablePalettes[] = {
+    &RainbowColors_p, &RainbowStripeColors_p, &CloudColors_p, &LavaColors_p,
+    &OceanColors_p, &ForestColors_p, &PartyColors_p, &HeatColors_p,
+    &RetroC9_p, &BlueWhite_p, &FairyLight_p, &RedGreenWhite_p,
+    &RedWhite_p, &Snow_p, &Holly_p, &Ice_p,
+};
+int selectedPalette = 0;
 }
+
+void setPalette(int index) {
+  if (index < 0 || unsigned(index) >= sizeof(selectablePalettes) / sizeof(selectablePalettes[0])) return;
+  currentPalette = *selectablePalettes[index];
+  selectedPalette = index;
+}
+
+int getPalette() { return selectedPalette; }
 
 // Function to convert a CRGB value to a hex color string
 String CRGBToHex(const CRGB& color) {
@@ -447,49 +413,11 @@ String CRGBToHex(const CRGB& color) {
     return String(hexColor);
 }
 
-int getPalette() {
-  if (currentPalette == CRGBPalette16(RainbowColors_p)) {
-    return 0;
-  } else if (currentPalette == CRGBPalette16(RainbowStripeColors_p)) {
-    return 1;
-  } else if (currentPalette == CRGBPalette16(CloudColors_p)) {
-    return 2;
-  } else if (currentPalette == CRGBPalette16(LavaColors_p)) {
-    return 3;
-  } else if (currentPalette == CRGBPalette16(OceanColors_p)) {
-    return 4;
-  } else if (currentPalette == CRGBPalette16(ForestColors_p)) {
-    return 5;
-  } else if (currentPalette == CRGBPalette16(PartyColors_p)) {
-    return 6;
-  } else if (currentPalette == CRGBPalette16(HeatColors_p)) {
-    return 7;
-  } else if (currentPalette == CRGBPalette16(RetroC9_p)) {
-    return 8;
-  } else if (currentPalette == CRGBPalette16(BlueWhite_p)) {
-    return 9;
-  } else if (currentPalette == CRGBPalette16(FairyLight_p)) {
-    return 10;
-  } else if (currentPalette == CRGBPalette16(RedGreenWhite_p)) {
-    return 11;
-  } else if (currentPalette == CRGBPalette16(RedWhite_p)) {
-    return 12;
-  } else if (currentPalette == CRGBPalette16(Snow_p)) {
-    return 13;
-  } else if (currentPalette == CRGBPalette16(Holly_p)) {
-    return 14;
-  } else if (currentPalette == CRGBPalette16(Ice_p)) {
-    return 15;
-  } else {
-    return 0;
-  }
-}
-
 void colorWaves(bool increment_gHue, uint32_t elapsedMs) {
   static float hue = 0;
   const EffectLook look = getEffectLook(1);
   if (increment_gHue)
-    hue += effectDirection(1) * motionFrames(elapsedMs);
+    hue = fmodf(hue + look.direction * motionFrames(elapsedMs), 256.f);
   fill_palette(leds, NUM_LEDS, uint8_t(int(floorf(hue))), 7, currentPalette,
                look.intensity, LINEARBLEND);
 }
@@ -501,19 +429,17 @@ void twinklingStars(CRGB color1, uint32_t elapsedMs) {
   const float frames = motionFrames(elapsedMs);
   fadeDebt += 20.f * frames * (45.f / fmaxf(1.f, float(look.persistence)));
   uint8_t fade = fadeDebt > 255.f ? 255 : uint8_t(fadeDebt);
-  fadeDebt -= fade;
+  fadeDebt -= floorf(fadeDebt);
   if (fade)
     fadeToBlackBy(leds, NUM_LEDS, fade);
   sparkDebt += frames * (look.density / 100.f);
   if (sparkDebt < 1.f)
     return;
-  sparkDebt -= 1.f;
-  int pos = random(NUM_LEDS);
-  if (pos < 0) pos = 0;
-  if (pos >= NUM_LEDS) pos = NUM_LEDS - 1;
+  const int sparks = int(fminf(sparkDebt, float(NUM_LEDS)));
+  sparkDebt -= floorf(sparkDebt);
   CRGB spark = color1;
   spark.nscale8(look.intensity);
-  leds[pos] += spark;
+  for (int n = 0; n < sparks; ++n) leds[random16(NUM_LEDS)] += spark;
 }
 
 void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs, bool entering) {

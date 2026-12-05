@@ -17,7 +17,9 @@
 #define SPARKING 120
 
 
-//extern CRGB leds[NUM_LEDS];
+void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering);
+extern CRGB effectBackgroundColor;
+extern uint8_t effectBackgroundLevels[35];
 extern CRGBArray<NUM_LEDS> leds;
 extern CRGBPalette16 gCurrentPalette;
 extern CRGBPalette16 gTargetPalette;

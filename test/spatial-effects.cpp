@@ -17,6 +17,10 @@ static SpatialPoint makePoint(int16_t x, int16_t y, int16_t z, uint8_t status = 
 }
 
 static void testRotationMathAndModes() {
+  for (int mode : {1, 34}) {
+    assert(SpatialRotation::modeSupportsDirection(mode));
+    assert(!SpatialRotation::modeSupportsRotation(mode));
+  }
   // 45-degree global offset aligns raw (45 deg right-of-front) to user-frame front (x=0, z=+R).
   const int16_t diag = int16_t(lroundf(3000.0f * 0.70710678f));
   const SpatialPoint raw45 = makePoint(diag, 5000, diag);

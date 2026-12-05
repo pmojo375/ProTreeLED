@@ -463,10 +463,17 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
                   look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
                   fmaxf(.05f, look.persistence / 45.f),
                   fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  if (!mapMutex || !xSemaphoreTake(mapMutex, 0))
+  if (!mapMutex || !xSemaphoreTake(mapMutex, portMAX_DELAY)) {
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
     return;
-  for (int i = 0; mapReady && i < NUM_LEDS; ++i) {
+  }
+  CRGB background = effectBackgroundColor;
+  background.nscale8(selected == 33 ? 0 : effectBackgroundLevels[selected]);
+  for (int i = 0; i < NUM_LEDS; ++i) {
+    if (!mapReady || !points[i].valid()) {
+      leds[i] = CRGB::Black;
+      continue;
+    }
     const auto levels = effects.sample(points[i]);
     CRGB primary = color1,
          secondary = color2;
@@ -475,12 +482,12 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     primary.nscale8(look.intensity);
     secondary.nscale8(look.intensity);
     CRGB pixel = primary + secondary;
-    if (look.background && points[i].valid()) {
+    if (look.background) {
       CRGB wash = color1;
       wash.nscale8(look.background);
       pixel += wash;
     }
-    leds[i] = pixel;
+    leds[i] = pixel | background;  // FastLED takes the maximum of each channel.
   }
   xSemaphoreGive(mapMutex);
 }
