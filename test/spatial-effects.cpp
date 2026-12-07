@@ -51,6 +51,14 @@ static void testRotationMathAndModes() {
   const SpatialPoint partialRot = SpatialRotation::rotatePoint(partial, 45);
   assert(partialRot.x == partial.x && partialRot.z == partial.z && partialRot.status == 1);
 
+  // Prepared transforms must preserve exact point results.
+  for (int deg = -180; deg <= 180; ++deg) {
+    const float rad = deg * SpatialRotation::kDegToRad;
+    const auto a = SpatialRotation::rotatePoint(raw45, deg);
+    const auto b = SpatialRotation::rotatePointPrepared(raw45, deg, cosf(rad), sinf(rad));
+    assert(a.x == b.x && a.y == b.y && a.z == b.z && a.angle == b.angle &&
+           a.radius == b.radius && a.status == b.status);
+  }
   // RotationTracker resets on static speed=0 or mode entry and tracks forward/reverse motion.
   SpatialRotation::RotationTracker tracker;
   assert(fabsf(tracker.advance(200, 45, 0, false) - 45.0f) < 1e-4f);
