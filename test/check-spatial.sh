@@ -29,3 +29,6 @@ c++ -std=c++11 -O2 -Isrc test/frame-metrics.cpp -o "$tmp/metrics"
 "$tmp/metrics"
 
 node --test test/slider-gestures.test.cjs
+
+c++ -std=c++11 -O2 -Isrc test/effect-motion.cpp -o "$tmp/motion"
+"$tmp/motion"

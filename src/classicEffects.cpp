@@ -3,6 +3,7 @@
 #include "spatialMap.h"
 #include "spatialRotation.h"
 #include "animationPrimitives.h"
+#include "effectMotion.h"
 #include <math.h>
 
 using EffectInternals::motionFrames;
@@ -69,26 +70,34 @@ void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
     const float rotTurns = rot.advance(
         elapsedMs, float(getModeBaseRotation(4)),
         float(getModeRotationSpeed(4)) * dir, entering) / 360.0f;
-    const int sparkCount = max(1, int(16 * look.density / 100));
+    const int sparkCount = EffectMotion::sparkCapacity(look.density);
     const float speed = 0.35f * (ringSpeed / 5.0f);
     const float body = 0.09f * (look.width / 16.0f);
-    const float tail = 0.12f * (look.persistence / 45.0f);
-    struct Spark { float y; float angle; uint8_t hue; bool active; };
-    static Spark sparks[16]{};
-    static unsigned next = 0;
+    const float tail = fmaxf(.015f, 0.12f * (look.persistence / 45.0f));
+    static EffectMotion::Spark sparks[16];
     static float spawnDebt = 0;
-    spawnDebt += motionFrames(elapsedMs) * (look.density / 100.0f);
-    while (spawnDebt >= 1.0f && sparkCount > 0) {
-        spawnDebt -= 1.0f;
-        sparks[next] = {dir < 0 ? 1.05f : 0, random16() / 65536.0f, random8(160, 200), true};
-        next = (next + 1) % sparkCount;
+    static float previousDirection = 0;
+    if (entering || previousDirection != dir) {
+        for (auto& spark : sparks) spark.active = false;
+        spawnDebt = EffectMotion::sparkInterval(speed, sparkCount, tail);
+        previousDirection = dir;
     }
     const float dt = fminf(elapsedMs * 0.001f, 0.1f);
-    for (int s = 0; s < sparkCount; ++s) {
-        auto& spark = sparks[s];
-        if (!spark.active) continue;
-        spark.y += dir * dt * speed;
-        if (dir >= 0 ? spark.y > 1.12f : spark.y < -0.08f) spark.active = false;
+    // Existing particles retain their slots until their entire trail exits.
+    int active = 0;
+    for (auto& spark : sparks) {
+        spark.advance(dt, speed, dir, tail);
+        if (spark.active) ++active;
+    }
+    const float interval = EffectMotion::sparkInterval(speed, sparkCount, tail);
+    spawnDebt = fminf(interval, spawnDebt + dt);
+    if (spawnDebt >= interval && active < sparkCount) {
+        for (auto& spark : sparks) {
+            if (spark.active) continue;
+            spark.start(dir, random16() / 65536.0f, random8(160, 200));
+            spawnDebt = 0;
+            break;
+        }
     }
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     for (int i = 0; i < NUM_LEDS; ++i) {
@@ -96,8 +105,7 @@ void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
         const bool mapped = spatialPoint(i, p);
         const float height = mapped ? p.height() : float(i) / NUM_LEDS;
         const float angle = mapped ? p.angle / 65536.0f : float(i % 24) / 24.0f;
-        for (int s = 0; s < sparkCount; ++s) {
-            const auto& spark = sparks[s];
+        for (const auto& spark : sparks) {
             if (!spark.active) continue;
             const float dy = spark.y - height;
             const float behind = dir >= 0 ? dy : -dy;

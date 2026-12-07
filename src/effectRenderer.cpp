@@ -101,7 +101,7 @@ void renderGradientRings(const RenderFrame& frame) {
 }
 
 void renderTwinklingRings(const RenderFrame& frame) {
-    twinklingRings();
+    twinklingRings(frame.elapsed, frame.entering);
 }
 
 void renderWaveRings(const RenderFrame& frame) {

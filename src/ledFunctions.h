@@ -121,7 +121,7 @@ void spiralRings(uint32_t elapsedMs = 33, bool entering = false);
 void expandingRings(uint32_t elapsedMs = 33, bool entering = false);
 void chasingRings(uint32_t elapsedMs = 33, bool entering = false);
 void gradientRings(uint32_t elapsedMs = 33, bool entering = false);
-void twinklingRings();
+void twinklingRings(uint32_t elapsedMs = 33, bool entering = false);
 void waveRings(uint32_t elapsedMs = 33, bool entering = false);
 
 void singleRingTest();
