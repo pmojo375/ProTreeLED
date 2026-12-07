@@ -1,11 +1,10 @@
 #include "ledFunctions.h"
 #include "spatialMap.h"
 #include "spatialRotation.h"
+#include "effectInternals.h"
 #include <math.h>
 
-namespace {
-float effectDirection(int mode) { return getEffectLook(mode).direction < 0 ? -1.0f : 1.0f; }
-}
+using EffectInternals::effectDirection;
 
 // A continuous, three-color VU meter. The third color marks the leading edge.
 void audioAmplitudeEffect(const AudioFrame& audio) {
