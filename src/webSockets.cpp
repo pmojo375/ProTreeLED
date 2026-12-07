@@ -1,3 +1,4 @@
+#include "frameMetrics.h"
 #include "spatialMap.h"
 #include "audioLab.h"
 #include "reactorMix.h"
@@ -503,6 +504,25 @@ void setupWebSockets() {
   server.addHandler(&ws_logs);
 
   // Metadata is requested only by the controller page, never during rendering.
+  server.on("/performance", HTTP_GET, [](AsyncWebServerRequest* request) {
+    const auto metrics = FrameMetrics::snapshot();
+    JsonDocument doc;
+    doc["frames"] = metrics.frames;
+    doc["renderUs"] = metrics.renderUs;
+    doc["showUs"] = metrics.showUs;
+    doc["frameIntervalMs"] = metrics.frameIntervalMs;
+    doc["actualFps"] = metrics.frameIntervalMs ? 1000.f / metrics.frameIntervalMs : 0.f;
+    doc["peakRenderUs"] = metrics.peakRenderUs;
+    doc["overBudget"] = metrics.overBudget;
+    doc["freeHeap"] = ESP.getFreeHeap();
+    doc["minFreeHeap"] = ESP.getMinFreeHeap();
+    String json;
+    serializeJson(doc, json);
+    auto* response = request->beginResponse(200, "application/json", json);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+
   server.on("/effect-metadata", HTTP_GET, [](AsyncWebServerRequest* request) {
     JsonDocument doc;
     JsonArray effects = doc.to<JsonArray>();
