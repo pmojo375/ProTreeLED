@@ -1,3 +1,4 @@
+#include "volumetricEffects.h"
 #include <string.h>
 #include <math.h>
 #include <WiFi.h>
@@ -210,7 +211,7 @@ void setModeBaseRotation(int mode, int degrees, bool persist) {
     xSemaphoreTake(mapMutex, portMAX_DELAY);
     if (savedModeBaseRotation[mode] != clamped) {
       savedModeBaseRotation[mode] = clamped;
-      spatialPrefs.putBytes("modeBase", savedModeBaseRotation,
+      spatialPrefs.putBytes("modeBaseV2", savedModeBaseRotation,
                             sizeof(savedModeBaseRotation));
     }
     xSemaphoreGive(mapMutex);
@@ -233,7 +234,7 @@ void setModeRotationSpeed(int mode, int degPerSec, bool persist) {
     xSemaphoreTake(mapMutex, portMAX_DELAY);
     if (savedModeRotationSpeed[mode] != clamped) {
       savedModeRotationSpeed[mode] = clamped;
-      spatialPrefs.putBytes("modeSpeed", savedModeRotationSpeed,
+      spatialPrefs.putBytes("modeSpeedV2", savedModeRotationSpeed,
                             sizeof(savedModeRotationSpeed));
     }
     xSemaphoreGive(mapMutex);
@@ -302,7 +303,7 @@ void setEffectField(int mode, const char *field, int value, bool persist) {
     if (persist && spatialPrefsReady &&
         memcmp(&savedModeLook[mode], &look, sizeof(look)) != 0) {
       savedModeLook[mode] = look;
-      spatialPrefs.putBytes("modeLook", savedModeLook, sizeof(savedModeLook));
+      spatialPrefs.putBytes("modeLookV2", savedModeLook, sizeof(savedModeLook));
     }
   }
   xSemaphoreGive(mapMutex);
@@ -326,63 +327,34 @@ void setupSpatialMap() {
         SpatialRotation::clampDegrees180(spatialPrefs.getShort("globalRot", 45)));
     savedGlobalMappingRotation = savedGlobal;
     globalMappingRotation.store(savedGlobal);
-    if (spatialPrefs.isKey("modeBase") &&
-        spatialPrefs.getBytesLength("modeBase") == sizeof(savedModeBaseRotation) &&
-        spatialPrefs.getBytes("modeBase", savedModeBaseRotation,
-                              sizeof(savedModeBaseRotation)) ==
-            sizeof(savedModeBaseRotation)) {
-      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
-        savedModeBaseRotation[m] = int16_t(
-            SpatialRotation::clampDegrees180(savedModeBaseRotation[m]));
-        modeBaseRotation[m].store(savedModeBaseRotation[m]);
-      }
-    }
-    if (spatialPrefs.isKey("modeSpeed") &&
-        spatialPrefs.getBytesLength("modeSpeed") ==
-            sizeof(savedModeRotationSpeed) &&
-        spatialPrefs.getBytes("modeSpeed", savedModeRotationSpeed,
-                              sizeof(savedModeRotationSpeed)) ==
-            sizeof(savedModeRotationSpeed)) {
-      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
-        savedModeRotationSpeed[m] = int16_t(
-            SpatialRotation::clampRotationSpeed(savedModeRotationSpeed[m]));
-        modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
-      }
-    }
-    if (spatialPrefs.isKey("modeLook") &&
-        spatialPrefs.getBytesLength("modeLook") == sizeof(savedModeLook) &&
-        spatialPrefs.getBytes("modeLook", savedModeLook, sizeof(savedModeLook)) ==
-            sizeof(savedModeLook)) {
-      for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
-        EffectLook look = savedModeLook[m];
-        look.intensity = uint8_t(clampByte(look.intensity, 0, 255));
-        look.background = uint8_t(clampByte(look.background, 0, 255));
-        look.turbulence = uint8_t(clampByte(look.turbulence, 0, 100));
-        look.width = uint8_t(clampByte(look.width, 0, 255));
-        look.persistence = uint8_t(clampByte(look.persistence, 0, 100));
-        look.density = uint8_t(clampByte(look.density, 1, 100));
-        look.audio = uint8_t(clampByte(look.audio, 0, 100));
-        look.direction = look.direction < 0 ? int8_t(-1) : int8_t(1);
-        savedModeLook[m] = modeLook[m] = look;
-      }
-    }
-  }
-  // Preserve settings from firmware with 33 modes when expanding the table.
-  if (spatialPrefsReady) {
-    int16_t old[33];
-    if (spatialPrefs.getBytesLength("modeBase") == sizeof(old) &&
-        spatialPrefs.getBytes("modeBase", old, sizeof(old)) == sizeof(old)) {
-      for (int m = 0; m < 33; ++m) {
-        savedModeBaseRotation[m] = SpatialRotation::clampDegrees180(old[m]);
-        modeBaseRotation[m].store(savedModeBaseRotation[m]);
-      }
-    }
-    if (spatialPrefs.getBytesLength("modeSpeed") == sizeof(old) &&
-        spatialPrefs.getBytes("modeSpeed", old, sizeof(old)) == sizeof(old)) {
-      for (int m = 0; m < 33; ++m) {
-        savedModeRotationSpeed[m] = SpatialRotation::clampRotationSpeed(old[m]);
-        modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
-      }
+    // Read the existing 33/35-entry blobs or the expanded table. Defaults
+    // for newly introduced IDs remain intact. Never rewrite on boot.
+    auto readPrefix = [&](const char* key, void* target, size_t entrySize) {
+      const size_t bytes = spatialPrefs.getBytesLength(key);
+      if (bytes != 33 * entrySize &&
+          bytes != EffectModes::kLegacySpatialSettingsCount * entrySize &&
+          bytes != SpatialRotation::kNumModes * entrySize) return;
+      spatialPrefs.getBytes(key, target, bytes);
+    };
+    readPrefix("modeBase", savedModeBaseRotation, sizeof(savedModeBaseRotation[0]));
+    readPrefix("modeBaseV2", savedModeBaseRotation, sizeof(savedModeBaseRotation[0]));
+    readPrefix("modeSpeed", savedModeRotationSpeed, sizeof(savedModeRotationSpeed[0]));
+    readPrefix("modeSpeedV2", savedModeRotationSpeed, sizeof(savedModeRotationSpeed[0]));
+    readPrefix("modeLook", savedModeLook, sizeof(savedModeLook[0]));
+    readPrefix("modeLookV2", savedModeLook, sizeof(savedModeLook[0]));
+    for (int m = 0; m < SpatialRotation::kNumModes; ++m) {
+      savedModeBaseRotation[m] = SpatialRotation::clampDegrees180(savedModeBaseRotation[m]);
+      savedModeRotationSpeed[m] = SpatialRotation::clampRotationSpeed(savedModeRotationSpeed[m]);
+      modeBaseRotation[m].store(savedModeBaseRotation[m]);
+      modeRotationSpeed[m].store(savedModeRotationSpeed[m]);
+      EffectLook look = savedModeLook[m];
+      if (!look.density) look = SpatialRotation::defaultEffectLook(m);
+      look.turbulence = uint8_t(clampByte(look.turbulence, 0, 100));
+      look.persistence = uint8_t(clampByte(look.persistence, 0, 100));
+      look.density = uint8_t(clampByte(look.density, 1, 100));
+      look.audio = uint8_t(clampByte(look.audio, 0, 100));
+      look.direction = look.direction < 0 ? int8_t(-1) : int8_t(1);
+      savedModeLook[m] = modeLook[m] = look;
     }
   }
   LittleFS.remove(staging);
@@ -469,16 +441,31 @@ void setupSpatialMap() {
 int rotatingSegmentCount = 4;
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static SpatialEffects effects;
+  static VolumetricEffects volume;
+  static SpatialRotation::RotationTracker volumeRotation;
+  static int lastVolumeMode = -1;
+  const bool newEffect = EffectModes::volumetric(selected);
   const EffectLook look = getEffectLook(selected);
   const float direction = look.direction < 0 ? -1.f : 1.f;
   const float audioGain = look.audio / 50.f;
-  effects.advance(selected, elapsed, ringSpeed, 16,
-                  (audio.bands[0] + audio.bands[1]) * .5f * audioGain,
-                  shockwaveSensitivity, float(getModeBaseRotation(selected)),
-                  float(getModeRotationSpeed(selected)), direction,
-                  look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
-                  fmaxf(.05f, look.persistence / 45.f),
-                  fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
+  if (newEffect) {
+    const bool entering = lastVolumeMode != selected;
+    const float angle = volumeRotation.advance(elapsed, float(getModeBaseRotation(selected)),
+        float(getModeRotationSpeed(selected)) * direction, entering) * SpatialRotation::kDegToRad;
+    volume.advance(selected, elapsed * .001f, ringSpeed / 5.f, direction, angle,
+        look.width / 16.f, look.turbulence / 40.f, look.persistence / 45.f,
+        look.density / 100.f, (audio.bands[0] + audio.bands[1]) * .5f * audioGain);
+    lastVolumeMode = selected;
+  } else {
+    lastVolumeMode = -1;
+    effects.advance(selected, elapsed, ringSpeed, 16,
+                    (audio.bands[0] + audio.bands[1]) * .5f * audioGain,
+                    shockwaveSensitivity, float(getModeBaseRotation(selected)),
+                    float(getModeRotationSpeed(selected)), direction,
+                    look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
+                    fmaxf(.05f, look.persistence / 45.f),
+                    fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
+  }
   if (!renderMapReady) {
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     return;
@@ -492,7 +479,7 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
       leds[i] = CRGB::Black;
       continue;
     }
-    const auto levels = effects.sample(renderPoints[i]);
+    const auto levels = newEffect ? volume.sample(renderPoints[i]) : effects.sample(renderPoints[i]);
     CRGB primary = color1,
          secondary = color2;
     primary.nscale8(levels.first);
