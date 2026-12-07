@@ -27,3 +27,5 @@ c++ -std=c++11 -O2 -Isrc test/animation-primitives.cpp -o "$tmp/primitives"
 
 c++ -std=c++11 -O2 -Isrc test/frame-metrics.cpp -o "$tmp/metrics"
 "$tmp/metrics"
+
+node --test test/slider-gestures.test.cjs
