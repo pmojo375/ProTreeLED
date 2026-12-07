@@ -39,8 +39,10 @@ int scanIndex = -1, scanBrightness;
 
 void rebuildUserFrameLocked() {
   const float deg = float(globalMappingRotation.load());
+  const float rad = deg * SpatialRotation::kDegToRad;
+  const float c = cosf(rad), sn = sinf(rad);
   for (int i = 0; i < NUM_LEDS; ++i)
-    points[i] = SpatialRotation::rotatePoint(rawPoints[i], deg);
+    points[i] = SpatialRotation::rotatePointPrepared(rawPoints[i], deg, c, sn);
   ++mapRevision;
 }
 bool readMap(const char *name, bool install) {
