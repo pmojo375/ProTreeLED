@@ -1,13 +1,8 @@
 #include "spatialEffects.h"
 #include "spatialRotation.h"
+#include "animationPrimitives.h"
 #include <math.h>
 
-namespace {
-float glow(float distance, float width) {
-  float v = fmaxf(0, 1 - fabsf(distance) / width);
-  return v * v * (3 - 2 * v);
-}
-} // namespace
 float SpatialEffects::unitRandom() {
   seed ^= seed << 13;
   seed ^= seed >> 17;
@@ -165,7 +160,7 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
     if (gain > 0 && wave.age > cooldown && bass > minimum &&
         bass > bassEnvelope + rise)
       wave = {0, .35f, 0, 0};
-    bassEnvelope += (1.f - expf(-realDt * 7.f)) * (bass - bassEnvelope);
+    bassEnvelope = Animation::approach(bassEnvelope, bass, Animation::smoothingFactor(realDt, 7.f));
   }
   if (selected == 30 || selected == 31) {
     if (reset || rotationSpeedDegPerSec == 0.0f)
@@ -216,15 +211,15 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
     else
       b = 1.f;
   } else if (selected == 34) {
-    const float center = 1.f - fabsf(1.f - pulsePhase);
-    a = glow(y - center, planeWidth);
+    const float center = Animation::triangleWave(pulsePhase);
+    a = Animation::smoothPulse(y - center, planeWidth);
   } else if (selected == 25) {
     const float turns = p.angle / 65536.f + helixBaseTurns - y * 1.5f;
     const float strand = .09f * widthScale;
-    a = glow(remainderf(turns + helixSpinTurns, 1), strand);
-    b = glow(remainderf(turns + .5f - helixSpinBTurns, 1), strand);
+    a = Animation::periodicPulse(turns + helixSpinTurns, strand);
+    b = Animation::periodicPulse(turns + .5f - helixSpinBTurns, strand);
   } else if (selected == 26) {
-    a = glow(x * nx + z * nz, planeWidth);
+    a = Animation::smoothPulse(x * nx + z * nz, planeWidth);
   } else if (selected == 27) {
     const float body = .065f * widthScale;
     const float tail = .15f * persistence;
@@ -233,8 +228,8 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
       const float dy = y - f.y;
       if (dy < -.05f * widthScale || dy > tail)
         continue;
-      a = fmaxf(a, glow(hypotf(x - f.x, z - f.z), body) *
-                       glow(dy, dy < 0 ? .05f * widthScale : tail));
+      a = fmaxf(a, Animation::smoothPulse(hypotf(x - f.x, z - f.z), body) *
+                       Animation::smoothPulse(dy, dy < 0 ? .05f * widthScale : tail));
     }
   } else if (selected == 28) {
     const float burstLife = 1.25f * persistence;
@@ -244,7 +239,7 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
       float dx = x - f.x, dy = y - f.y, dz = z - f.z;
       if (fabsf(dy) > sparkSize)
         continue;
-      float light = glow(sqrtf(dx * dx + dy * dy + dz * dz), sparkSize) *
+      float light = Animation::smoothPulse(sqrtf(dx * dx + dy * dy + dz * dz), sparkSize) *
                     (1 - burstAge / burstLife);
       if (j % 2)
         b = fmaxf(b, light);
@@ -256,7 +251,7 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
     if (wave.age < life) {
       const float shell = direction >= 0.f ? wave.age * .72f : (life - wave.age) * .72f;
       const float r = hypotf((p.radius * .0001f) - hypotf(wave.x, wave.z), y - wave.y);
-      a = glow(r - shell, .075f * widthScale) * (1 - wave.age / life);
+      a = Animation::smoothPulse(r - shell, .075f * widthScale) * (1 - wave.age / life);
     }
   } else if (selected == 30) {
     // Surface gusts from the live preview, scaled by the effect look.
@@ -268,8 +263,8 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
                                      .045f * sinf(y * 19.f - t * 3.1f));
     const float phase = (along + bend + .12f * y) * 2.8f - t * 1.05f;
     const float gust = .65f + .35f * turbulence * sinf(y * 7.f + side * 8.f - t * 1.3f);
-    const float front = glow(remainderf(phase, 1.f), .23f * widthScale);
-    const float wake = glow(remainderf(phase + .25f, 1.f), .30f * widthScale * persistence);
+    const float front = Animation::periodicPulse(phase, .23f * widthScale);
+    const float wake = Animation::periodicPulse(phase + .25f, .30f * widthScale * persistence);
     const float flutter =
         .65f + .35f * turbulence * sinf(side * 24.f + y * 18.f - t * 5.f);
     a = front * gust;
@@ -282,9 +277,9 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
         turbulence * (.10f * sinf(y * 8.f - t * 2.f) + .035f * sinf(y * 21.f + t * 3.f));
     const float phase = angle + helixBaseTurns - y * 1.65f - t * .48f + wobble;
     const float surge = .65f + .35f * sinf(y * 12.f - t * 4.f);
-    const float core = glow(remainderf(phase, 1.f), .22f * widthScale);
-    const float second = glow(remainderf(phase + .48f, 1.f), .18f * widthScale);
-    const float tail = glow(remainderf(phase + .20f, 1.f), .26f * widthScale * persistence);
+    const float core = Animation::periodicPulse(phase, .22f * widthScale);
+    const float second = Animation::periodicPulse(phase + .48f, .18f * widthScale);
+    const float tail = Animation::periodicPulse(phase + .20f, .26f * widthScale * persistence);
     a = fmaxf(core * surge, tail * .30f);
     b = second * (.75f + .25f * sinf(y * 19.f - t * 5.f));
   } else if (selected == 32) {
@@ -297,8 +292,8 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
         continue;
       // Bright droplet head with a tapering illuminated streak above it.
       const float streak =
-          glow(hypotf(dx, dz), (.028f + .02f * v.x) * widthScale) *
-          (dy <= 0 ? glow(dy, .035f)
+          Animation::smoothPulse(hypotf(dx, dz), (.028f + .02f * v.x) * widthScale) *
+          (dy <= 0 ? Animation::smoothPulse(dy, .035f)
                    : (1.f - dy / trail) * (1.f - dy / trail));
       const float light = streak * (.45f + .55f * fmodf(v.age, 1.f));
       if (v.age >= 1.f)

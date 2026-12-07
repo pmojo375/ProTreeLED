@@ -1,6 +1,7 @@
 #include "ringCalibration.h"
 #include "spatialMap.h"
 #include "spatialRotation.h"
+#include "animationPrimitives.h"
 #include <ledFunctions.h>
 #include <atomic>
 #include <math.h>
@@ -502,8 +503,8 @@ void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
             if (behind < -0.035f * (look.width / 16.0f) || behind > tail) continue;
             const float heading = spark.angle + rotTurns;
             const float da = fabsf(remainderf(angle - heading, 1.0f));
-            const float light = fmaxf(0, 1 - da / fmaxf(0.02f, body)) *
-                fmaxf(0, 1 - fabsf(dy) / (behind < 0 ? 0.035f : tail));
+            const float light = Animation::linearPulse(da, fmaxf(0.02f, body)) *
+                Animation::linearPulse(dy, behind < 0 ? 0.035f : tail);
             CRGB color = CHSV(spark.hue, 255, uint8_t(constrain(light * look.intensity, 0.0f, 255.0f)));
             leds[i] += color;
         }
@@ -1096,7 +1097,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
             const float drift = sinf(phase * TWO_PI + flake) * 0.07f * turb;
             const float angle = flake * .618034f + drift + rotTurns;
             const float da = fabsf(remainderf(p.angle / 65536.0f - angle, 1.0f));
-            const float light = (1 - dy / reach) * fmaxf(0, 1 - da / (0.09f * fmaxf(0.25f, look.width / 16.0f)));
+            const float light = (1 - dy / reach) * Animation::linearPulse(da, 0.09f * fmaxf(0.25f, look.width / 16.0f));
             CRGB color = color1;
             color.nscale8(uint8_t(ringIntensity * light));
             leds[i] += color;
@@ -1138,7 +1139,7 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         lastHit = now;
         armed = false;
     }
-    baseline += (1.0f - expf(-float(elapsedMs) / 350.0f)) * rise;
+    baseline += Animation::smoothingTimeConstant(float(elapsedMs), 350.0f) * rise;
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     int rings = getRingCount();
     float width = fmaxf(0.09f, 1.25f / max(1, rings)) * (look.width / 16.0f);
@@ -1149,7 +1150,7 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         if (wave.strength == 0) continue;
         for (int r = 0; r < rings; ++r) {
             float height = r / float(max(1, rings - 1));
-            float edge = 1.0f - fabsf(height - wave.position) / width;
+            float edge = Animation::linearPulse(height - wave.position, width);
             if (edge <= 0) continue;
             CRGB color = ColorFromPalette(currentPalette, wave.color,
                 uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);
@@ -1168,7 +1169,7 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         if (fabsf(turns) > 0.001f)
             tilt = ((p.x * cosf(turns * TWO_PI) - p.z * sinf(turns * TWO_PI)) * 0.0001f) * 0.35f;
         for (const auto& wave : waves) {
-            float edge = 1.0f - fabsf(y - (wave.position + tilt)) / width;
+            float edge = Animation::linearPulse(y - (wave.position + tilt), width);
             if (wave.strength > 0 && edge > 0)
                 leds[i] += ColorFromPalette(currentPalette, wave.color,
                     uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);

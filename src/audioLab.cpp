@@ -2,6 +2,7 @@
 #include "reactorMix.h"
 #include "ledFunctions.h"
 #include "spatialMap.h"
+#include "animationPrimitives.h"
 #include <Preferences.h>
 #include "fl/audio/input.h"
 #include "fl/audio/audio_processor.h"
@@ -32,7 +33,6 @@ fl::shared_ptr<fl::audio::Processor> nativeAudio;
 // of hit until the renderer takes it, even if several blocks arrive per frame.
 std::atomic<unsigned> pendingHits{0};
 
-float clamp01(float x) { return fminf(1.f, fmaxf(0.f, x)); }
 
 float peakBand(const AudioFrame& audio, int first, int end) {
   float peak = 0;
@@ -40,12 +40,6 @@ float peakBand(const AudioFrame& audio, int first, int end) {
   return peak;
 }
 
-// Hash the LED index with a per-hit seed so sparkles persist through the fade.
-uint8_t sparkleRank(unsigned index, uint16_t seed) {
-  uint32_t bits = (index + (uint32_t(seed) << 10)) * 0x9e3779b9u;
-  bits ^= bits >> 16;
-  return uint8_t((bits * 0x85ebca6bu) >> 24);
-}
 
 struct BeatRing {
   float height = 2;
@@ -127,7 +121,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   if (reactor) {
     for (int i = 0; i < 5; ++i) level[i] = reactorMix[AuroraLevel + i].value.load() * .01f;
   }
-  const float decay = expf(-dt * (3.f + labDecay.load() * .08f));
+  const float decay = Animation::decayFactor(dt, 3.f + labDecay.load() * .08f);
   const int layers = selected == 35 ? labLayers.load() :
                      reactor ? reactorMix[EnabledLayers].value.load() : Aurora | Treble;
   const float bass = peakBand(audio, 0, 6);
@@ -174,7 +168,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   // separately from percussion so short transients do not flash the whole tree.
   float lowWash = bass, midWash = mid, highWash = high;
   if (reactor) {
-    const float blend = 1.f - expf(-dt / .32f);
+    const float blend = Animation::smoothingTimeConstant(dt, .32f);
     motion.smoothBass += blend * (bass - motion.smoothBass);
     motion.smoothMid += blend * (mid - motion.smoothMid);
     motion.smoothHigh += blend * (high - motion.smoothHigh);
@@ -187,30 +181,30 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   for (int i = 0; i < NUM_LEDS; ++i) {
     SpatialPoint p;
     const bool mapped = spatialPoint(i, p);
-    const float y = mapped ? clamp01(p.height()) : float(i) / (NUM_LEDS - 1);
+    const float y = mapped ? Animation::clamp01(p.height()) : float(i) / (NUM_LEDS - 1);
     const float turn = mapped ? p.angle / 65536.f : float(i % 23) / 23;
     CRGB color = CRGB::Black;
     if (layers & Aurora) {
-      float wave = .5f + .5f * sinf(y * 13 + turn * 6.283185f - angle);
+      float wave = Animation::sineWave(y * 13 + turn * 6.283185f - angle);
       float energy = lowWash * (1.f - y) + midWash * (.3f + .7f * y);
       color += CHSV(uint8_t(115 + 65 * y + 30 * wave), 230,
-                    uint8_t(220 * level[0] * clamp01(gain * energy * (.18f + .82f * wave))));
+                    uint8_t(220 * level[0] * Animation::clamp01(gain * energy * (.18f + .82f * wave))));
     }
     if (layers & Rings) {
       for (const BeatRing& ring : motion.rings) {
-        float crest = 1.f - fabsf(y - ring.height) / .11f;
-        if (crest > 0) color += CHSV(ring.hue, 215, uint8_t(255 * level[1] * influence * clamp01(crest * gain)));
+        float crest = Animation::linearPulse(y - ring.height, .11f);
+        if (crest > 0) color += CHSV(ring.hue, 215, uint8_t(255 * level[1] * influence * Animation::clamp01(crest * gain)));
       }
     }
     if (layers & Treble) {
-      float wave = .5f + .5f * sinf(turn * 12.566f + y * 8 - 2 * angle);
-      color += CHSV(uint8_t(160 + highWash * 65), 220, uint8_t(180 * level[2] * clamp01(highWash * gain * wave)));
+      float wave = Animation::sineWave(turn * 12.566f + y * 8 - 2 * angle);
+      color += CHSV(uint8_t(160 + highWash * 65), 220, uint8_t(180 * level[2] * Animation::clamp01(highWash * gain * wave)));
     }
     // A hit selects a fixed constellation. The same pixels then fade together.
-    if ((layers & Snare) && sparkleRank(i, motion.snareSeed) < 24)
-      color += CHSV(28, 55, uint8_t(235 * level[3] * influence * clamp01(motion.snare * gain)));
-    if ((layers & Hat) && y > .55f && sparkleRank(i, motion.hatSeed) < 32)
-      color += CHSV(150, 125, uint8_t(215 * level[4] * influence * clamp01(motion.hat * gain)));
+    if ((layers & Snare) && Animation::sparkleRank(i, motion.snareSeed) < 24)
+      color += CHSV(28, 55, uint8_t(235 * level[3] * influence * Animation::clamp01(motion.snare * gain)));
+    if ((layers & Hat) && y > .55f && Animation::sparkleRank(i, motion.hatSeed) < 32)
+      color += CHSV(150, 125, uint8_t(215 * level[4] * influence * Animation::clamp01(motion.hat * gain)));
     leds[i] = color;
   }
 }
