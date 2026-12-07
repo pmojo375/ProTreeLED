@@ -159,8 +159,7 @@ void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool 
   }
   // Stateless effects can safely receive a background without feeding it
   // into the next frame's particle/trail state.
-  if ((selected >= 9 && selected <= 13) || selected == 15 ||
-      (selected >= 17 && selected <= 22)) {
+  if (EffectModes::supportsBackgroundOverlay(selected)) {
     CRGB bg = effectBackgroundColor;
     bg.nscale8(effectBackgroundLevels[selected]);
     for (int i = 0; i < NUM_LEDS; ++i) {
