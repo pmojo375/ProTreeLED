@@ -587,9 +587,43 @@
       if (n === 0) return '0°/s (static)';
       return (n > 0 ? '+' + n : String(n)) + '°/s';
     };
-    for (const option of byId("mode").options) {
-      const id = Number(option.value);
-      if (mappedModes.has(id) || requiredModes.has(id)) option.textContent += " · 3D";
+    function labelModes() {
+      for (const option of byId("mode").options) {
+        const id = Number(option.value);
+        if (!option.dataset.baseLabel) option.dataset.baseLabel = option.textContent;
+        option.textContent = option.dataset.baseLabel +
+          (mappedModes.has(id) || requiredModes.has(id) ? " · 3D" : "");
+      }
+    }
+    labelModes();
+
+    // Keep built-in metadata as a fallback for firmware-only or filesystem-only upgrades.
+    async function refreshEffectMetadata() {
+      try {
+        const response = await fetch("/effect-metadata", {cache: "no-store", signal: AbortSignal.timeout(4000)});
+        if (!response.ok) return;
+        const effects = await response.json();
+        const options = Array.from(byId("mode").options);
+        if (!Array.isArray(effects) || effects.length !== options.length ||
+            effects.some((e, i) => e.id !== Number(options[i].value) ||
+              typeof e.name !== "string" ||
+              !["none", "optional", "required"].includes(e.mapping) ||
+              !["standard", "ring", "side"].includes(e.fallback))) return;
+        mappedModes.clear(); requiredModes.clear(); ringFallback.clear(); sideFallback.clear();
+        for (const e of effects) {
+          options[e.id].dataset.baseLabel = e.name;
+          if (e.mapping === "optional") mappedModes.add(e.id);
+          if (e.mapping === "required") requiredModes.add(e.id);
+          if (e.fallback === "ring") ringFallback.add(e.id);
+          if (e.fallback === "side") sideFallback.add(e.id);
+        }
+        labelModes();
+        if (activeMode !== null) {
+          const option = options.find(o => Number(o.value) === activeMode);
+          if (option) byId("activeMode").textContent = "Active: " + option.textContent;
+          renderLocationSource();
+        }
+      } catch { /* Older or temporarily unavailable firmware: retain local controls. */ }
     }
 
     function renderLocationSource() {
@@ -976,6 +1010,7 @@
     }));
     showMode(byId('mode').value);
     connect();
+    refreshEffectMetadata();
     window.addEventListener('focus', () => { if (activeMode !== null) refreshMapStatus(); });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && activeMode !== null) refreshMapStatus();
