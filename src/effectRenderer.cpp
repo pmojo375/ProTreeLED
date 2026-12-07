@@ -4,9 +4,16 @@
 #include "ringCalibration.h"
 #include "webSockets.h"
 
-void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
-  switch (selected) {
-  case 0: {
+namespace {
+struct RenderFrame {
+  int selected;
+  const AudioFrame& audio;
+  uint32_t elapsed;
+  bool entering;
+};
+using RenderFn = void (*)(const RenderFrame&);
+
+void renderGlitter(const RenderFrame& frame) {
     const EffectLook look = getEffectLook(0);
     CRGB sparkA = color2, sparkB = color3, sparkC = color4, bg = color1;
     sparkA.nscale8(look.intensity);
@@ -15,31 +22,31 @@ void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool 
     bg.nscale8(look.background);
     glitter(sparkA, sparkB, sparkC);
     static float fadeDebt = 0;
-    fadeDebt += fadeAmount * (elapsed * 30.0f / 1000.0f) *
+    fadeDebt += fadeAmount * (frame.elapsed * 30.0f / 1000.0f) *
                 (45.0f / fmaxf(1.0f, float(look.persistence)));
     uint8_t fade = fadeDebt > 255.0f ? 255 : uint8_t(fadeDebt);
     fadeDebt -= floorf(fadeDebt);
     if (fade)
       fadeTowardColor(leds, NUM_LEDS, bg, fade);
-    break;
-  }
-  case 1: {
-    colorWaves(inc_gHueState, elapsed);
-    break;
-  }
-  case 2: {
-    twinklingStars(color1, elapsed);
-    break;
-  }
-  case 3: {
-    candyCane(color1, color2, elapsed, entering);
-    break;
-  }
-  case 4: {
-    risingSparklesEffect(elapsed, entering);
-    break;
-  }
-  case 5: {
+}
+
+void renderColorWaves(const RenderFrame& frame) {
+    colorWaves(inc_gHueState, frame.elapsed);
+}
+
+void renderStars(const RenderFrame& frame) {
+    twinklingStars(color1, frame.elapsed);
+}
+
+void renderCandyCane(const RenderFrame& frame) {
+    candyCane(color1, color2, frame.elapsed, frame.entering);
+}
+
+void renderRisingSparkles(const RenderFrame& frame) {
+    risingSparklesEffect(frame.elapsed, frame.entering);
+}
+
+void renderTwinkleFox(const RenderFrame& frame) {
     EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
       chooseNextColorPalette(gTargetPalette);
     }
@@ -49,14 +56,14 @@ void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool 
     }
 
     drawTwinkles(leds);
-    break;
-  }
-  case 6: {
+}
+
+void renderFire(const RenderFrame& frame) {
     random16_add_entropy(random());
-    Fire2012WithPalette(elapsed, entering);  // run simulation frame, using palette colors
-    break;
-  }
-  case 7: {
+    Fire2012WithPalette(frame.elapsed, frame.entering);  // run simulation frame, using palette colors
+}
+
+void renderRange(const RenderFrame& frame) {
     // Illuminate the half-open range [start, end).
     fill_solid(leds, NUM_LEDS, CRGB::Black);
 
@@ -67,96 +74,130 @@ void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool 
     for (int i = safeStart; i < safeEnd; i++) {
       leds[i] = CRGB::White;
     }
-    break;
-  }
-  case 8: {
+}
+
+void renderGroups(const RenderFrame& frame) {
     drawGroups();
-    break;
-  }
-  case 9: {
-    auroraBorealis(elapsed, entering);
-    break;
-  }
-  case 10: {
-    spiralRings(elapsed, entering);
-    break;
-  }
-  case 11: {
-    expandingRings(elapsed, entering);
-    break;
-  }
-  case 12: {
-    chasingRings(elapsed, entering);
-    break;
-  }
-  case 13: {
-    gradientRings(elapsed, entering);
-    break;
-  }
-  case 14: {
+}
+
+void renderAurora(const RenderFrame& frame) {
+    auroraBorealis(frame.elapsed, frame.entering);
+}
+
+void renderSpiralRings(const RenderFrame& frame) {
+    spiralRings(frame.elapsed, frame.entering);
+}
+
+void renderExpandingRings(const RenderFrame& frame) {
+    expandingRings(frame.elapsed, frame.entering);
+}
+
+void renderChasingRings(const RenderFrame& frame) {
+    chasingRings(frame.elapsed, frame.entering);
+}
+
+void renderGradientRings(const RenderFrame& frame) {
+    gradientRings(frame.elapsed, frame.entering);
+}
+
+void renderTwinklingRings(const RenderFrame& frame) {
     twinklingRings();
-    break;
-  }
-  case 15: {
-    waveRings(elapsed, entering);
-    break;
-  }
-  case 16: {
+}
+
+void renderWaveRings(const RenderFrame& frame) {
+    waveRings(frame.elapsed, frame.entering);
+}
+
+void renderRingTest(const RenderFrame& frame) {
     singleRingTest();
-    break;
-  }
-  case 17: {
-    breathingEffect(elapsed);
-    break;
-  }
-  case 18: {
+}
+
+void renderBreathing(const RenderFrame& frame) {
+    breathingEffect(frame.elapsed);
+}
+
+void renderAmplitude(const RenderFrame& frame) {
     // Audio amplitude visualization
-    audioAmplitudeEffect(audio);
-    break;
-  }
-  case 19: {
+    audioAmplitudeEffect(frame.audio);
+}
+
+void renderEqualizer(const RenderFrame& frame) {
     // FFT equalizer visualization
-    fftEqualizerEffect(audio, elapsed, entering);
-    break;
-  }
-  case 20: {
+    fftEqualizerEffect(frame.audio, frame.elapsed, frame.entering);
+}
+
+void renderSpectrum(const RenderFrame& frame) {
     // Spectrum waves across bass, midrange and treble regions
-    audioColorSpectrumEffect(audio, elapsed, entering);
-    break;
-  }
-  case 21: {
-    snowfallEffect(elapsed, entering);
-    break;
-  }
-  case 22: {
-    bassRippleEffect(audio, elapsed, entering);
-    break;
-  }
-  case 23:
-  case 24: {
-    drawSideEffect(selected == 24, elapsed, entering);
-    break;
-  }
-  case 25:
-  case 26:
-  case 27:
-  case 28:
-  case 29:
-  case 30:
-  case 31:
-  case 32:
-  case 33:
-  case 34: {
-    renderSpatial(selected, audio, elapsed);
-    break;
-  }
-  case 35:
-  case 36:
-  case 37: {
-    renderAudioLab(selected, audio, elapsed, entering);
-    break;
-  }
-  }
+    audioColorSpectrumEffect(frame.audio, frame.elapsed, frame.entering);
+}
+
+void renderSnowfall(const RenderFrame& frame) {
+    snowfallEffect(frame.elapsed, frame.entering);
+}
+
+void renderBassRipples(const RenderFrame& frame) {
+    bassRippleEffect(frame.audio, frame.elapsed, frame.entering);
+}
+
+void renderSides(const RenderFrame& frame) {
+    drawSideEffect(frame.selected == 24, frame.elapsed, frame.entering);
+}
+
+void renderMapped(const RenderFrame& frame) {
+    renderSpatial(frame.selected, frame.audio, frame.elapsed);
+}
+
+void renderMusicLab(const RenderFrame& frame) {
+    renderAudioLab(frame.selected, frame.audio, frame.elapsed, frame.entering);
+}
+
+constexpr RenderFn renderers[] = {
+  renderGlitter, // 0
+  renderColorWaves, // 1
+  renderStars, // 2
+  renderCandyCane, // 3
+  renderRisingSparkles, // 4
+  renderTwinkleFox, // 5
+  renderFire, // 6
+  renderRange, // 7
+  renderGroups, // 8
+  renderAurora, // 9
+  renderSpiralRings, // 10
+  renderExpandingRings, // 11
+  renderChasingRings, // 12
+  renderGradientRings, // 13
+  renderTwinklingRings, // 14
+  renderWaveRings, // 15
+  renderRingTest, // 16
+  renderBreathing, // 17
+  renderAmplitude, // 18
+  renderEqualizer, // 19
+  renderSpectrum, // 20
+  renderSnowfall, // 21
+  renderBassRipples, // 22
+  renderSides, // 23
+  renderSides, // 24
+  renderMapped, // 25
+  renderMapped, // 26
+  renderMapped, // 27
+  renderMapped, // 28
+  renderMapped, // 29
+  renderMapped, // 30
+  renderMapped, // 31
+  renderMapped, // 32
+  renderMapped, // 33
+  renderMapped, // 34
+  renderMusicLab, // 35
+  renderMusicLab, // 36
+  renderMusicLab, // 37
+};
+static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
+              "Every effect must have a renderer");
+} // namespace
+
+void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
+  if (!EffectModes::valid(selected)) return;
+  renderers[selected]({selected, audio, elapsed, entering});
   // Stateless effects can safely receive a background without feeding it
   // into the next frame's particle/trail state.
   if (EffectModes::supportsBackgroundOverlay(selected)) {

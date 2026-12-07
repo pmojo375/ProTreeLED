@@ -109,20 +109,78 @@ void sendMessageToClients(const String &message) {
 }
 
 namespace {
+struct NumericControl {
+  const char* key;
+  int (*read)();
+  void (*write)(long);
+};
+#define NUMERIC_CONTROL(KEY, VAR, LO, HI, AFTER) \
+  {KEY, []() -> int { return VAR; }, [](long v) { VAR = constrain(v, long(LO), long(HI)); AFTER; }}
+const NumericControl numericControls[] = {
+  NUMERIC_CONTROL("FPS", fps, 1, 66, (void)0),
+  NUMERIC_CONTROL("Fade Amount", fadeAmount, 0, 255, (void)0),
+  NUMERIC_CONTROL("Brightness", brightness, 0, 255, (void)0),
+  NUMERIC_CONTROL("Twinkle Speed", twinkleSpeed, 0, 8, (void)0),
+  NUMERIC_CONTROL("Twinkle Density", twinkleDensity, 0, 8, (void)0),
+  NUMERIC_CONTROL("Aurora Speed", auroraSpeed, 1, 20, (void)0),
+  NUMERIC_CONTROL("Aurora Intensity", auroraIntensity, 50, 255, (void)0),
+  NUMERIC_CONTROL("Aurora Wave Count", auroraWaveCount, 1, 10, (void)0),
+  NUMERIC_CONTROL("Aurora Color Range", auroraColorRange, 20, 120, (void)0),
+  NUMERIC_CONTROL("Ring Speed", ringSpeed, 1, 30, (void)0),
+  NUMERIC_CONTROL("Ring Intensity", ringIntensity, 0, 255, (void)0),
+  NUMERIC_CONTROL("Test Ring Number", testRingNumber, 0, 50, (void)0),
+  NUMERIC_CONTROL("Bottom Ring LEDs", bottomRingLEDs, 20, 150, invalidateRingMap()),
+  NUMERIC_CONTROL("Middle Ring LEDs", middleRingLEDs, 5, 50, invalidateRingMap()),
+  NUMERIC_CONTROL("Top Ring LEDs", topRingLEDs, 5, 50, invalidateRingMap()),
+  NUMERIC_CONTROL("Breathing Rate", breathingRate, 1, 100, (void)0),
+  NUMERIC_CONTROL("Breathing Variability", breathingVariability, 0, 50, (void)0),
+  NUMERIC_CONTROL("Breath Hold Time", breathHoldTime, 0, 100, (void)0),
+  NUMERIC_CONTROL("Audio Color Speed", audioColorSpeed, 1, 100, (void)0),
+  NUMERIC_CONTROL("Shockwave Sensitivity", shockwaveSensitivity, 0, 100, (void)0),
+  NUMERIC_CONTROL("Audio Wave Speed", audioWaveSpeed, 1, 100, (void)0),
+};
+#undef NUMERIC_CONTROL
+
+void sendNumericControls(AsyncWebSocketClient* client) {
+  for (const auto& control : numericControls)
+    client->text(String("{\"type\":\"") + control.key + "\",\"value\":\"" + String(control.read()) + "\"}");
+}
+bool applyNumericControl(const String& key, const String& value) {
+  for (const auto& control : numericControls) {
+    if (key != control.key) continue;
+    control.write(value.toInt());
+    return true;
+  }
+  return false;
+}
+
+struct LookControl {
+  const char* key;
+  const char* field;
+  int (*read)(const EffectLook&);
+};
+const LookControl lookControls[] = {
+  {"Effect Intensity", "intensity", [](const EffectLook& look) -> int { return look.intensity; }},
+  {"Effect Background", "background", [](const EffectLook& look) -> int { return look.background; }},
+  {"Effect Turbulence", "turbulence", [](const EffectLook& look) -> int { return look.turbulence; }},
+  {"Effect Width", "width", [](const EffectLook& look) -> int { return look.width; }},
+  {"Effect Persistence", "persistence", [](const EffectLook& look) -> int { return look.persistence; }},
+  {"Effect Density", "density", [](const EffectLook& look) -> int { return look.density; }},
+  {"Effect Audio Sensitivity", "audio", [](const EffectLook& look) -> int { return look.audio; }},
+  {"Effect Direction", "direction", [](const EffectLook& look) -> int { return look.direction; }},
+};
+const LookControl* findLookControl(const String& key) {
+  for (const auto& control : lookControls)
+    if (key == control.key) return &control;
+  return nullptr;
+}
 void sendEffectLook(int m, AsyncWebSocketClient *client = nullptr) {
   const EffectLook look = getEffectLook(m);
-  auto send = [&](const String &message) {
+  for (const auto& control : lookControls) {
+    const String message = String("{\"type\":\"") + control.key + "\",\"value\":\"" + String(control.read(look)) + "\"}";
     if (client) client->text(message);
     else sendMessageToClients(message);
-  };
-  send("{\"type\":\"Effect Intensity\",\"value\":\"" + String(look.intensity) + "\"}");
-  send("{\"type\":\"Effect Background\",\"value\":\"" + String(look.background) + "\"}");
-  send("{\"type\":\"Effect Turbulence\",\"value\":\"" + String(look.turbulence) + "\"}");
-  send("{\"type\":\"Effect Width\",\"value\":\"" + String(look.width) + "\"}");
-  send("{\"type\":\"Effect Persistence\",\"value\":\"" + String(look.persistence) + "\"}");
-  send("{\"type\":\"Effect Density\",\"value\":\"" + String(look.density) + "\"}");
-  send("{\"type\":\"Effect Audio Sensitivity\",\"value\":\"" + String(look.audio) + "\"}");
-  send("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
+  }
 }
 int effectTargetMode(JsonDocument& jsonDoc) {
   return jsonDoc["mode"].isNull() ? mode : jsonDoc["mode"].as<int>();
@@ -160,19 +218,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          CRGBToHex(color3) + "\"}");
     client->text("{\"type\":\"Color 4\",\"value\":\"" +
                          CRGBToHex(color4) + "\"}");
-    client->text("{\"type\":\"FPS\",\"value\":\"" + String(fps) +
-                         "\"}");
     client->text("{\"type\":\"Segment Count\",\"value\":\"" + String(rotatingSegmentCount) + "\"}");
-    client->text("{\"type\":\"Fade Amount\",\"value\":\"" +
-                         String(fadeAmount) + "\"}");
-    client->text("{\"type\":\"Brightness\",\"value\":\"" +
-                         String(brightness) + "\"}");
     client->text("{\"type\":\"FPS Variability\",\"value\":\"" +
                          String(fpsVariability) + "\"}");
-    client->text("{\"type\":\"Twinkle Speed\",\"value\":\"" +
-                         String(twinkleSpeed) + "\"}");
-    client->text("{\"type\":\"Twinkle Density\",\"value\":\"" +
-                         String(twinkleDensity) + "\"}");
     client->text("{\"type\":\"Cool Like\",\"value\":\"" +
                          String(coolLikeIncandescentEn) + "\"}");
     client->text("{\"type\":\"Auto Bg\",\"value\":\"" +
@@ -183,50 +231,18 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String(startRange) + "\"}");
     client->text("{\"type\":\"End Range\",\"value\":\"" +
                          String(endRange) + "\"}");
-    client->text("{\"type\":\"Aurora Speed\",\"value\":\"" +
-                         String(auroraSpeed) + "\"}");
-    client->text("{\"type\":\"Aurora Intensity\",\"value\":\"" +
-                         String(auroraIntensity) + "\"}");
-    client->text("{\"type\":\"Aurora Wave Count\",\"value\":\"" +
-                         String(auroraWaveCount) + "\"}");
-    client->text("{\"type\":\"Aurora Color Range\",\"value\":\"" +
-                         String(auroraColorRange) + "\"}");
-    client->text("{\"type\":\"Ring Speed\",\"value\":\"" +
-                         String(ringSpeed) + "\"}");
-    client->text("{\"type\":\"Ring Intensity\",\"value\":\"" +
-                         String(ringIntensity) + "\"}");
     client->text("{\"type\":\"Tree Height\",\"value\":\"" +
                          String((int)treeHeight) + "\"}");
     client->text("{\"type\":\"Tree Taper Ratio\",\"value\":\"" +
                          String((int)(treeTaperRatio * 100)) + "\"}");
-    client->text("{\"type\":\"Test Ring Number\",\"value\":\"" +
-                         String(testRingNumber) + "\"}");
-    client->text("{\"type\":\"Bottom Ring LEDs\",\"value\":\"" +
-                         String(bottomRingLEDs) + "\"}");
-    client->text("{\"type\":\"Middle Ring LEDs\",\"value\":\"" +
-                         String(middleRingLEDs) + "\"}");
-    client->text("{\"type\":\"Top Ring LEDs\",\"value\":\"" +
-                         String(topRingLEDs) + "\"}");
     client->text("{\"type\":\"Top Zone Height\",\"value\":\"" +
                          String((int)(topZoneHeight * 100)) + "\"}");
-    client->text("{\"type\":\"Breathing Rate\",\"value\":\"" +
-                         String(breathingRate) + "\"}");
-    client->text("{\"type\":\"Breathing Variability\",\"value\":\"" +
-                         String(breathingVariability) + "\"}");
-    client->text("{\"type\":\"Breath Hold Time\",\"value\":\"" +
-                         String(breathHoldTime) + "\"}");
     client->text("{\"type\":\"Audio Min Amplitude\",\"value\":\"" +
                          String((int)audioMinAmplitude) + "\"}");
     client->text("{\"type\":\"Audio Max Amplitude\",\"value\":\"" +
                          String((int)audioMaxAmplitude) + "\"}");
     client->text("{\"type\":\"Audio Smoothing\",\"value\":\"" +
                          String((int)(audioSmoothing * 100)) + "\"}");
-    client->text("{\"type\":\"Audio Color Speed\",\"value\":\"" +
-                         String(audioColorSpeed) + "\"}");
-    client->text("{\"type\":\"Shockwave Sensitivity\",\"value\":\"" +
-                         String(shockwaveSensitivity) + "\"}");
-    client->text("{\"type\":\"Audio Wave Speed\",\"value\":\"" +
-                         String(audioWaveSpeed) + "\"}");
     client->text("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
                          String(autoBrightnessEnabled ? "true" : "false") + "\"}");
     client->text("{\"type\":\"Auto Brightness Min Brightness\",\"value\":\"" +
@@ -243,6 +259,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          String(getModeBaseRotation(mode)) + "\"}");
     client->text("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                          String(getModeRotationSpeed(mode)) + "\"}");
+    sendNumericControls(client);
     sendEffectLook(mode, client);
   } else if (type == WS_EVT_DISCONNECT) {
     partial.erase(client->id());
@@ -269,7 +286,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     }
 
     // Act based on the type of message
-    if (type == "Lab Engine") {
+    if (applyNumericControl(type, value)) {
+      // Simple controls share the same read/write descriptor.
+    } else if (type == "Lab Engine") {
       saveAudioLabEngine(value.toInt()==1);
       client->text("{\"type\":\"Lab Restart\",\"value\":\"Saved; reboot controller to switch engine\"}");
     } else if (type == "Lab Layers") {
@@ -334,21 +353,11 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       color3 = hexToCRGB(value);
     } else if (type == "Color 4") {
       color4 = hexToCRGB(value);
-    } else if (type == "FPS") {
-      fps = constrain(value.toInt(), 1L, 66L);
     } else if (type == "Segment Count") {
       rotatingSegmentCount = constrain(value.toInt(), 2L, 16L);
       rotatingSegmentCount -= rotatingSegmentCount % 2;
-    } else if (type == "Fade Amount") {
-      fadeAmount = constrain(value.toInt(), 0L, 255L);
-    } else if (type == "Brightness") {
-      brightness = constrain(value.toInt(), 0L, 255L);
     } else if (type == "FPS Variability") {
       fpsVariability = 66 - constrain(value.toInt(), 0L, 66L);
-    } else if (type == "Twinkle Speed") {
-      twinkleSpeed = constrain(value.toInt(), 0L, 8L);
-    } else if (type == "Twinkle Density") {
-      twinkleDensity = constrain(value.toInt(), 0L, 8L);
     } else if (type == "Cool Like") {
       if (value == "true") {
         coolLikeIncandescentEn = 1;
@@ -361,53 +370,10 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       } else {
         autoSelectBackgroundColor = 0;
       }
-    } else if (type == "Aurora Speed") {
-      auroraSpeed = value.toInt();
-      if (auroraSpeed < 1) auroraSpeed = 1;
-      if (auroraSpeed > 20) auroraSpeed = 20;
-    } else if (type == "Aurora Intensity") {
-      auroraIntensity = value.toInt();
-      if (auroraIntensity < 50) auroraIntensity = 50;
-      if (auroraIntensity > 255) auroraIntensity = 255;
-    } else if (type == "Aurora Wave Count") {
-      auroraWaveCount = value.toInt();
-      if (auroraWaveCount < 1) auroraWaveCount = 1;
-      if (auroraWaveCount > 10) auroraWaveCount = 10;
-    } else if (type == "Aurora Color Range") {
-      auroraColorRange = value.toInt();
-      if (auroraColorRange < 20) auroraColorRange = 20;
-      if (auroraColorRange > 120) auroraColorRange = 120;
-    } else if (type == "Ring Speed") {
-      ringSpeed = value.toInt();
-      if (ringSpeed < 1) ringSpeed = 1;
-      if (ringSpeed > 30) ringSpeed = 30;
-    } else if (type == "Ring Intensity") {
-      ringIntensity = value.toInt();
-      if (ringIntensity < 0) ringIntensity = 0;
-      if (ringIntensity > 255) ringIntensity = 255;
     } else if (type == "Tree Taper Ratio") {
       treeTaperRatio = value.toFloat() / 100.0;
       if (treeTaperRatio < 0.1) treeTaperRatio = 0.1;
       if (treeTaperRatio > 1.0) treeTaperRatio = 1.0;
-      invalidateRingMap();
-    } else if (type == "Test Ring Number") {
-      testRingNumber = value.toInt();
-      if (testRingNumber < 0) testRingNumber = 0;
-      if (testRingNumber > 50) testRingNumber = 50;
-    } else if (type == "Bottom Ring LEDs") {
-      bottomRingLEDs = value.toInt();
-      if (bottomRingLEDs < 20) bottomRingLEDs = 20;
-      if (bottomRingLEDs > 150) bottomRingLEDs = 150;
-      invalidateRingMap();
-    } else if (type == "Middle Ring LEDs") {
-      middleRingLEDs = value.toInt();
-      if (middleRingLEDs < 5) middleRingLEDs = 5;
-      if (middleRingLEDs > 50) middleRingLEDs = 50;
-      invalidateRingMap();
-    } else if (type == "Top Ring LEDs") {
-      topRingLEDs = value.toInt();
-      if (topRingLEDs < 5) topRingLEDs = 5;
-      if (topRingLEDs > 50) topRingLEDs = 50;
       invalidateRingMap();
     } else if (type == "Top Zone Height") {
       topZoneHeight = value.toFloat() / 100.0;
@@ -419,18 +385,6 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       if (treeHeight < 24) treeHeight = 24;
       if (treeHeight > 120) treeHeight = 120;
       invalidateRingMap();
-    } else if (type == "Breathing Rate") {
-      breathingRate = value.toInt();
-      if (breathingRate < 1) breathingRate = 1;
-      if (breathingRate > 100) breathingRate = 100;
-    } else if (type == "Breathing Variability") {
-      breathingVariability = value.toInt();
-      if (breathingVariability < 0) breathingVariability = 0;
-      if (breathingVariability > 50) breathingVariability = 50;
-    } else if (type == "Breath Hold Time") {
-      breathHoldTime = value.toInt();
-      if (breathHoldTime < 0) breathHoldTime = 0;
-      if (breathHoldTime > 100) breathHoldTime = 100;
     } else if (type == "Audio Min Amplitude") {
       audioMinAmplitude = value.toFloat();
       if (audioMinAmplitude < 0) audioMinAmplitude = 0;
@@ -443,16 +397,6 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       audioSmoothing = value.toFloat() / 100.0;
       if (audioSmoothing < 0.0) audioSmoothing = 0.0;
       if (audioSmoothing > 1.0) audioSmoothing = 1.0;
-    } else if (type == "Audio Color Speed") {
-      audioColorSpeed = value.toInt();
-      if (audioColorSpeed < 1) audioColorSpeed = 1;
-      if (audioColorSpeed > 100) audioColorSpeed = 100;
-    } else if (type == "Shockwave Sensitivity") {
-      shockwaveSensitivity = constrain(value.toInt(), 0L, 100L);
-    } else if (type == "Audio Wave Speed") {
-      audioWaveSpeed = value.toInt();
-      if (audioWaveSpeed < 1) audioWaveSpeed = 1;
-      if (audioWaveSpeed > 100) audioWaveSpeed = 100;
     } else if (type == "Auto Brightness Enabled") {
       if (value == "true") {
         autoBrightnessEnabled = true;
@@ -520,20 +464,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                              String(getModeRotationSpeed(mode)) + "\"}");
       }
-    } else if (type == "Effect Intensity" || type == "Effect Background" ||
-               type == "Effect Turbulence" || type == "Effect Width" ||
-               type == "Effect Persistence" || type == "Effect Density" ||
-               type == "Effect Audio Sensitivity" || type == "Effect Direction") {
+    } else if (const LookControl* control = findLookControl(type)) {
       const int targetMode = effectTargetMode(jsonDoc);
-      const char *field = "intensity";
-      if (type == "Effect Background") field = "background";
-      else if (type == "Effect Turbulence") field = "turbulence";
-      else if (type == "Effect Width") field = "width";
-      else if (type == "Effect Persistence") field = "persistence";
-      else if (type == "Effect Density") field = "density";
-      else if (type == "Effect Audio Sensitivity") field = "audio";
-      else if (type == "Effect Direction") field = "direction";
-      setEffectField(targetMode, field, value.toInt(), persist);
+      setEffectField(targetMode, control->field, value.toInt(), persist);
       if (persist && targetMode == mode)
         sendEffectLook(mode);
     }
