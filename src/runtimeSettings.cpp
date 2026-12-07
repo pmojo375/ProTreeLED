@@ -1,6 +1,14 @@
 #include "runtimeSettings.h"
 #include "effectModes.h"
+#ifdef TREE_SETTINGS_HOST_TEST
+#include <mutex>
+using portMUX_TYPE = std::mutex;
+#define portMUX_INITIALIZER_UNLOCKED {}
+#define portENTER_CRITICAL(p) (p)->lock()
+#define portEXIT_CRITICAL(p) (p)->unlock()
+#else
 #include <Arduino.h>
+#endif
 #include <math.h>
 
 namespace RuntimeSettings {
