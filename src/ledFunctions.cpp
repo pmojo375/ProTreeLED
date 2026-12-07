@@ -53,9 +53,6 @@ int breathingVariability = 10; // Random variation in timing (0-50)
 int breathHoldTime = 20; // Time to hold at peak brightness (0-100, higher = longer hold)
 
 // Audio Visualization Parameters
-float audioMinAmplitude = 80.0; // Minimum amplitude threshold
-float audioMaxAmplitude = 1500.0; // Maximum amplitude threshold
-float audioSmoothing = 0.7; // Smoothing factor (0.0-1.0, higher = more smoothing)
 int audioColorSpeed = 30; // Color shift speed for mode 20 (1-100)
 int shockwaveSensitivity = 35;
 int audioWaveSpeed = 50; // Wave speed multiplier for mode 20 (1-100)
@@ -74,13 +71,9 @@ CRGB color3 = CRGB::Blue;
 CRGB color4 = CRGB::WhiteSmoke;
 
 // Default Parameters
-int fpsVariability = 0;
-int fps = 30;
 bool inc_gHueState = false;
 uint8_t fadeAmount = 16;
-int mode = 0;
 bool setBrightness = false;
-uint8_t brightness = 255;
 CRGBPalette16 gCurrentPalette = RainbowColors_p;
 CRGBPalette16 gTargetPalette = RainbowColors_p;
 int startRange = 0;
