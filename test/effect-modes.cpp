@@ -1,8 +1,18 @@
 #include "effectModes.h"
 #include <cassert>
+#include <cstring>
 int main() {
   static_assert(EffectModes::kCount == 38, "stable mode IDs");
   static_assert(EffectModes::kLegacySpatialSettingsCount == 35, "preserve flash layout");
+  for (int id = 0; id < EffectModes::kCount; ++id) {
+    const auto& d = EffectModes::descriptors[id];
+    assert(d.name && std::strlen(d.name) > 0);
+    assert((d.mapping == EffectModes::Mapping::Required) == EffectModes::spatial(id));
+    if (d.fallback != EffectModes::Fallback::Standard)
+      assert(d.mapping == EffectModes::Mapping::Optional);
+    for (int j = 0; j < id; ++j)
+      assert(std::strcmp(d.name, EffectModes::descriptors[j].name) != 0);
+  }
   for (int id = -1; id <= 38; ++id) {
     assert(EffectModes::valid(id) == (id >= 0 && id <= 37));
     assert(EffectModes::spatial(id) == (id >= 25 && id <= 34));
