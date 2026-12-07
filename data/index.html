@@ -50,6 +50,13 @@
     .setting-value, #micRMSValue, .hex { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
     .setting-value { background: #2a3b31; border-radius: .35rem; padding: .05rem .5rem; }
     input[type=range] { width: 100%; margin: 0; height: 36px; display: block; }
+    .slider-gesture { position: relative; }
+    .slider-touch-target { position: absolute; inset: 0; z-index: 1; pointer-events: none; touch-action: pan-y pinch-zoom; }
+    @media (any-pointer: coarse) {
+      .slider-touch-target { pointer-events: auto; }
+      .slider-gesture input[type=range] { pointer-events: none; }
+    }
+
     input[type=checkbox] { width: 1.25rem; height: 1.25rem; }
     .toggle { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
     #locationSource[data-state="active"] { color: var(--accent); }
@@ -1013,6 +1020,73 @@
       let mask=0;document.querySelectorAll('[data-lab-bit]:checked').forEach(x=>mask|=Number(x.dataset.labBit));
       byId('labLayers').value=mask;send('Lab Layers',String(mask));
     }));
+    // Native touch range inputs can change value before the browser knows
+    // whether the user is scrolling. Intercept touches on a separate surface.
+    function sliderGestureAxis(dx, dy) {
+      const x = Math.abs(dx), y = Math.abs(dy);
+      if (x >= 10 && x >= 1.5 * y) return 'horizontal';
+      if (y >= 8) return 'vertical';
+      return 'pending';
+    }
+
+    function installSliderGestures(field) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'slider-gesture';
+      field.before(wrapper);
+      wrapper.append(field);
+      const surface = document.createElement('div');
+      surface.className = 'slider-touch-target';
+      surface.setAttribute('aria-hidden', 'true');
+      wrapper.append(surface);
+      let gesture = null;
+
+      function update(value) {
+        const previous = field.value;
+        // Native input applies its own min/max and step constraints.
+        field.value = String(value);
+        if (field.value !== previous)
+          field.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+
+      surface.addEventListener('pointerdown', event => {
+        if (gesture || controls.disabled || field.disabled || !event.isPrimary || event.button !== 0) return;
+        const rect = field.getBoundingClientRect();
+        const minimum = Number(field.min || 0), maximum = Number(field.max || 100);
+        const mouse = event.pointerType === 'mouse';
+        gesture = {id: event.pointerId, x: event.clientX, y: event.clientY,
+          start: field.valueAsNumber, minimum, maximum,
+          width: Math.max(1, rect.width - 16), initial: field.value,
+          axis: mouse ? 'horizontal' : 'pending'};
+        surface.setPointerCapture(event.pointerId);
+        if (mouse) {
+          field.focus({preventScroll: true});
+          update(minimum + (maximum - minimum) *
+            (event.clientX - rect.left - 8) / gesture.width);
+          gesture.start = field.valueAsNumber;
+          event.preventDefault();
+        }
+      });
+      surface.addEventListener('pointermove', event => {
+        if (!gesture || gesture.id !== event.pointerId) return;
+        const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+        if (gesture.axis === 'pending') gesture.axis = sliderGestureAxis(dx, dy);
+        if (gesture.axis !== 'horizontal') return;
+        update(gesture.start + dx / gesture.width * (gesture.maximum - gesture.minimum));
+      });
+      function finish(event) {
+        if (!gesture || gesture.id !== event.pointerId) return;
+        const previous = gesture;
+        gesture = null;
+        if (previous.axis === 'horizontal' && previous.initial !== field.value)
+          field.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+      surface.addEventListener('pointerup', finish);
+      surface.addEventListener('pointercancel', finish);
+      surface.addEventListener('lostpointercapture', finish);
+    }
+    for (const field of controls.querySelectorAll('input[type=range]'))
+      installSliderGestures(field);
+
     showMode(byId('mode').value);
     connect();
     refreshEffectMetadata();
