@@ -25,12 +25,13 @@ void captureAudio() {
   static int32_t words[SAMPLES];
   size_t bytes = 0;
   esp_err_t err = i2s_read(I2S_NUM_0, words, sizeof(words), &bytes, pdMS_TO_TICKS(45));
-  const int selected = mode;
+  const int selected = RuntimeSettings::frame().mode;
+  const auto settings = RuntimeSettings::audio();
   bool chartOpen = ws_chart.count() > 0;
   const unsigned count = err == ESP_OK ? bytes / sizeof(words[0]) : 0;
   if (labEngine.load()) feedAudioLab(words, count);
   const AudioFrame& frame = analysis.update(words, count,
-      selected == 19 || selected == 20 || selected == 22 || selected == 29 || (selected >= 35 && selected <= 37) || chartOpen, audioMinAmplitude, audioMaxAmplitude, audioSmoothing);
+      selected == 19 || selected == 20 || selected == 22 || selected == 29 || EffectModes::audioLab(selected) || chartOpen, settings.minimum, settings.maximum, settings.smoothing);
   portENTER_CRITICAL(&audioLock);
   published = frame;
   portEXIT_CRITICAL(&audioLock);

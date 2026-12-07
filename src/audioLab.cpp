@@ -110,7 +110,7 @@ void feedAudioLab(const int32_t* words, unsigned count) {
   if (!nativeAudio || !words || !count) return;
   if (count > SAMPLES) count = SAMPLES;
   fl::i16 samples[SAMPLES];
-  makeDetectorSamples(words, samples, count, audioMaxAmplitude);
+  makeDetectorSamples(words, samples, count, RuntimeSettings::audio().maximum);
   nativeAudio->update(fl::audio::Sample(fl::span<const fl::i16>(samples, count), millis()));
 }
 
@@ -149,7 +149,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   motion.phase = fmodf(motion.phase + dt * speed * .28f, 1.f);
   for (BeatRing& ring : motion.rings) ring.height = fminf(2.f, ring.height + dt * speed * 1.4f);
   // Gate detector events with the same microphone floor used by the meter.
-  if (audio.rms <= audioMinAmplitude) hits = 0;
+  if (audio.rms <= RuntimeSettings::audio().minimum) hits = 0;
   if (reactor) {
     hits &= layers;
     if (influence == 0) hits = 0;

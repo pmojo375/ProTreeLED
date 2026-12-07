@@ -117,9 +117,9 @@ struct NumericControl {
 #define NUMERIC_CONTROL(KEY, VAR, LO, HI, AFTER) \
   {KEY, []() -> int { return VAR; }, [](long v) { VAR = constrain(v, long(LO), long(HI)); AFTER; }}
 const NumericControl numericControls[] = {
-  NUMERIC_CONTROL("FPS", fps, 1, 66, (void)0),
+  {"FPS", []() -> int { return RuntimeSettings::frame().fps; }, [](long v) { RuntimeSettings::setFps(constrain(v, 1L, 66L)); }},
   NUMERIC_CONTROL("Fade Amount", fadeAmount, 0, 255, (void)0),
-  NUMERIC_CONTROL("Brightness", brightness, 0, 255, (void)0),
+  {"Brightness", []() -> int { return RuntimeSettings::frame().brightness; }, [](long v) { RuntimeSettings::setBrightness(constrain(v, 0L, 255L)); }},
   NUMERIC_CONTROL("Twinkle Speed", twinkleSpeed, 0, 8, (void)0),
   NUMERIC_CONTROL("Twinkle Density", twinkleDensity, 0, 8, (void)0),
   NUMERIC_CONTROL("Aurora Speed", auroraSpeed, 1, 20, (void)0),
@@ -183,7 +183,7 @@ void sendEffectLook(int m, AsyncWebSocketClient *client = nullptr) {
   }
 }
 int effectTargetMode(JsonDocument& jsonDoc) {
-  return jsonDoc["mode"].isNull() ? mode : jsonDoc["mode"].as<int>();
+  return jsonDoc["mode"].isNull() ? RuntimeSettings::frame().mode : jsonDoc["mode"].as<int>();
 }
 } // namespace
 
@@ -193,6 +193,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                              void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
     Serial.println("WebSocket client connected");
+    const auto frameSettings = RuntimeSettings::frame();
+    const auto audioSettings = RuntimeSettings::audio();
+    const int mode = frameSettings.mode;
     client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
     client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngineChoice.load()) + "\"}");
     for (const auto& setting : reactorMix) {
@@ -220,7 +223,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                          CRGBToHex(color4) + "\"}");
     client->text("{\"type\":\"Segment Count\",\"value\":\"" + String(rotatingSegmentCount) + "\"}");
     client->text("{\"type\":\"FPS Variability\",\"value\":\"" +
-                         String(fpsVariability) + "\"}");
+                         String(frameSettings.fpsVariability) + "\"}");
     client->text("{\"type\":\"Cool Like\",\"value\":\"" +
                          String(coolLikeIncandescentEn) + "\"}");
     client->text("{\"type\":\"Auto Bg\",\"value\":\"" +
@@ -238,11 +241,11 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     client->text("{\"type\":\"Top Zone Height\",\"value\":\"" +
                          String((int)(topZoneHeight * 100)) + "\"}");
     client->text("{\"type\":\"Audio Min Amplitude\",\"value\":\"" +
-                         String((int)audioMinAmplitude) + "\"}");
+                         String((int)audioSettings.minimum) + "\"}");
     client->text("{\"type\":\"Audio Max Amplitude\",\"value\":\"" +
-                         String((int)audioMaxAmplitude) + "\"}");
+                         String((int)audioSettings.maximum) + "\"}");
     client->text("{\"type\":\"Audio Smoothing\",\"value\":\"" +
-                         String((int)(audioSmoothing * 100)) + "\"}");
+                         String((int)(audioSettings.smoothing * 100)) + "\"}");
     client->text("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
                          String(autoBrightnessEnabled ? "true" : "false") + "\"}");
     client->text("{\"type\":\"Auto Brightness Min Brightness\",\"value\":\"" +
@@ -270,6 +273,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     String type = jsonDoc["type"];    // Get the type of message
     String value = jsonDoc["value"];  // Get the value
+    int mode = RuntimeSettings::frame().mode;
     const bool persist = jsonDoc["persist"].isNull() || jsonDoc["persist"].as<bool>();
 
     if (persist) {
@@ -301,6 +305,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       labSpeed.store(constrain(value.toInt(),1L,100L));
     } else if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, long(EffectModes::kCount - 1));
+      RuntimeSettings::setMode(mode);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
@@ -357,7 +362,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       rotatingSegmentCount = constrain(value.toInt(), 2L, 16L);
       rotatingSegmentCount -= rotatingSegmentCount % 2;
     } else if (type == "FPS Variability") {
-      fpsVariability = 66 - constrain(value.toInt(), 0L, 66L);
+      RuntimeSettings::setFpsVariability(66 - constrain(value.toInt(), 0L, 66L));
     } else if (type == "Cool Like") {
       if (value == "true") {
         coolLikeIncandescentEn = 1;
@@ -386,17 +391,11 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       if (treeHeight > 120) treeHeight = 120;
       invalidateRingMap();
     } else if (type == "Audio Min Amplitude") {
-      audioMinAmplitude = value.toFloat();
-      if (audioMinAmplitude < 0) audioMinAmplitude = 0;
-      if (audioMinAmplitude > 1000000) audioMinAmplitude = 1000000;
+      RuntimeSettings::setAudioMinimum(value.toFloat());
     } else if (type == "Audio Max Amplitude") {
-      audioMaxAmplitude = value.toFloat();
-      if (audioMaxAmplitude < 1) audioMaxAmplitude = 1;
-      if (audioMaxAmplitude > 8388607) audioMaxAmplitude = 8388607;
+      RuntimeSettings::setAudioMaximum(value.toFloat());
     } else if (type == "Audio Smoothing") {
-      audioSmoothing = value.toFloat() / 100.0;
-      if (audioSmoothing < 0.0) audioSmoothing = 0.0;
-      if (audioSmoothing > 1.0) audioSmoothing = 1.0;
+      RuntimeSettings::setAudioSmoothing(value.toFloat() / 100.0f);
     } else if (type == "Auto Brightness Enabled") {
       if (value == "true") {
         autoBrightnessEnabled = true;
