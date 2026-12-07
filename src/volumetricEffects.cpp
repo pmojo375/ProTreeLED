@@ -43,7 +43,7 @@ void VolumetricEffects::advance(int mode,float seconds,float speed,float directi
     const int next=int(time/cycle);
     if(next!=strike) {
       strike=next;
-      float a=heading+random()*tau;
+      float a=(random()-.5f)*1.6f;
       for(int i=0;i<9;++i) {
         const float y=1.f-i/8.f;
         a+=(random()-.5f)*1.5f*turbulence;
@@ -78,7 +78,7 @@ SpatialLevels VolumetricEffects::sample(const SpatialPoint& p) const {
     second=Animation::smoothPulse(depth,.045f*width);
   } else if(selected==40) {
     // Inward spiral followed by an outward pulse, projected onto the tree surface.
-    const float cycle=phase*.42f-floorf(phase*.42f);
+    const float cycle=time*.42f-floorf(time*.42f);
     const float distance=fabsf(y-.48f);
     const float spiral=remainderf(a+distance*14.f-phase*3.f,tau);
     const float front=cycle<.72f?.55f*(1.f-cycle/.72f):.55f*(cycle-.72f)/.28f;
@@ -90,7 +90,8 @@ SpatialLevels VolumetricEffects::sample(const SpatialPoint& p) const {
     const float f=row-i;
     const float bx=bolt[i]+f*(bolt[i+1]-bolt[i]);
     const float bz=boltZ[i]+f*(boltZ[i+1]-boltZ[i]);
-    first=Animation::smoothPulse(hypotf(x-bx,z-bz),.11f*width)*flash;
+    const float c=cosf(heading), sn=sinf(heading);
+    first=Animation::smoothPulse(hypotf(x-(bx*c-bz*sn),z-(bx*sn+bz*c)),.11f*width)*flash;
     second=.22f*flash;
   }
   return {uint8_t(255*Animation::clamp01(first)),uint8_t(255*Animation::clamp01(second))};
