@@ -111,18 +111,21 @@ inline uint16_t angleOffset16(float degrees) {
 // Rotate a valid point around the vertical Y axis. Used both to align raw map
 // coordinates into the user frame (global offset) and to orient per-mode
 // patterns in that frame (+degrees moves features Front -> Right -> Back -> Left).
-inline SpatialPoint rotatePoint(const SpatialPoint &p, float degrees) {
+inline SpatialPoint rotatePointPrepared(const SpatialPoint &p, float degrees, float c, float s) {
   if (!p.valid() || degrees == 0.0f)
     return p;
   SpatialPoint out = p;
-  const float rad = degrees * kDegToRad;
-  const float c = cosf(rad), s = sinf(rad);
   const float rx = p.x * c - p.z * s;
   const float rz = p.x * s + p.z * c;
   out.x = int16_t(fmaxf(-32767.0f, fminf(32767.0f, lroundf(rx))));
   out.z = int16_t(fmaxf(-32767.0f, fminf(32767.0f, lroundf(rz))));
   out.angle = uint16_t(int32_t(p.angle) + int32_t(lroundf(degrees * kDegToAngle16)));
   return out;
+}
+
+inline SpatialPoint rotatePoint(const SpatialPoint &p, float degrees) {
+  const float rad = degrees * kDegToRad;
+  return rotatePointPrepared(p, degrees, cosf(rad), sinf(rad));
 }
 
 struct RotationTracker {
