@@ -18,3 +18,6 @@ c++ -std=c++11 -O2 -Isrc test/spatial-effects.cpp src/spatialEffects.cpp -o "$tm
 
 c++ -std=c++11 -O2 -Isrc test/effect-modes.cpp -o "$tmp/modes"
 "$tmp/modes"
+
+c++ -std=c++11 -O2 -pthread -DTREE_SETTINGS_HOST_TEST -Isrc test/runtime-settings.cpp src/runtimeSettings.cpp -o "$tmp/settings"
+"$tmp/settings"
