@@ -32,3 +32,6 @@ node --test test/slider-gestures.test.cjs
 
 c++ -std=c++11 -O2 -Isrc test/effect-motion.cpp -o "$tmp/motion"
 "$tmp/motion"
+
+c++ -std=c++11 -O2 -Isrc test/volumetric-effects.cpp src/volumetricEffects.cpp -o "$tmp/volume"
+"$tmp/volume"

@@ -1,9 +1,10 @@
 #pragma once
 namespace EffectModes {
-constexpr int kCount = 38;
+constexpr int kCount = 43;
 constexpr int kLegacySpatialSettingsCount = 35;
 constexpr bool valid(int id) { return id >= 0 && id < kCount; }
-constexpr bool spatial(int id) { return id >= 25 && id <= 34; }
+constexpr bool spatial(int id) { return (id >= 25 && id <= 34) || (id >= 38 && id <= 42); }
+constexpr bool volumetric(int id) { return id >= 38 && id <= 42; }
 constexpr bool audioLab(int id) { return id >= 35 && id <= 37; }
 constexpr bool needsRingMap(int id) { return (id >= 10 && id <= 16) || (id >= 21 && id <= 24); }
 constexpr bool supportsBackgroundOverlay(int id) { return (id >= 9 && id <= 13) || id == 15 || (id >= 17 && id <= 22); }
@@ -50,6 +51,11 @@ constexpr Descriptor descriptors[] = {
   {"Audio Playground", Mapping::Optional, Fallback::Standard}, // 35
   {"Music Reactor", Mapping::Optional, Fallback::Standard}, // 36
   {"Spectrum Aurora", Mapping::Optional, Fallback::Standard}, // 37
+  {"Orbital Energy", Mapping::Required, Fallback::Standard}, // 38
+  {"Liquid Fill", Mapping::Required, Fallback::Standard}, // 39
+  {"Gravity Well", Mapping::Required, Fallback::Standard}, // 40
+  {"Lightning Storm", Mapping::Required, Fallback::Standard}, // 41
+  {"Lava Lamp", Mapping::Required, Fallback::Standard}, // 42
 };
 static_assert(sizeof(descriptors)/sizeof(descriptors[0]) == kCount, "Every effect needs metadata");
 }

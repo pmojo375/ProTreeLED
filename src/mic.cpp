@@ -31,7 +31,7 @@ void captureAudio() {
   const unsigned count = err == ESP_OK ? bytes / sizeof(words[0]) : 0;
   if (labEngine.load()) feedAudioLab(words, count);
   const AudioFrame& frame = analysis.update(words, count,
-      selected == 19 || selected == 20 || selected == 22 || selected == 29 || EffectModes::audioLab(selected) || chartOpen, settings.minimum, settings.maximum, settings.smoothing);
+      selected == 19 || selected == 20 || selected == 22 || selected == 29 || selected == 39 || EffectModes::audioLab(selected) || chartOpen, settings.minimum, settings.maximum, settings.smoothing);
   portENTER_CRITICAL(&audioLock);
   published = frame;
   portEXIT_CRITICAL(&audioLock);

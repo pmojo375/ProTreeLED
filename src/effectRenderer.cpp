@@ -190,6 +190,11 @@ constexpr RenderFn renderers[] = {
   renderMusicLab, // 35
   renderMusicLab, // 36
   renderMusicLab, // 37
+  renderMapped, // 38 Orbital Energy
+  renderMapped, // 39 Liquid Fill
+  renderMapped, // 40 Gravity Well
+  renderMapped, // 41 Lightning Storm
+  renderMapped, // 42 Lava Lamp
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
               "Every effect must have a renderer");
