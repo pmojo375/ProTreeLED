@@ -15,3 +15,6 @@ c++ -std=c++11 -O2 -Isrc test/spatial-codec.cpp -o "$tmp/codec"
 "$tmp/codec" "$tmp/fixture"
 c++ -std=c++11 -O2 -Isrc test/spatial-effects.cpp src/spatialEffects.cpp -o "$tmp/effects"
 "$tmp/effects"
+
+c++ -std=c++11 -O2 -Isrc test/effect-modes.cpp -o "$tmp/modes"
+"$tmp/modes"

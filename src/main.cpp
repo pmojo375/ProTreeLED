@@ -33,7 +33,7 @@ void ledControlTask(void *parameter) {
     lastFrame = now;
     const int selected = mode;
     interval = 1000 / (fps + random16(fpsVariability));
-    if ((selected >= 10 && selected <= 16) || (selected >= 21 && selected <= 24)) prepareRingMap();
+    if (EffectModes::needsRingMap(selected)) prepareRingMap();
     const AudioFrame audio = latestAudio();
     FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
 
@@ -49,7 +49,7 @@ void ledControlTask(void *parameter) {
     previousMode = selected;
     if (captureEffectPreview(FastLED.getBrightness(), millis())) FastLED.setBrightness(0);
     FastLED.show();
-    if (selected >= 25 && selected <= 34) recordSpatialFrame(micros() - renderStart);
+    if (EffectModes::spatial(selected)) recordSpatialFrame(micros() - renderStart);
     vTaskDelay(1);
   }
 }

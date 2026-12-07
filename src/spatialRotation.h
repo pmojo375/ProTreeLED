@@ -1,11 +1,13 @@
 #pragma once
 #include "spatialEffects.h"
+#include "effectModes.h"
 #include <math.h>
 #include <stdint.h>
 
 namespace SpatialRotation {
 
-constexpr int kNumModes = 35;
+// Persisted spatial preference layout; not the total effect count.
+constexpr int kNumModes = EffectModes::kLegacySpatialSettingsCount;
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
 constexpr float kDegToAngle16 = 65536.0f / 360.0f;
 
