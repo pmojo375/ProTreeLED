@@ -281,7 +281,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Lab Speed") {
       labSpeed.store(constrain(value.toInt(),1L,100L));
     } else if (type == "Mode") {
-      mode = constrain(value.toInt(), 0L, 37L);
+      mode = constrain(value.toInt(), 0L, long(EffectModes::kCount - 1));
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
