@@ -502,6 +502,29 @@ void setupWebSockets() {
   });
   server.addHandler(&ws_logs);
 
+  // Metadata is requested only by the controller page, never during rendering.
+  server.on("/effect-metadata", HTTP_GET, [](AsyncWebServerRequest* request) {
+    JsonDocument doc;
+    JsonArray effects = doc.to<JsonArray>();
+    for (int id = 0; id < EffectModes::kCount; ++id) {
+      const auto& descriptor = EffectModes::descriptors[id];
+      JsonObject effect = effects.add<JsonObject>();
+      effect["id"] = id;
+      effect["name"] = descriptor.name;
+      effect["mapping"] = descriptor.mapping == EffectModes::Mapping::Required ? "required" :
+                          descriptor.mapping == EffectModes::Mapping::Optional ? "optional" : "none";
+      effect["fallback"] = descriptor.fallback == EffectModes::Fallback::Ring ? "ring" :
+                           descriptor.fallback == EffectModes::Fallback::Side ? "side" : "standard";
+      effect["rotation"] = SpatialRotation::modeSupportsRotation(id);
+      effect["direction"] = SpatialRotation::modeSupportsDirection(id);
+    }
+    String json;
+    serializeJson(doc, json);
+    auto* response = request->beginResponse(200, "application/json", json);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+
   server.on("/preview", HTTP_GET, [](AsyncWebServerRequest *r) {
     r->send(LittleFS, "/preview.html", "text/html");
   });
