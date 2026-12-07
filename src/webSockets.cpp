@@ -154,20 +154,33 @@ bool applyNumericControl(const String& key, const String& value) {
   return false;
 }
 
+struct LookControl {
+  const char* key;
+  const char* field;
+  int (*read)(const EffectLook&);
+};
+const LookControl lookControls[] = {
+  {"Effect Intensity", "intensity", [](const EffectLook& look) -> int { return look.intensity; }},
+  {"Effect Background", "background", [](const EffectLook& look) -> int { return look.background; }},
+  {"Effect Turbulence", "turbulence", [](const EffectLook& look) -> int { return look.turbulence; }},
+  {"Effect Width", "width", [](const EffectLook& look) -> int { return look.width; }},
+  {"Effect Persistence", "persistence", [](const EffectLook& look) -> int { return look.persistence; }},
+  {"Effect Density", "density", [](const EffectLook& look) -> int { return look.density; }},
+  {"Effect Audio Sensitivity", "audio", [](const EffectLook& look) -> int { return look.audio; }},
+  {"Effect Direction", "direction", [](const EffectLook& look) -> int { return look.direction; }},
+};
+const LookControl* findLookControl(const String& key) {
+  for (const auto& control : lookControls)
+    if (key == control.key) return &control;
+  return nullptr;
+}
 void sendEffectLook(int m, AsyncWebSocketClient *client = nullptr) {
   const EffectLook look = getEffectLook(m);
-  auto send = [&](const String &message) {
+  for (const auto& control : lookControls) {
+    const String message = String("{\"type\":\"") + control.key + "\",\"value\":\"" + String(control.read(look)) + "\"}";
     if (client) client->text(message);
     else sendMessageToClients(message);
-  };
-  send("{\"type\":\"Effect Intensity\",\"value\":\"" + String(look.intensity) + "\"}");
-  send("{\"type\":\"Effect Background\",\"value\":\"" + String(look.background) + "\"}");
-  send("{\"type\":\"Effect Turbulence\",\"value\":\"" + String(look.turbulence) + "\"}");
-  send("{\"type\":\"Effect Width\",\"value\":\"" + String(look.width) + "\"}");
-  send("{\"type\":\"Effect Persistence\",\"value\":\"" + String(look.persistence) + "\"}");
-  send("{\"type\":\"Effect Density\",\"value\":\"" + String(look.density) + "\"}");
-  send("{\"type\":\"Effect Audio Sensitivity\",\"value\":\"" + String(look.audio) + "\"}");
-  send("{\"type\":\"Effect Direction\",\"value\":\"" + String(int(look.direction)) + "\"}");
+  }
 }
 int effectTargetMode(JsonDocument& jsonDoc) {
   return jsonDoc["mode"].isNull() ? mode : jsonDoc["mode"].as<int>();
@@ -451,20 +464,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         sendMessageToClients("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
                              String(getModeRotationSpeed(mode)) + "\"}");
       }
-    } else if (type == "Effect Intensity" || type == "Effect Background" ||
-               type == "Effect Turbulence" || type == "Effect Width" ||
-               type == "Effect Persistence" || type == "Effect Density" ||
-               type == "Effect Audio Sensitivity" || type == "Effect Direction") {
+    } else if (const LookControl* control = findLookControl(type)) {
       const int targetMode = effectTargetMode(jsonDoc);
-      const char *field = "intensity";
-      if (type == "Effect Background") field = "background";
-      else if (type == "Effect Turbulence") field = "turbulence";
-      else if (type == "Effect Width") field = "width";
-      else if (type == "Effect Persistence") field = "persistence";
-      else if (type == "Effect Density") field = "density";
-      else if (type == "Effect Audio Sensitivity") field = "audio";
-      else if (type == "Effect Direction") field = "direction";
-      setEffectField(targetMode, field, value.toInt(), persist);
+      setEffectField(targetMode, control->field, value.toInt(), persist);
       if (persist && targetMode == mode)
         sendEffectLook(mode);
     }
