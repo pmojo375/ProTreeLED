@@ -6,6 +6,7 @@
 
 #include "audioAnalysis.h"
 #include "effectModes.h"
+#include "runtimeSettings.h"
 
 #ifndef NUM_LEDS
 #define NUM_LEDS 500
@@ -56,9 +57,6 @@ extern int breathingVariability; // Random variation in timing (0-50)
 extern int breathHoldTime; // Time to hold at peak brightness (0-100)
 
 // Audio Visualization Parameters
-extern float audioMinAmplitude; // Minimum amplitude threshold for audio modes
-extern float audioMaxAmplitude; // Maximum amplitude threshold for audio modes
-extern float audioSmoothing; // Smoothing factor (0.0-1.0, higher = more smoothing)
 extern int audioColorSpeed; // Color shift speed for mode 20 (1-100)
 extern int shockwaveSensitivity;
 extern int audioWaveSpeed; // Wave speed multiplier for mode 20 (1-100)
@@ -77,13 +75,9 @@ extern CRGB color3;
 extern CRGB color4;
 
 // Default Parameters
-extern int fpsVariability;
-extern int fps;
 extern bool inc_gHueState;
 extern uint8_t fadeAmount;
-extern int mode;
 extern bool setBrightness;
-extern uint8_t brightness;
 
 void Fire2012WithPalette(uint32_t elapsedMs = 33, bool entering = false);
 
