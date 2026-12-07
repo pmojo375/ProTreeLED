@@ -46,6 +46,7 @@ void ledControlTask(void *parameter) {
     }
     uint32_t renderStart = micros();
     const bool entering = previousMode != selected;
+    refreshRenderMap();
     renderEffect(selected, audio, elapsed, entering);
     previousMode = selected;
     if (captureEffectPreview(FastLED.getBrightness(), millis())) FastLED.setBrightness(0);
