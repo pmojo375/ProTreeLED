@@ -1,0 +1,26 @@
+#pragma once
+#include <stdint.h>
+
+namespace RuntimeSettings {
+struct Frame {
+  int mode;
+  int fps;
+  int fpsVariability;
+  uint8_t brightness;
+};
+struct Audio {
+  float minimum;
+  float maximum;
+  float smoothing;
+};
+
+Frame frame();
+Audio audio();
+void setMode(int value);
+void setFps(int value);
+void setFpsVariability(int value);
+void setBrightness(int value);
+void setAudioMinimum(float value);
+void setAudioMaximum(float value);
+void setAudioSmoothing(float value);
+}
