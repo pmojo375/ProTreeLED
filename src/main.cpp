@@ -31,14 +31,15 @@ void ledControlTask(void *parameter) {
       continue;
     }
     lastFrame = now;
-    const int selected = mode;
-    interval = 1000 / (fps + random16(fpsVariability));
+    const auto settings = RuntimeSettings::frame();
+    const int selected = settings.mode;
+    interval = 1000 / (settings.fps + random16(settings.fpsVariability));
     if (EffectModes::needsRingMap(selected)) prepareRingMap();
     const AudioFrame audio = latestAudio();
-    FastLED.setBrightness(calculateAutoBrightness(brightness, audio.rms));
+    FastLED.setBrightness(calculateAutoBrightness(settings.brightness, audio.rms));
 
     if (previewCalibration()) {
-      FastLED.setBrightness(brightness);
+      FastLED.setBrightness(settings.brightness);
       FastLED.show();
       vTaskDelay(1);
       continue;
