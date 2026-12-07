@@ -13,8 +13,7 @@ struct RenderFrame {
 };
 using RenderFn = void (*)(const RenderFrame&);
 
-void renderMode0(const RenderFrame& frame) {
-
+void renderGlitter(const RenderFrame& frame) {
     const EffectLook look = getEffectLook(0);
     CRGB sparkA = color2, sparkB = color3, sparkC = color4, bg = color1;
     sparkA.nscale8(look.intensity);
@@ -31,28 +30,23 @@ void renderMode0(const RenderFrame& frame) {
       fadeTowardColor(leds, NUM_LEDS, bg, fade);
 }
 
-void renderMode1(const RenderFrame& frame) {
-
+void renderColorWaves(const RenderFrame& frame) {
     colorWaves(inc_gHueState, frame.elapsed);
 }
 
-void renderMode2(const RenderFrame& frame) {
-
+void renderStars(const RenderFrame& frame) {
     twinklingStars(color1, frame.elapsed);
 }
 
-void renderMode3(const RenderFrame& frame) {
-
+void renderCandyCane(const RenderFrame& frame) {
     candyCane(color1, color2, frame.elapsed, frame.entering);
 }
 
-void renderMode4(const RenderFrame& frame) {
-
+void renderRisingSparkles(const RenderFrame& frame) {
     risingSparklesEffect(frame.elapsed, frame.entering);
 }
 
-void renderMode5(const RenderFrame& frame) {
-
+void renderTwinkleFox(const RenderFrame& frame) {
     EVERY_N_SECONDS(SECONDS_PER_PALETTE) {
       chooseNextColorPalette(gTargetPalette);
     }
@@ -64,14 +58,12 @@ void renderMode5(const RenderFrame& frame) {
     drawTwinkles(leds);
 }
 
-void renderMode6(const RenderFrame& frame) {
-
+void renderFire(const RenderFrame& frame) {
     random16_add_entropy(random());
     Fire2012WithPalette(frame.elapsed, frame.entering);  // run simulation frame, using palette colors
 }
 
-void renderMode7(const RenderFrame& frame) {
-
+void renderRange(const RenderFrame& frame) {
     // Illuminate the half-open range [start, end).
     fill_solid(leds, NUM_LEDS, CRGB::Black);
 
@@ -84,138 +76,120 @@ void renderMode7(const RenderFrame& frame) {
     }
 }
 
-void renderMode8(const RenderFrame& frame) {
-
+void renderGroups(const RenderFrame& frame) {
     drawGroups();
 }
 
-void renderMode9(const RenderFrame& frame) {
-
+void renderAurora(const RenderFrame& frame) {
     auroraBorealis(frame.elapsed, frame.entering);
 }
 
-void renderMode10(const RenderFrame& frame) {
-
+void renderSpiralRings(const RenderFrame& frame) {
     spiralRings(frame.elapsed, frame.entering);
 }
 
-void renderMode11(const RenderFrame& frame) {
-
+void renderExpandingRings(const RenderFrame& frame) {
     expandingRings(frame.elapsed, frame.entering);
 }
 
-void renderMode12(const RenderFrame& frame) {
-
+void renderChasingRings(const RenderFrame& frame) {
     chasingRings(frame.elapsed, frame.entering);
 }
 
-void renderMode13(const RenderFrame& frame) {
-
+void renderGradientRings(const RenderFrame& frame) {
     gradientRings(frame.elapsed, frame.entering);
 }
 
-void renderMode14(const RenderFrame& frame) {
-
+void renderTwinklingRings(const RenderFrame& frame) {
     twinklingRings();
 }
 
-void renderMode15(const RenderFrame& frame) {
-
+void renderWaveRings(const RenderFrame& frame) {
     waveRings(frame.elapsed, frame.entering);
 }
 
-void renderMode16(const RenderFrame& frame) {
-
+void renderRingTest(const RenderFrame& frame) {
     singleRingTest();
 }
 
-void renderMode17(const RenderFrame& frame) {
-
+void renderBreathing(const RenderFrame& frame) {
     breathingEffect(frame.elapsed);
 }
 
-void renderMode18(const RenderFrame& frame) {
-
+void renderAmplitude(const RenderFrame& frame) {
     // Audio amplitude visualization
     audioAmplitudeEffect(frame.audio);
 }
 
-void renderMode19(const RenderFrame& frame) {
-
+void renderEqualizer(const RenderFrame& frame) {
     // FFT equalizer visualization
     fftEqualizerEffect(frame.audio, frame.elapsed, frame.entering);
 }
 
-void renderMode20(const RenderFrame& frame) {
-
+void renderSpectrum(const RenderFrame& frame) {
     // Spectrum waves across bass, midrange and treble regions
     audioColorSpectrumEffect(frame.audio, frame.elapsed, frame.entering);
 }
 
-void renderMode21(const RenderFrame& frame) {
-
+void renderSnowfall(const RenderFrame& frame) {
     snowfallEffect(frame.elapsed, frame.entering);
 }
 
-void renderMode22(const RenderFrame& frame) {
-
+void renderBassRipples(const RenderFrame& frame) {
     bassRippleEffect(frame.audio, frame.elapsed, frame.entering);
 }
 
-void renderMode23(const RenderFrame& frame) {
-
+void renderSides(const RenderFrame& frame) {
     drawSideEffect(frame.selected == 24, frame.elapsed, frame.entering);
 }
 
-void renderMode25(const RenderFrame& frame) {
-
+void renderMapped(const RenderFrame& frame) {
     renderSpatial(frame.selected, frame.audio, frame.elapsed);
 }
 
-void renderMode35(const RenderFrame& frame) {
-
+void renderMusicLab(const RenderFrame& frame) {
     renderAudioLab(frame.selected, frame.audio, frame.elapsed, frame.entering);
 }
 
 constexpr RenderFn renderers[] = {
-  renderMode0, // 0
-  renderMode1, // 1
-  renderMode2, // 2
-  renderMode3, // 3
-  renderMode4, // 4
-  renderMode5, // 5
-  renderMode6, // 6
-  renderMode7, // 7
-  renderMode8, // 8
-  renderMode9, // 9
-  renderMode10, // 10
-  renderMode11, // 11
-  renderMode12, // 12
-  renderMode13, // 13
-  renderMode14, // 14
-  renderMode15, // 15
-  renderMode16, // 16
-  renderMode17, // 17
-  renderMode18, // 18
-  renderMode19, // 19
-  renderMode20, // 20
-  renderMode21, // 21
-  renderMode22, // 22
-  renderMode23, // 23
-  renderMode23, // 24
-  renderMode25, // 25
-  renderMode25, // 26
-  renderMode25, // 27
-  renderMode25, // 28
-  renderMode25, // 29
-  renderMode25, // 30
-  renderMode25, // 31
-  renderMode25, // 32
-  renderMode25, // 33
-  renderMode25, // 34
-  renderMode35, // 35
-  renderMode35, // 36
-  renderMode35, // 37
+  renderGlitter, // 0
+  renderColorWaves, // 1
+  renderStars, // 2
+  renderCandyCane, // 3
+  renderRisingSparkles, // 4
+  renderTwinkleFox, // 5
+  renderFire, // 6
+  renderRange, // 7
+  renderGroups, // 8
+  renderAurora, // 9
+  renderSpiralRings, // 10
+  renderExpandingRings, // 11
+  renderChasingRings, // 12
+  renderGradientRings, // 13
+  renderTwinklingRings, // 14
+  renderWaveRings, // 15
+  renderRingTest, // 16
+  renderBreathing, // 17
+  renderAmplitude, // 18
+  renderEqualizer, // 19
+  renderSpectrum, // 20
+  renderSnowfall, // 21
+  renderBassRipples, // 22
+  renderSides, // 23
+  renderSides, // 24
+  renderMapped, // 25
+  renderMapped, // 26
+  renderMapped, // 27
+  renderMapped, // 28
+  renderMapped, // 29
+  renderMapped, // 30
+  renderMapped, // 31
+  renderMapped, // 32
+  renderMapped, // 33
+  renderMapped, // 34
+  renderMusicLab, // 35
+  renderMusicLab, // 36
+  renderMusicLab, // 37
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
               "Every effect must have a renderer");
