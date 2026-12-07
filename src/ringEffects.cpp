@@ -200,9 +200,10 @@ void twinklingRings() {
         
         int maxRings = getRingCount();
         int ringsToProcess = min(maxRings, maxStoredRings);
+        const int threshold = max(1, int(15 * getEffectLook(14).density / 100));
         // Randomly toggle rings
         for (int r = 0; r < ringsToProcess; r++) {
-            if (random8() < max(1, int(15 * getEffectLook(14).density / 100))) { // density scales how many rings toggle
+            if (random8() < threshold) { // density scales how many rings toggle
                 ringStates[r] = !ringStates[r];
             }
         }
@@ -330,6 +331,8 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
     CRGB bg = color1;
     bg.nscale8(look.background);
     fill_solid(leds, NUM_LEDS, look.background ? bg : CRGB::Black);
+    float mappedY[14], mappedAngle[14];
+    const float angularWidth = 0.09f * fmaxf(0.25f, look.width / 16.0f);
     for (int flake = 0; flake < flakes; ++flake) {
         float& phase = phases[flake];
         if (!seeded) phase = flake / float(flakes);
@@ -340,6 +343,8 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
         float height = along * (rings + 1) - 1;
         int lower = int(floorf(height));
         float drift = sinf(phase * TWO_PI + flake) * 0.07f * turb;
+        mappedY[flake] = dir >= 0 ? 1.08f - phase * 1.16f : -0.08f + phase * 1.16f;
+        mappedAngle[flake] = flake * .618034f + drift + rotTurns;
         float angle = fmodf(1.0f + flake * 0.618034f + drift + rotTurns, 1.0f);
         if (angle < 0) angle += 1.0f;
         for (int ring = lower; ring <= lower + 1; ++ring) {
@@ -357,14 +362,10 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
         if (!spatialPoint(i, p)) continue;
         leds[i] = look.background ? bg : CRGB::Black;
         for (int flake = 0; flake < flakes; ++flake) {
-            const float phase = phases[flake];
-            const float y = dir >= 0 ? 1.08f - phase * 1.16f : -0.08f + phase * 1.16f;
-            const float dy = fabsf(p.height() - y);
+            const float dy = fabsf(p.height() - mappedY[flake]);
             if (dy >= reach) continue;
-            const float drift = sinf(phase * TWO_PI + flake) * 0.07f * turb;
-            const float angle = flake * .618034f + drift + rotTurns;
-            const float da = fabsf(remainderf(p.angle / 65536.0f - angle, 1.0f));
-            const float light = (1 - dy / reach) * Animation::linearPulse(da, 0.09f * fmaxf(0.25f, look.width / 16.0f));
+            const float da = fabsf(remainderf(p.angle / 65536.0f - mappedAngle[flake], 1.0f));
+            const float light = (1 - dy / reach) * Animation::linearPulse(da, angularWidth);
             CRGB color = color1;
             color.nscale8(uint8_t(ringIntensity * light));
             leds[i] += color;
@@ -427,14 +428,17 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         }
     }
     // Replace the fallback ring rendering for measured LEDs.
+    const bool tilted = fabsf(turns) > 0.001f;
+    const float tiltCos = tilted ? cosf(turns * TWO_PI) : 0.f;
+    const float tiltSin = tilted ? sinf(turns * TWO_PI) : 0.f;
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         if (!spatialPoint(i, p)) continue;
         leds[i] = CRGB::Black;
         float y = constrain(p.height(), 0.0f, 1.0f);
         float tilt = 0;
-        if (fabsf(turns) > 0.001f)
-            tilt = ((p.x * cosf(turns * TWO_PI) - p.z * sinf(turns * TWO_PI)) * 0.0001f) * 0.35f;
+        if (tilted)
+            tilt = ((p.x * tiltCos - p.z * tiltSin) * 0.0001f) * 0.35f;
         for (const auto& wave : waves) {
             float edge = Animation::linearPulse(y - (wave.position + tilt), width);
             if (wave.strength > 0 && edge > 0)

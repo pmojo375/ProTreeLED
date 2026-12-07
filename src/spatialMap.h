@@ -8,7 +8,8 @@ using EffectLook = SpatialRotation::EffectLook;
 void setupSpatialMap();
 bool showScanLed();
 void renderSpatial(int mode, const AudioFrame &audio, uint32_t elapsed);
-// Snapshot API for consumers outside the spatial renderer (in the user frame).
+// LED task only: refresh once before rendering; point lookups use that snapshot.
+void refreshRenderMap();
 bool spatialPoint(int index, SpatialPoint &point);
 void recordSpatialFrame(uint32_t duration);
 

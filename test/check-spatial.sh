@@ -24,3 +24,6 @@ c++ -std=c++11 -O2 -pthread -DTREE_SETTINGS_HOST_TEST -Isrc test/runtime-setting
 
 c++ -std=c++11 -O2 -Isrc test/animation-primitives.cpp -o "$tmp/primitives"
 "$tmp/primitives"
+
+c++ -std=c++11 -O2 -Isrc test/frame-metrics.cpp -o "$tmp/metrics"
+"$tmp/metrics"

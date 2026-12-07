@@ -15,7 +15,11 @@ constexpr size_t mapBytes = 12 + 8 * NUM_LEDS;
 SpatialPoint rawPoints[NUM_LEDS];
 SpatialPoint points[NUM_LEDS];
 SemaphoreHandle_t mapMutex;
-bool mapReady;
+std::atomic<bool> mapReady{false};
+// Render-task-owned snapshot. Refresh only when the installed map changes.
+SpatialPoint renderPoints[NUM_LEDS];
+uint32_t mapRevision = 0, renderRevision = 0;
+bool renderMapReady = false;
 Preferences spatialPrefs;
 bool spatialPrefsReady;
 std::atomic<int16_t> globalMappingRotation{45};
@@ -35,8 +39,11 @@ int scanIndex = -1, scanBrightness;
 
 void rebuildUserFrameLocked() {
   const float deg = float(globalMappingRotation.load());
+  const float rad = deg * SpatialRotation::kDegToRad;
+  const float c = cosf(rad), sn = sinf(rad);
   for (int i = 0; i < NUM_LEDS; ++i)
-    points[i] = SpatialRotation::rotatePoint(rawPoints[i], deg);
+    points[i] = SpatialRotation::rotatePointPrepared(rawPoints[i], deg, c, sn);
+  ++mapRevision;
 }
 bool readMap(const char *name, bool install) {
   File f = LittleFS.open(name, "r");
@@ -92,6 +99,7 @@ void finishUpload(AsyncWebServerRequest *r) {
     xSemaphoreTake(mapMutex, portMAX_DELAY);
     if (LittleFS.rename(staging, path)) {
       mapReady = readMap(path, true);
+      ++mapRevision;
       code = mapReady ? 200 : 500;
     } else
       code = 507;
@@ -147,15 +155,23 @@ bool showScanLed() {
   }
   return active;
 }
-bool spatialPoint(int i, SpatialPoint &out) {
-  if (i < 0 || i >= NUM_LEDS || !mapMutex)
-    return false;
-  xSemaphoreTake(mapMutex, portMAX_DELAY);
-  bool ok = mapReady && points[i].valid();
-  if (mapReady)
-    out = points[i];
+void refreshRenderMap() {
+  if (!mapMutex) return;
+  // Never stall an animation for a flash write or map upload.
+  if (xSemaphoreTake(mapMutex, 0) != pdTRUE) return;
+  if (renderRevision != mapRevision || renderMapReady != mapReady.load()) {
+    renderMapReady = mapReady.load();
+    if (renderMapReady) memcpy(renderPoints, points, sizeof(renderPoints));
+    renderRevision = mapRevision;
+  }
   xSemaphoreGive(mapMutex);
-  return ok;
+}
+
+// Only the LED task accesses the frame snapshot.
+bool spatialPoint(int i, SpatialPoint &out) {
+  if (i < 0 || i >= NUM_LEDS || !renderMapReady) return false;
+  out = renderPoints[i];
+  return out.valid();
 }
 void recordSpatialFrame(uint32_t us) {
   frameUs = us;
@@ -383,7 +399,7 @@ void setupSpatialMap() {
     JsonDocument d;
     d["device"] = WiFi.macAddress();
     d["pixels"] = NUM_LEDS;
-    d["valid"] = mapReady;
+    d["valid"] = mapReady.load();
     d["rotation"] = getGlobalMappingRotation();
     d["heap"] = ESP.getFreeHeap();
     d["minHeap"] = ESP.getMinFreeHeap();
@@ -463,18 +479,20 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
                   look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
                   fmaxf(.05f, look.persistence / 45.f),
                   fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
-  if (!mapMutex || !xSemaphoreTake(mapMutex, portMAX_DELAY)) {
+  if (!renderMapReady) {
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     return;
   }
+  CRGB wash = color1;
+  wash.nscale8(look.background);
   CRGB background = effectBackgroundColor;
   background.nscale8(selected == 33 ? 0 : effectBackgroundLevels[selected]);
   for (int i = 0; i < NUM_LEDS; ++i) {
-    if (!mapReady || !points[i].valid()) {
+    if (!renderPoints[i].valid()) {
       leds[i] = CRGB::Black;
       continue;
     }
-    const auto levels = effects.sample(points[i]);
+    const auto levels = effects.sample(renderPoints[i]);
     CRGB primary = color1,
          secondary = color2;
     primary.nscale8(levels.first);
@@ -483,11 +501,8 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     secondary.nscale8(look.intensity);
     CRGB pixel = primary + secondary;
     if (look.background) {
-      CRGB wash = color1;
-      wash.nscale8(look.background);
       pixel += wash;
     }
     leds[i] = pixel | background;  // FastLED takes the maximum of each channel.
   }
-  xSemaphoreGive(mapMutex);
 }
