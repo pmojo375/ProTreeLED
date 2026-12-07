@@ -3,6 +3,7 @@
 #include "spatialMap.h"
 #include "spatialRotation.h"
 #include "animationPrimitives.h"
+#include "effectMotion.h"
 #include <math.h>
 
 using EffectInternals::motionFrames;
@@ -188,47 +189,39 @@ void gradientRings(uint32_t elapsedMs, bool entering) {
 }
 
 // Twinkling Rings - random rings twinkle
-void twinklingRings() {
-    static uint32_t lastUpdate = 0;
-    static bool ringStates[100] = {false}; // Support up to 100 rings
-    const int maxStoredRings = sizeof(ringStates) / sizeof(ringStates[0]);
-    
-    // Update ring states periodically
-    int updateInterval = (ringSpeed > 0) ? (1000 / ringSpeed) : 1000;
-    if (millis() - lastUpdate > updateInterval) {
-        lastUpdate = millis();
-        
-        int maxRings = getRingCount();
-        int ringsToProcess = min(maxRings, maxStoredRings);
-        const int threshold = max(1, int(15 * getEffectLook(14).density / 100));
-        // Randomly toggle rings
-        for (int r = 0; r < ringsToProcess; r++) {
-            if (random8() < threshold) { // density scales how many rings toggle
-                ringStates[r] = !ringStates[r];
-            }
-        }
+void twinklingRings(uint32_t elapsedMs, bool entering) {
+    static EffectMotion::RingTwinkle states[NUM_LEDS];
+    static int previousCount = 0;
+    const int count = min(NUM_LEDS, getRingCount());
+    if (entering || count != previousCount) {
+        for (int r = 0; r < count; ++r) states[r] = EffectMotion::RingTwinkle{};
+        previousCount = count;
     }
-    
-    // Fade all LEDs
-    fadeToBlackBy(leds, NUM_LEDS, 20);
-    
-    // Light up active rings
-    int maxRings = getRingCount();
-    int ringsToRender = min(maxRings, maxStoredRings);
-    for (int i = 0; i < NUM_LEDS; i++) {
+    const EffectLook look = getEffectLook(14);
+    const float dt = fminf(elapsedMs * .001f, .2f);
+    const float life = 2.f * 5.f / max(1, ringSpeed);
+    const float fraction = .12f + .48f * look.density / 100.f;
+    const float spawnChance = Animation::smoothingTimeConstant(dt, life * (1.f - fraction) / fraction);
+    for (int r = 0; r < count; ++r) {
+        auto& state = states[r];
+        state.advance(dt);
+        if (!state.active() && random16() / 65536.f < spawnChance)
+            state.start(life * (.75f + .5f * random8() / 255.f),
+                        uint8_t(r * 255 / count + random8(30)));
+    }
+    // Every LED in a ring shares a stable palette color and time envelope.
+    // Rendering from state prevents colors from the previous mode leaking in.
+    for (int i = 0; i < NUM_LEDS; ++i) {
         int ring = getRingForLED(i);
         SpatialPoint p{};
-        if (spatialPoint(i, p) && maxRings > 0)
-            ring = min(maxRings - 1, int(constrain(p.height(), 0.0f, 1.0f) * maxRings));
-        if (ring >= 0 && ring < ringsToRender && ringStates[ring]) {
-            uint8_t ringBrightness = ringIntensity;
-
-            
-            // Use palette with random variation for twinkling effect
-            uint8_t colorIndex = (ring * 255 / maxRings) + random8(30);
-            CRGB color = ColorFromPalette(currentPalette, colorIndex, ringBrightness, LINEARBLEND);
-            leds[i] = color;
+        if (spatialPoint(i, p)) ring = EffectMotion::heightRing(p.height(), count);
+        if (ring < 0 || ring >= count) {
+            leds[i] = CRGB::Black;
+            continue;
         }
+        const auto& state = states[ring];
+        leds[i] = ColorFromPalette(currentPalette, state.hue,
+                    uint8_t(ringIntensity * state.level()), LINEARBLEND);
     }
 }
 
