@@ -448,23 +448,27 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   const EffectLook look = getEffectLook(selected);
   const float direction = look.direction < 0 ? -1.f : 1.f;
   const float audioGain = look.audio / 50.f;
+  const float bassEnergy = fminf(1.5f,
+      (audio.bass * 0.72f + fmaxf(0.f, audio.vibeBass - 0.5f) * 0.38f) * audioGain);
+  const bool beatHit = !audio.silent && audioGain > 0.01f &&
+      (audio.hits & (AudioHitKick | AudioHitBeat | AudioHitBassSpike));
   if (newEffect) {
     const bool entering = lastVolumeMode != selected;
     const float angle = volumeRotation.advance(elapsed, float(getModeBaseRotation(selected)),
         float(getModeRotationSpeed(selected)) * direction, entering) * SpatialRotation::kDegToRad;
     volume.advance(selected, elapsed * .001f, ringSpeed / 5.f, direction, angle,
         look.width / 16.f, look.turbulence / 40.f, look.persistence / 45.f,
-        look.density / 100.f, (audio.bands[0] + audio.bands[1]) * .5f * audioGain);
+        look.density / 100.f, bassEnergy);
     lastVolumeMode = selected;
   } else {
     lastVolumeMode = -1;
     effects.advance(selected, elapsed, ringSpeed, 16,
-                    (audio.bands[0] + audio.bands[1]) * .5f * audioGain,
+                    bassEnergy,
                     shockwaveSensitivity, float(getModeBaseRotation(selected)),
                     float(getModeRotationSpeed(selected)), direction,
                     look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
                     fmaxf(.05f, look.persistence / 45.f),
-                    fmaxf(.05f, look.density / 100.f), rotatingSegmentCount);
+                    fmaxf(.05f, look.density / 100.f), rotatingSegmentCount, beatHit);
   }
   if (!renderMapReady) {
     fill_solid(leds, NUM_LEDS, CRGB::Black);

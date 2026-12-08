@@ -155,7 +155,7 @@
                 <div class="picker"><input type="color" id="Color1" data-key="Color 1" value="#ff0000"><span class="hex"></span></div>
                 <div class="presets"></div>
               </div>
-              <div class="color-slot" data-modes="0,3,18,23,24,25,28,30,31,32,33,38,39,40,41,42" hidden>
+              <div class="color-slot" data-modes="0,3,18,23,24,25,28,29,30,31,32,33,38,39,40,41,42" hidden>
                 <label for="Color2">Color 2</label>
                 <div class="picker"><input type="color" id="Color2" data-key="Color 2" value="#00ff00"><span class="hex"></span></div>
                 <div class="presets"></div>
@@ -172,7 +172,7 @@
               </div>
             </div>
           </section>
-          <section data-modes="9,10,11,12,13,15,17,18,19,20,21,22,25,26,27,28,29,30,31,32,34" hidden>
+          <section data-modes="9,10,11,12,13,15,17,18,19,20,21,22,25,26,27,28,29,30,31,32,34,38,39,40,41,42" hidden>
             <h2>Background</h2>
             <div class="color-slot">
               <label for="effectBackgroundColor">Background color</label>
@@ -183,7 +183,7 @@
             <input type="range" id="effectBackgroundLevel" data-key="Effect Background Level" min="0" max="255" step="1" value="0">
             <p class="hint">Zero turns the background off. Brightness is remembered per mode until reboot; background color is shared.</p>
           </section>
-          <section data-modes="1,10,11,13,14,15,16,17,22" hidden>
+          <section data-modes="1,10,11,13,14,15,16,17,22,35,36,37" hidden>
             <h2>Palette</h2>
             <label for="palette">Effect palette</label>
             <div class="row">
@@ -422,9 +422,7 @@
           </section>
           <section data-modes="35,36,37" hidden>
             <h2>FastLED Audio Lab</h2>
-            <label for="labEngine">Audio engine (save then reboot controller)</label>
-            <select id="labEngine" data-key="Lab Engine"><option value="0">Legacy</option><option value="1">FastLED automatic</option></select>
-            <p id="labRestart" class="hint">Engine selection takes effect after reboot. Legacy remains available.</p>
+            <p class="hint">Powered by the FastLED audio engine (INMP441 equalizer, MilkDrop vibe, and percussion detection). Colors follow the selected palette.</p>
             <div data-modes="36" hidden>
               <h3>Music Reactor mix</h3>
               <p class="hint">Music influence blends a steady animation into a music-driven one. At zero, percussion goes quiet. These mix settings are saved on the tree.</p>
@@ -461,7 +459,7 @@
             <div class="setting-line"><label for="labSpeed">Speed</label><span class="setting-value" id="labSpeedValue">50</span></div>
             <input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
           </section>
-          <section data-modes="18,19,20,22,29,35,36,37" hidden>
+          <section data-modes="18,19,20,22,29,35,36,37,39" hidden>
             <h2>Audio response</h2>
             <div data-modes="29" hidden>
               <div class="setting-line"><label for="shockwaveSensitivity">Shockwave sensitivity</label><span class="setting-value" id="shockwaveSensitivityValue">35</span></div>
@@ -472,12 +470,12 @@
             <div>
               <div class="setting-line"><label for="audioMinAmplitude">Noise floor (RMS)</label></div>
               <input type="number" inputmode="numeric" required id="audioMinAmplitude" data-key="Audio Min Amplitude" min="0" max="1000000" step="1" value="80">
-              <p class="hint">Set just above the microphone RMS in a quiet room.</p>
+              <p class="hint">Set just above the microphone RMS in a quiet room. Saved across reboots.</p>
             </div>
             <div>
               <div class="setting-line"><label for="audioMaxAmplitude">Music reference (RMS)</label></div>
               <input type="number" inputmode="numeric" required id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="1" max="8388607" step="1" value="1500">
-              <p class="hint">Use the RMS of a loud passage. The effects automatically allow headroom for louder peaks.</p>
+              <p class="hint">Use the RMS of a loud passage. Saved across reboots; FastLED auto-normalizes each band.</p>
             </div>
             <div>
               <div class="setting-line"><label for="audioSmoothing">Release smoothing (%)</label><span class="setting-value" id="audioSmoothingValue">70</span></div>
@@ -772,7 +770,6 @@
           }
           return;
         }
-        if(type === 'Lab Restart'){byId('labRestart').textContent=value;return;}
         if (type === 'Reactor Layers') {
           for (const box of controls.querySelectorAll('[data-reactor-bit]'))
             box.checked = (Number(value) & Number(box.dataset.reactorBit)) !== 0;
@@ -981,8 +978,6 @@
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
         send(key, value, key === 'Effect Background Level' ? { mode: activeMode } : {});
-      } else if (target.id === 'labEngine') {
-        send(key, target.value);
       }
     });
 

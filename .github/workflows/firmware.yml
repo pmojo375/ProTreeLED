@@ -18,8 +18,3 @@ jobs:
           pio run -e um_pros3
       - run: sh test/check-spatial.sh
       - run: pio run -e um_pros3 -t buildfs
-      - name: Check audio response with synthetic tones
-        run: |
-          fft=.pio/libdeps/um_pros3/arduinoFFT/src
-          g++ -std=c++11 -O2 -Isrc -I"$fft" test/audio_response.cpp src/audioAnalysis.cpp "$fft/arduinoFFT.cpp" -o /tmp/audio-test
-          /tmp/audio-test

@@ -34,8 +34,8 @@ void VolumetricEffects::advance(int mode,float seconds,float speed,float directi
       blobs[j]={r*cosf(a),y,r*sinf(a),(mode==38?.13f:.23f)*width};
     }
   } else if(mode==39) {
-    fill=.5f+.38f*sinf(phase*.38f);
-    const float tilt=(.14f+.25f*energy)*turbulence;
+    fill=Animation::clamp01(.46f+.32f*sinf(phase*.38f)+.18f*energy);
+    const float tilt=(.14f+.36f*energy)*turbulence;
     tiltX=tilt*sinf(phase*1.8f+heading);
     tiltZ=tilt*cosf(phase*1.3f+heading);
   } else if(mode==41) {

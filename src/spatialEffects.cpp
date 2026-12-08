@@ -22,7 +22,8 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
                              float baseRotationDeg,
                              float rotationSpeedDegPerSec, float directionIn,
                              float turbulenceIn, float widthScaleIn,
-                             float persistenceIn, float densityIn, int segments) {
+                             float persistenceIn, float densityIn, int segments,
+                             bool beatHit) {
   bool reset = selected != mode;
   selected = mode;
   direction = directionIn < 0.f ? -1.f : 1.f;
@@ -145,21 +146,40 @@ void SpatialEffects::advance(int mode, uint32_t elapsed, int ringSpeed,
     }
   }
   if (selected == 29) {
+    const float life = 1.4f * persistence;
     if (reset) {
-      wave.age = 2;
+      for (auto &w : waves) w = {0.f, 0.35f, 0.f, life + 1.f, 0.f};
+      nextWave = 0;
+      lastWaveAge = 2.f;
       bassEnvelope = bass;
     }
-    wave.age += dt;
-    const float bias = headingHeld ? .12f : 0.f;
-    wave.x = nx * bias;
-    wave.z = nz * bias;
-    const float gain = fminf(100.f, fmaxf(0.f, sensitivity)) / 100.f;
-    const float minimum = .65f - .52f * gain;
-    const float rise = .24f - .18f * gain;
-    const float cooldown = .90f - .68f * gain;
-    if (gain > 0 && wave.age > cooldown && bass > minimum &&
-        bass > bassEnvelope + rise)
-      wave = {0, .35f, 0, 0};
+    lastWaveAge += dt;
+    for (auto &w : waves) {
+      if (w.strength > 0.f) {
+        w.age += dt;
+        if (w.age >= life) w.strength = 0.f;
+      }
+    }
+    const float gain = fminf(100.f, fmaxf(0.f, float(sensitivity))) / 100.f;
+    const float minimum = .55f - .44f * gain;
+    const float rise = .22f - .16f * gain;
+    const float cooldown = .68f - .50f * gain;
+    const bool engineTrigger = beatHit && bass > minimum * 0.45f;
+    const bool envelopeTrigger = bass > minimum && bass > bassEnvelope + rise;
+    if (gain > 0.f && lastWaveAge > cooldown && (engineTrigger || envelopeTrigger)) {
+      const float bias = headingHeld ? .16f : 0.f;
+      const float spreadY = .25f + .45f * unitRandom();
+      const float jitterAngle = unitRandom() * 6.283185f;
+      const float jitterR = headingHeld ? .04f : .12f * unitRandom();
+      waves[nextWave] = {
+          nx * bias + cosf(jitterAngle) * jitterR,
+          spreadY,
+          nz * bias + sinf(jitterAngle) * jitterR,
+          0.f,
+          Animation::clamp01(0.55f + 0.55f * bass)};
+      nextWave = (nextWave + 1) % kMaxWaves;
+      lastWaveAge = 0.f;
+    }
     bassEnvelope = Animation::approach(bassEnvelope, bass, Animation::smoothingFactor(realDt, 7.f));
   }
   if (selected == 30 || selected == 31) {
@@ -248,10 +268,20 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
     }
   } else if (selected == 29) {
     const float life = 1.4f * persistence;
-    if (wave.age < life) {
-      const float shell = direction >= 0.f ? wave.age * .72f : (life - wave.age) * .72f;
-      const float r = hypotf((p.radius * .0001f) - hypotf(wave.x, wave.z), y - wave.y);
-      a = Animation::smoothPulse(r - shell, .075f * widthScale) * (1 - wave.age / life);
+    const float shellWidth = .075f * widthScale;
+    const float wakeWidth = .135f * widthScale;
+    for (const auto &w : waves) {
+      if (w.strength <= 0.f || w.age >= life)
+        continue;
+      const float shell = direction >= 0.f ? w.age * .72f : (life - w.age) * .72f;
+      const float dx = x - w.x, dy = y - w.y, dz = z - w.z;
+      const float r = sqrtf(dx * dx + dy * dy + dz * dz);
+      const float fade = (1.f - w.age / life) * w.strength;
+      const float front = Animation::smoothPulse(r - shell, shellWidth) * fade;
+      const float wakeOffset = direction >= 0.f ? .065f * widthScale : -.065f * widthScale;
+      const float wake = Animation::smoothPulse(r - (shell - wakeOffset), wakeWidth) * fade * .72f;
+      a = fmaxf(a, front);
+      b = fmaxf(b, wake);
     }
   } else if (selected == 30) {
     // Surface gusts from the live preview, scaled by the effect look.
@@ -302,5 +332,5 @@ SpatialLevels SpatialEffects::sample(const SpatialPoint &p) const {
         a = fmaxf(a, light);
     }
   }
-  return {uint8_t(a * 255), uint8_t(b * 255)};
+  return {uint8_t(Animation::clamp01(a) * 255.f), uint8_t(Animation::clamp01(b) * 255.f)};
 }

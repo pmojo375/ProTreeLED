@@ -1,73 +1,105 @@
 #include "audioAnalysis.h"
-#include <arduinoFFT.h>
+#include "animationPrimitives.h"
 #include <math.h>
 
-namespace {
-// Bin 1 is 31.25 Hz. Narrow bass bands widen toward the 8 kHz Nyquist limit.
-constexpr unsigned edges[] = {1, 2, 3, 4, 6, 8, 11, 15, 20, 27, 37, 51, 70, 97, 134, 185, 256};
-static_assert(sizeof(edges) / sizeof(edges[0]) == FFT_BANDS + 1, "Missing band edge");
+PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
+                                   unsigned count, float floor, float reference) {
+  PreparedPcm result{};
+  if (!words || !out || count == 0) return result;
 
-float envelope(float previous, float target, float release) {
-  const float weight = target > previous ? 0.85f : release;
-  return previous + weight * (target - previous);
-}
-}
-
-const AudioFrame& AudioAnalysis::update(const int32_t* words, unsigned count, bool spectrum,
-                                        float floor, float reference, float smoothing) {
-  if (count > SAMPLES) count = SAMPLES;
-  float mean = 0;
+  double sum = 0.0;
   for (unsigned i = 0; i < count; ++i) {
-    real[i] = words[i] >> 8;  // Signed 24-bit sample, left aligned in its I2S slot.
-    mean += real[i];
+    sum += double(words[i] >> 8);  // Signed 24-bit sample, left-aligned in 32-bit I2S slot.
   }
-  if (count) mean /= count;
-  float energy = 0;
+  const float mean = float(sum / double(count));
+
+  double energy = 0.0;
   for (unsigned i = 0; i < count; ++i) {
-    real[i] -= mean;
-    energy += real[i] * real[i];
+    const float ac = float(words[i] >> 8) - mean;
+    energy += double(ac) * double(ac);
   }
-  frame.rms = count ? sqrtf(energy / count) : 0;
-  // Open headroom immediately on loud passages, recover over roughly three seconds.
-  recentPeak = fmaxf(frame.rms, recentPeak * 0.99f);
-  const float span = fmaxf(1, fmaxf(reference, recentPeak) - floor);
-  const float signal = fmaxf(0, frame.rms - floor);
-  const float release = 1.0f - 0.92f * smoothing;
-  frame.level = envelope(frame.level, sqrtf(fminf(1, signal / span)), release);
+  result.rms = sqrtf(float(energy / double(count)));
+  const float safeFloor = fmaxf(0.f, floor);
+  if (result.rms <= safeFloor) {
+    for (unsigned i = 0; i < count; ++i) out[i] = 0;
+    result.silent = true;
+    return result;
+  }
 
-  if (spectrum && signal > 0) {
-    for (unsigned i = count; i < SAMPLES; ++i) real[i] = 0;
-    for (float& sample : imag) sample = 0;
-    ArduinoFFT<float> fft(real, imag, SAMPLES, SAMPLE_RATE);
-    fft.windowing(FFTWindow::Hamming, FFTDirection::Forward);
-    fft.compute(FFTDirection::Forward);
-    fft.complexToMagnitude();
-  }
-  for (int band = 0; band < FFT_BANDS; ++band) {
-    float target = 0;
-    if (spectrum && signal > 0) {
-      float power = 0;
-      for (unsigned bin = edges[band]; bin < edges[band + 1]; ++bin) {
-        power += real[bin] * real[bin];
-      }
-      // One-sided RMS corrected for the Hamming window's mean square (0.3974).
-      float bandRms = sqrtf(2 * power / 0.3974f) / SAMPLES;
-      target = sqrtf(fminf(1, bandRms * (signal / frame.rms) / span));
-    }
-    frame.bands[band] = envelope(frame.bands[band], target, release);
-  }
-  return frame;
-}
-
-void makeDetectorSamples(const int32_t* words, int16_t* out, unsigned count, float reference) {
-  if (!count) return;
-  float mean = 0;
-  for (unsigned i = 0; i < count; ++i) mean += float(words[i] >> 8);
-  mean /= count;
-  // At the configured loud reference, leave headroom for percussion peaks.
-  const float scale = 4096.f / fmaxf(1.f, reference);
+  result.silent = false;
+  // Smooth noise-floor attenuation avoids abrupt gating clicks right above floor,
+  // while 4096 / reference leaves ~18 dB of transient headroom below int16 full scale.
+  const float gate = (result.rms - safeFloor) / result.rms;
+  const float scale = (4096.f / fmaxf(1.f, reference)) * gate;
   for (unsigned i = 0; i < count; ++i) {
     const float sample = (float(words[i] >> 8) - mean) * scale;
     out[i] = int16_t(fminf(32767.f, fmaxf(-32768.f, sample)));
   }
+  return result;
+}
+
+void AudioFrameTracker::reset() {
+  levelHold = 0;
+  for (float& h : bandHold) h = 0;
+}
+
+void AudioFrameTracker::update(AudioFrame& frame, float rawRms, float eqVolume,
+                               bool silent, float smoothing, float dtSeconds) {
+  const float dt = fminf(0.2f, fmaxf(0.001f, dtSeconds));
+  const float smooth = Animation::clamp01(smoothing);
+  const float releaseTau = 0.04f + 0.48f * smooth;
+  const float rmsTau = rawRms > frame.smoothRms ? 0.03f : releaseTau;
+  frame.rms = rawRms;
+  frame.smoothRms = Animation::approach(
+      frame.smoothRms, rawRms, Animation::smoothingTimeConstant(dt, rmsTau));
+
+  const float targetLevel = silent ? 0.f : Animation::clamp01(eqVolume);
+  const float levelTau = targetLevel > frame.level ? 0.02f : releaseTau;
+  frame.level = Animation::approach(
+      frame.level, targetLevel, Animation::smoothingTimeConstant(dt, levelTau));
+  if (frame.level < 0.001f && silent) frame.level = 0.f;
+
+  const float fallRate = 0.45f + (1.f - smooth) * 0.70f;
+  if (frame.level >= frame.peakLevel) {
+    frame.peakLevel = frame.level;
+    levelHold = 0.22f;
+  } else if (levelHold > 0.f) {
+    levelHold = fmaxf(0.f, levelHold - dt);
+  } else {
+    frame.peakLevel = fmaxf(frame.level, frame.peakLevel - dt * fallRate);
+  }
+
+  for (int b = 0; b < FFT_BANDS; ++b) {
+    const float v = Animation::clamp01(frame.bands[b]);
+    frame.bands[b] = v;
+    if (v >= frame.bandPeaks[b]) {
+      frame.bandPeaks[b] = v;
+      bandHold[b] = 0.20f;
+    } else if (bandHold[b] > 0.f) {
+      bandHold[b] = fmaxf(0.f, bandHold[b] - dt);
+    } else {
+      frame.bandPeaks[b] = fmaxf(v, frame.bandPeaks[b] - dt * fallRate);
+    }
+  }
+}
+
+void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSeconds) {
+  const float dt = fminf(0.2f, fmaxf(0.001f, dtSeconds));
+  const float decay = Animation::decayFactor(dt, 6.f);
+  frame.rms = rawRms;
+  frame.smoothRms = Animation::approach(
+      frame.smoothRms, rawRms, Animation::smoothingTimeConstant(dt, 0.08f));
+  frame.level *= decay;
+  frame.peakLevel *= decay;
+  frame.bass *= decay;
+  frame.mid *= decay;
+  frame.treble *= decay;
+  frame.vibeBass *= decay;
+  frame.vibeMid *= decay;
+  frame.vibeTreble *= decay;
+  for (int b = 0; b < FFT_BANDS; ++b) {
+    frame.bands[b] *= decay;
+    frame.bandPeaks[b] *= decay;
+  }
+  frame.silent = true;
 }

@@ -23,14 +23,21 @@ public:
                float rotationSpeedDegPerSec = 50.0f, float direction = 1.0f,
                float turbulence = 1.0f, float widthScale = 1.0f,
                float persistence = 1.0f, float density = 1.0f,
-               int segments = 4);
+               int segments = 4, bool beatHit = false);
   SpatialLevels sample(const SpatialPoint &point) const;
 
 private:
   struct Particle {
     float x, y, z, age;
   };
-  Particle flakes[10]{}, sparks[14]{}, velocities[14]{}, wave{};
+  struct Shockwave {
+    float x, y, z, age, strength;
+  };
+  static constexpr int kMaxWaves = 5;
+  Particle flakes[10]{}, sparks[14]{}, velocities[14]{};
+  Shockwave waves[kMaxWaves]{};
+  int nextWave = 0;
+  float lastWaveAge = 2.f;
   float burstAge = 0, clock = 0, bassEnvelope = 0, nx = 1, nz = 0,
         planeWidth = 0, rotationPhaseDeg = 0, helixBaseTurns = 0,
         helixSpinTurns = 0, helixSpinBTurns = 0, direction = 1, turbulence = 1,

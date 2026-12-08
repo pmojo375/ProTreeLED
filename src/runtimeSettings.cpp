@@ -8,6 +8,7 @@ using portMUX_TYPE = std::mutex;
 #define portEXIT_CRITICAL(p) (p)->unlock()
 #else
 #include <Arduino.h>
+#include <Preferences.h>
 #endif
 #include <math.h>
 
@@ -18,6 +19,19 @@ Frame frameSettings{0, 30, 0, 255};
 Audio audioSettings{80.f, 1500.f, .7f};
 int bound(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 float boundFloat(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
+
+void persistAudioFloat(const char* key, float value) {
+#ifndef TREE_SETTINGS_HOST_TEST
+  Preferences prefs;
+  if (prefs.begin("audio-cfg", false)) {
+    prefs.putFloat(key, value);
+    prefs.end();
+  }
+#else
+  (void)key;
+  (void)value;
+#endif
+}
 }
 Frame frame() {
   portENTER_CRITICAL(&lock);
@@ -31,6 +45,21 @@ Audio audio() {
   portEXIT_CRITICAL(&lock);
   return copy;
 }
+void loadAudioSettings() {
+#ifndef TREE_SETTINGS_HOST_TEST
+  Preferences prefs;
+  if (!prefs.begin("audio-cfg", true)) return;
+  const float minVal = boundFloat(prefs.getFloat("min", 80.f), 0.f, 1000000.f);
+  const float maxVal = boundFloat(prefs.getFloat("max", 1500.f), 1.f, 8388607.f);
+  const float smoothVal = boundFloat(prefs.getFloat("smooth", .7f), 0.f, 1.f);
+  prefs.end();
+  portENTER_CRITICAL(&lock);
+  audioSettings.minimum = minVal;
+  audioSettings.maximum = maxVal;
+  audioSettings.smoothing = smoothVal;
+  portEXIT_CRITICAL(&lock);
+#endif
+}
 #define SETTER(NAME, FIELD, TYPE, EXPR) \
 void NAME(TYPE value) { \
   const auto next = (EXPR); \
@@ -42,8 +71,30 @@ SETTER(setMode, frameSettings.mode, int, bound(value, 0, EffectModes::kCount - 1
 SETTER(setFps, frameSettings.fps, int, bound(value, 1, 66))
 SETTER(setFpsVariability, frameSettings.fpsVariability, int, bound(value, 0, 66))
 SETTER(setBrightness, frameSettings.brightness, int, bound(value, 0, 255))
-SETTER(setAudioMinimum, audioSettings.minimum, float, boundFloat(value, 0.f, 1000000.f))
-SETTER(setAudioMaximum, audioSettings.maximum, float, boundFloat(value, 1.f, 8388607.f))
-SETTER(setAudioSmoothing, audioSettings.smoothing, float, boundFloat(value, 0.f, 1.f))
 #undef SETTER
+
+void setAudioMinimum(float value) {
+  const float next = boundFloat(value, 0.f, 1000000.f);
+  bool changed = false;
+  portENTER_CRITICAL(&lock);
+  if (audioSettings.minimum != next) { audioSettings.minimum = next; changed = true; }
+  portEXIT_CRITICAL(&lock);
+  if (changed) persistAudioFloat("min", next);
+}
+void setAudioMaximum(float value) {
+  const float next = boundFloat(value, 1.f, 8388607.f);
+  bool changed = false;
+  portENTER_CRITICAL(&lock);
+  if (audioSettings.maximum != next) { audioSettings.maximum = next; changed = true; }
+  portEXIT_CRITICAL(&lock);
+  if (changed) persistAudioFloat("max", next);
+}
+void setAudioSmoothing(float value) {
+  const float next = boundFloat(value, 0.f, 1.f);
+  bool changed = false;
+  portENTER_CRITICAL(&lock);
+  if (audioSettings.smoothing != next) { audioSettings.smoothing = next; changed = true; }
+  portEXIT_CRITICAL(&lock);
+  if (changed) persistAudioFloat("smooth", next);
+}
 }

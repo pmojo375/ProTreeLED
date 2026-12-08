@@ -198,7 +198,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     const auto audioSettings = RuntimeSettings::audio();
     const int mode = frameSettings.mode;
     client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
-    client->text("{\"type\":\"Lab Engine\",\"value\":\"" + String(labEngineChoice.load()) + "\"}");
+    client->text("{\"type\":\"Lab Engine\",\"value\":\"1\"}");
     for (const auto& setting : reactorMix) {
       client->text(String("{\"type\":\"") + setting.key + "\",\"value\":" + setting.value.load() + "}");
     }
@@ -294,8 +294,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     if (applyNumericControl(type, value)) {
       // Simple controls share the same read/write descriptor.
     } else if (type == "Lab Engine") {
-      saveAudioLabEngine(value.toInt()==1);
-      client->text("{\"type\":\"Lab Restart\",\"value\":\"Saved; reboot controller to switch engine\"}");
+      client->text("{\"type\":\"Lab Restart\",\"value\":\"FastLED audio engine is always active\"}");
     } else if (type == "Lab Layers") {
       labLayers.store(constrain(value.toInt(),0L,31L));
     } else if (type == "Lab Gain") {

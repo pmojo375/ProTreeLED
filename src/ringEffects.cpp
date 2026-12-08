@@ -366,7 +366,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
     }
 }
 
-// Compare bass with a moving baseline; a sustained note should launch only one wave.
+// Launch smooth palette waves on FastLED kick/beat hits (with bass-swell fallback).
 void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     struct Ripple { float position; float strength; uint8_t color; };
     static Ripple waves[6];
@@ -380,63 +380,71 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     static SpatialRotation::RotationTracker rot;
     const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(22)),
         float(getModeRotationSpeed(22)) * dir, entering) / 360.0f;
-    uint32_t now = millis();
+    const uint32_t now = millis();
     if (entering) {
         for (auto& wave : waves) wave.strength = 0;
         baseline = 0;
         armed = true;
         lastHit = now - 160;
     }
-    float bass = 0;
-    for (int i = 0; i < 4; ++i) bass = fmaxf(bass, audio.bands[i]);
-    bass = fminf(1.5f, bass * gain);
-    float rise = bass - baseline;
+    const float bass = Animation::clamp01(
+        (audio.bass * 0.75f + fmaxf(0.f, audio.vibeBass - 0.5f) * 0.35f) * gain);
+    const float rise = bass - baseline;
     if (rise < 0.04f) armed = true;
-    float travel = dir * elapsedMs * (0.00045f + ringSpeed * 0.000055f);
-    for (auto& wave : waves) wave.position += travel;
-    if (armed && rise > 0.14f && now - lastHit >= 160) {
-        waves[next] = {dir >= 0 ? 0.0f : 1.0f, bass, random8()};
+    const float dt = fminf(0.15f, elapsedMs * 0.001f);
+    const float travel = dir * dt * (0.45f + ringSpeed * 0.055f);
+    for (auto& wave : waves) {
+        if (wave.strength > 0.f) wave.position += travel;
+    }
+    const bool engineHit = !audio.silent && gain > 0.01f &&
+        (audio.hits & (AudioHitKick | AudioHitBeat | AudioHitBassSpike));
+    const bool swellHit = !audio.silent && armed && rise > 0.14f && bass > 0.18f;
+    if ((engineHit || swellHit) && now - lastHit >= 150) {
+        const float strength = Animation::clamp01(0.45f + 0.65f * fmaxf(bass, audio.level * gain));
+        waves[next] = {dir >= 0 ? -0.04f : 1.04f, strength, random8()};
         next = (next + 1) % 6;
         lastHit = now;
         armed = false;
     }
     baseline += Animation::smoothingTimeConstant(float(elapsedMs), 350.0f) * rise;
-    fill_solid(leds, NUM_LEDS, CRGB::Black);
-    int rings = getRingCount();
-    float width = fmaxf(0.09f, 1.25f / max(1, rings)) * (look.width / 16.0f);
-    float life = look.persistence / 45.0f;
+
+    const int rings = getRingCount();
+    const float width = fmaxf(0.085f, 1.25f / max(1, rings)) * (look.width / 16.0f);
+    const float life = fmaxf(0.25f, look.persistence / 45.0f);
+    const float exitSpan = width * life;
     for (auto& wave : waves) {
-        if (dir >= 0 ? wave.position > 1 + width * life : wave.position < -width * life)
-            wave.strength = 0;
-        if (wave.strength == 0) continue;
-        for (int r = 0; r < rings; ++r) {
-            float height = r / float(max(1, rings - 1));
-            float edge = Animation::linearPulse(height - wave.position, width);
-            if (edge <= 0) continue;
-            CRGB color = ColorFromPalette(currentPalette, wave.color,
-                uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);
-            int first = getFirstLEDInRing(r);
-            int end = first + getLEDsInRing(r);
-            for (int i = first; i < end; ++i) leds[i] += color;
-        }
+        if (dir >= 0 ? wave.position > 1.f + exitSpan : wave.position < -exitSpan)
+            wave.strength = 0.f;
     }
-    // Replace the fallback ring rendering for measured LEDs.
+
     const bool tilted = fabsf(turns) > 0.001f;
     const float tiltCos = tilted ? cosf(turns * TWO_PI) : 0.f;
     const float tiltSin = tilted ? sinf(turns * TWO_PI) : 0.f;
+
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
-        if (!spatialPoint(i, p)) continue;
-        leds[i] = CRGB::Black;
-        float y = constrain(p.height(), 0.0f, 1.0f);
-        float tilt = 0;
-        if (tilted)
-            tilt = ((p.x * tiltCos - p.z * tiltSin) * 0.0001f) * 0.35f;
-        for (const auto& wave : waves) {
-            float edge = Animation::linearPulse(y - (wave.position + tilt), width);
-            if (wave.strength > 0 && edge > 0)
-                leds[i] += ColorFromPalette(currentPalette, wave.color,
-                    uint8_t(ringIntensity * wave.strength * edge), LINEARBLEND);
+        const bool mapped = spatialPoint(i, p);
+        float y;
+        float tilt = 0.f;
+        if (mapped) {
+            y = Animation::clamp01(p.height());
+            if (tilted) tilt = ((p.x * tiltCos - p.z * tiltSin) * 0.0001f) * 0.35f;
+        } else {
+            const int r = getRingForLED(i);
+            y = r >= 0 ? r / float(max(1, rings - 1)) : float(i) / float(NUM_LEDS - 1);
         }
+        CRGB pixel = CRGB::Black;
+        for (const auto& wave : waves) {
+            if (wave.strength <= 0.f) continue;
+            const float edge = Animation::smoothPulse(y - (wave.position + tilt), width);
+            if (edge <= 0.f) continue;
+            const float progress = dir >= 0 ? wave.position : (1.f - wave.position);
+            const float endFade = Animation::clamp01((1.f + exitSpan - progress) / fmaxf(0.18f, exitSpan));
+            const uint8_t bri = uint8_t(float(ringIntensity) * Animation::clamp01(wave.strength * edge * endFade));
+            if (bri > 0) {
+                pixel += ColorFromPalette(currentPalette, wave.color, bri, LINEARBLEND);
+            }
+        }
+        leds[i] = pixel;
     }
 }

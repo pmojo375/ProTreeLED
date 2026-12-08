@@ -2,43 +2,67 @@
 #include "spatialMap.h"
 #include "spatialRotation.h"
 #include "effectInternals.h"
+#include "animationPrimitives.h"
 #include <math.h>
 
 using EffectInternals::effectDirection;
 
-// A continuous, three-color VU meter. The third color marks the leading edge.
+namespace {
+float sampleCircular(const float* bands, float pos) {
+    float wrapped = fmodf(pos, float(FFT_BANDS));
+    if (wrapped < 0.f) wrapped += float(FFT_BANDS);
+    const int i0 = int(wrapped) % FFT_BANDS;
+    const int i1 = (i0 + 1) % FFT_BANDS;
+    const float frac = wrapped - floorf(wrapped);
+    return bands[i0] + (bands[i1] - bands[i0]) * frac;
+}
+} // namespace
+
+// A smooth, three-color VU meter with an antialiased leading edge and falling peak-hold cap.
 void audioAmplitudeEffect(const AudioFrame& audio) {
     const EffectLook look = getEffectLook(18);
-    const float level = fminf(1.0f, fmaxf(0.0f, audio.level * (look.audio / 50.0f)));
+    const float gain = look.audio / 50.0f;
+    const float level = Animation::clamp01(audio.level * gain);
+    const float peak = fmaxf(level, Animation::clamp01(audio.peakLevel * gain));
+    const float bassPulse = 0.85f + 0.15f * Animation::clamp01(audio.bass * gain);
+
     CRGB bg = color1;
     bg.nscale8(look.background);
-    int count = lroundf(level * NUM_LEDS);
-    fill_solid(leds, NUM_LEDS, bg);
-    for (int i = 0; i < count; ++i) {
-        CRGB color = blend(color1, color2, i * 255 / NUM_LEDS);
-        color.nscale8(look.intensity);
-        leds[i] = color;
-    }
-    if (count > 0) {
-        CRGB edge = color3;
-        edge.nscale8(look.intensity);
-        leds[count - 1] = edge;
-    }
+
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
-        if (!spatialPoint(i, p)) continue;
-        const float y = constrain(p.height(), 0.0f, 1.0f);
-        const float edge = level - y;
-        if (level <= 0 || edge < 0) {
-            leds[i] = bg;
-            continue;
+        const bool mapped = spatialPoint(i, p);
+        const float y = mapped ? Animation::clamp01(p.height()) : float(i) / float(NUM_LEDS - 1);
+        CRGB out = bg;
+
+        if (level > 0.001f) {
+            // Smooth antialiased edge avoids jumpy steps on sparse tree branches.
+            const float fill = Animation::clamp01((level - y + 0.025f) / 0.05f);
+            if (fill > 0.f) {
+                CRGB bar = blend(color1, color2, uint8_t(y * 255.f));
+                const float crest = Animation::smoothPulse(y - level, 0.032f);
+                if (crest > 0.f) {
+                    bar = blend(bar, color3, uint8_t(crest * 210.f));
+                }
+                bar.nscale8(uint8_t(fminf(255.f, look.intensity * fill * bassPulse)));
+                out += bar;
+            }
         }
-        CRGB color = edge < 0.035f ? color3 : blend(color1, color2, uint8_t(y * 255));
-        color.nscale8(look.intensity);
-        leds[i] = bg + color;
+
+        // Falling peak-hold ring in color3 when above the active fill.
+        if (peak > 0.02f) {
+            const float cap = Animation::smoothPulse(y - peak, 0.028f);
+            if (cap > 0.f) {
+                CRGB capColor = color3;
+                capColor.nscale8(uint8_t(look.intensity * cap));
+                out += capColor;
+            }
+        }
+        leds[i] = out;
     }
 }
 
+// Smooth 16-band radial FFT equalizer with angular interpolation and falling peak-hold caps.
 void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static SpatialRotation::RotationTracker rot;
     const EffectLook look = getEffectLook(19);
@@ -46,67 +70,98 @@ void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool enteri
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
         elapsedMs, float(getModeBaseRotation(19)),
         float(getModeRotationSpeed(19)) * effectDirection(19), entering));
+
     CRGB bg = color1;
     bg.nscale8(look.background);
-    fill_solid(leds, NUM_LEDS, bg);
-    for (int band = 0; band < FFT_BANDS; ++band) {
-        int first = band * NUM_LEDS / FFT_BANDS;
-        int end = (band + 1) * NUM_LEDS / FFT_BANDS;
-        float bandLevel = fminf(1.0f, fmaxf(0.0f, audio.bands[band] * gain));
-        int lit = lroundf(bandLevel * (end - first));
-        for (int i = 0; i < lit; ++i) {
-            CRGB color = CHSV(band * 210 / (FFT_BANDS - 1), i == lit - 1 ? 130 : 255, look.intensity);
-            leds[first + i] = color;
-        }
-    }
+
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
-        if (!spatialPoint(i, p)) continue;
-        const uint16_t rotatedAngle = uint16_t(p.angle + angleOffset);
-        const unsigned band = (uint32_t(rotatedAngle) * FFT_BANDS) >> 16;
-        const float y = constrain(p.height(), 0.0f, 1.0f);
-        const float bandLevel = fminf(1.0f, fmaxf(0.0f, audio.bands[band] * gain));
-        const float edge = bandLevel - y;
-        if (bandLevel <= 0 || edge < 0) {
-            leds[i] = bg;
-            continue;
+        const bool mapped = spatialPoint(i, p);
+        float bandPos;
+        float y;
+        if (mapped) {
+            const uint16_t rotatedAngle = uint16_t(p.angle + angleOffset);
+            bandPos = (float(rotatedAngle) / 65536.f) * float(FFT_BANDS);
+            y = Animation::clamp01(p.height());
+        } else {
+            const int band = i * FFT_BANDS / NUM_LEDS;
+            const int first = band * NUM_LEDS / FFT_BANDS;
+            const int end = (band + 1) * NUM_LEDS / FFT_BANDS;
+            bandPos = float(band);
+            y = end > first ? float(i - first) / float(end - first) : 0.f;
         }
-        CRGB color(CHSV(band * 210 / (FFT_BANDS - 1), edge < 0.045f ? 130 : 255, look.intensity));
-        leds[i] = bg + color;
+
+        const float bandLevel = Animation::clamp01(sampleCircular(audio.bands, bandPos) * gain);
+        const float peakLevel = fmaxf(bandLevel, Animation::clamp01(sampleCircular(audio.bandPeaks, bandPos) * gain));
+        const uint8_t hue = uint8_t(fmodf(bandPos, float(FFT_BANDS)) * (215.f / float(FFT_BANDS)));
+
+        CRGB out = bg;
+        if (bandLevel > 0.005f) {
+            const float fill = Animation::clamp01((bandLevel - y + 0.03f) / 0.06f);
+            if (fill > 0.f) {
+                const float tip = Animation::smoothPulse(y - bandLevel, 0.04f);
+                const uint8_t sat = uint8_t(255.f - 110.f * tip);
+                const uint8_t val = uint8_t(look.intensity * fill);
+                out += CRGB(CHSV(hue, sat, val));
+            }
+        }
+
+        // Crisp bright peak-hold dot hovering above each frequency band.
+        if (peakLevel > 0.03f) {
+            const float cap = Animation::smoothPulse(y - peakLevel, 0.026f);
+            if (cap > 0.f) {
+                out += CRGB(CHSV(hue, 80, uint8_t(look.intensity * cap)));
+            }
+        }
+        leds[i] = out;
     }
 }
 
-// Lay bass, mids and treble up the tree, crossfading between regions.
+// Lay bass, mids and treble up the tree with smooth crossfading, beat punctuation, and spectral drift.
 void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
-    static float hue = 0, phase = 0;
+    static float hue = 0, phase = 0, beatFlash = 0;
     static SpatialRotation::RotationTracker rot;
     const EffectLook look = getEffectLook(20);
     const float gain = look.audio / 50.0f;
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
         elapsedMs, float(getModeBaseRotation(20)),
         float(getModeRotationSpeed(20)) * effectDirection(20), entering));
-    float seconds = elapsedMs * 0.001f;
-    hue = fmodf(hue + effectDirection(20) * seconds * audioColorSpeed * audio.level, 256);
-    if (hue < 0) hue += 256;
-    phase = fmodf(phase + seconds * audioWaveSpeed * 2, 256);
-    float regions[3] = {};
-    for (int b = 0; b < FFT_BANDS; ++b) {
-        int region = b < 5 ? 0 : (b < 12 ? 1 : 2);
-        regions[region] = fmaxf(regions[region], fminf(1.0f, audio.bands[b] * gain));
+    const float seconds = fminf(0.15f, elapsedMs * 0.001f);
+    if (entering) {
+        beatFlash = 0.f;
     }
+    if (!audio.silent && (audio.hits & (AudioHitBeat | AudioHitKick))) {
+        beatFlash = 1.f;
+    } else {
+        beatFlash *= Animation::decayFactor(seconds, 6.5f);
+    }
+
+    hue = fmodf(hue + effectDirection(20) * seconds * audioColorSpeed * (0.25f + audio.level), 256.f);
+    if (hue < 0.f) hue += 256.f;
+    phase = fmodf(phase + seconds * audioWaveSpeed * 2.f, 256.f);
+
+    const float regions[3] = {
+        Animation::clamp01((audio.bass * 0.75f + fmaxf(0.f, audio.vibeBass - 0.5f) * 0.35f) * gain),
+        Animation::clamp01((audio.mid * 0.75f + fmaxf(0.f, audio.vibeMid - 0.5f) * 0.35f) * gain),
+        Animation::clamp01((audio.treble * 0.75f + fmaxf(0.f, audio.vibeTreble - 0.5f) * 0.35f) * gain),
+    };
     CRGB bg = color1;
     bg.nscale8(look.background);
+
     for (int i = 0; i < NUM_LEDS; ++i) {
         SpatialPoint p{};
         const bool mapped = spatialPoint(i, p);
-        const float height = mapped ? constrain(p.height(), 0.0f, 1.0f) : float(i) / (NUM_LEDS - 1);
-        float pos = 2.0f * height;
-        int from = pos < 1 ? 0 : 1;
-        float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
+        const float height = mapped ? Animation::clamp01(p.height()) : float(i) / float(NUM_LEDS - 1);
+        const float pos = 2.0f * height;
+        const int from = pos < 1.f ? 0 : 1;
+        const float level = regions[from] + (regions[from + 1] - regions[from]) * (pos - from);
         const int angle = mapped ? (uint16_t(p.angle + angleOffset) >> 8) : 0;
-        uint8_t wave = sin8(uint8_t(int(height * 512) + angle - int(phase)));
-        uint8_t value = uint8_t(constrain(level * (100 + scale8(wave, 155)) * (look.intensity / 255.0f), 0.0f, 255.0f));
-        CRGB color = CHSV(uint8_t(int(hue) + int(height * 160) + angle / 4), 225, value);
+        const uint8_t wave = sin8(uint8_t(int(height * 512.f) + angle - int(phase)));
+        const float beatLift = beatFlash * (1.f - 0.55f * height) * 0.28f;
+        const float energy = Animation::clamp01(level * (0.38f + 0.62f * (wave / 255.f)) + beatLift);
+        const uint8_t value = uint8_t(energy * float(look.intensity));
+        const uint8_t sat = uint8_t(230 - int(beatFlash * 45.f));
+        CRGB color = CHSV(uint8_t(int(hue) + int(height * 160.f) + angle / 4), sat, value);
         leds[i] = bg + color;
     }
 }
@@ -118,5 +173,3 @@ uint8_t calculateAutoBrightness(uint8_t baseBrightness, float rms) {
     uint8_t gain = autoBrightnessMinBrightness + level * (autoBrightnessMaxBrightness - autoBrightnessMinBrightness);
     return (baseBrightness * gain + 127) / 255;
 }
-
-

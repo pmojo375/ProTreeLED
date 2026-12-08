@@ -172,9 +172,35 @@ static void testHelixStrandsStayContinuousAcrossWrap() {
   assert(maxJumpB < 40);
 }
 
+static void testShockwaveMultiWaveAnd3DOrigin() {
+  SpatialEffects effects;
+  // Enter mode 29 with heading pointing right (+X, baseRotationDeg = 0 -> nx=1, nz=0).
+  effects.advance(29, 0, 5, 16, 0.0f, 80, 90.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4, false);
+  // Trigger first wave with beatHit; then advance and trigger a second wave while the first is still alive.
+  effects.advance(29, 33, 5, 16, 0.9f, 80, 90.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4, true);
+  for (int i = 0; i < 12; ++i)
+    effects.advance(29, 33, 5, 16, 0.1f, 80, 90.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4, false);
+  effects.advance(29, 33, 5, 16, 0.9f, 80, 90.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4, true);
+  effects.advance(29, 33, 5, 16, 0.1f, 80, 90.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 4, false);
+
+  // Sample points at identical radius on opposite sides of Z (heading 90 deg shifts origin toward -Z).
+  bool sawFront = false, sawWake = false, sawAsymmetry = false;
+  for (int h = 1; h <= 9; ++h) {
+    const SpatialPoint pNegZ = makePoint(0, int16_t(h * 1000), -2500);
+    const SpatialPoint pPosZ = makePoint(0, int16_t(h * 1000), 2500);
+    const auto a = effects.sample(pNegZ);
+    const auto b = effects.sample(pPosZ);
+    if (a.first > 20 || b.first > 20) sawFront = true;
+    if (a.second > 10 || b.second > 10) sawWake = true;
+    if (std::abs(int(a.first) - int(b.first)) > 15) sawAsymmetry = true;
+  }
+  assert(sawFront && sawWake && sawAsymmetry);
+}
+
 int main() {
   testRotationMathAndModes();
   testHelixStrandsStayContinuousAcrossWrap();
+  testShockwaveMultiWaveAnd3DOrigin();
   SpatialPoint tree[500]{};
   for (int i = 0; i < 500; i++) {
     float h = i / 499.f, a = i * .21f, r = 3000 * (1 - h);

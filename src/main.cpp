@@ -37,7 +37,7 @@ void ledControlTask(void *parameter) {
     interval = 1000 / (settings.fps + random16(settings.fpsVariability));
     if (EffectModes::needsRingMap(selected)) prepareRingMap();
     const AudioFrame audio = latestAudio();
-    FastLED.setBrightness(calculateAutoBrightness(settings.brightness, audio.rms));
+    FastLED.setBrightness(calculateAutoBrightness(settings.brightness, audio.smoothRms));
 
     if (previewCalibration()) {
       FastLED.setBrightness(settings.brightness);
@@ -87,8 +87,8 @@ void setup() {
 
   chooseNextColorPalette(gTargetPalette);
 
-  loadAudioLabEngine();
-  if (labEngine.load()) setupAudioLab();
+  RuntimeSettings::loadAudioSettings();
+  loadAudioLabSettings();
   setupI2S();
   Serial.println("setup: audio done");
   Serial.flush();

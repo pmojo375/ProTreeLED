@@ -35,3 +35,6 @@ c++ -std=c++11 -O2 -Isrc test/effect-motion.cpp -o "$tmp/motion"
 
 c++ -std=c++11 -O2 -Isrc test/volumetric-effects.cpp src/volumetricEffects.cpp -o "$tmp/volume"
 "$tmp/volume"
+
+c++ -std=c++11 -O2 -Isrc test/audio_response.cpp src/audioAnalysis.cpp -o "$tmp/audio"
+"$tmp/audio"
