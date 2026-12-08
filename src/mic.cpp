@@ -16,11 +16,18 @@ AudioFrameTracker tracker;
 AudioFrame workFrame;
 AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
-std::atomic<uint8_t> latchedHits{0};
+std::atomic<uint16_t> latchedHits{0};
+uint16_t telemetryHits = 0;
 int32_t ringWindow[SAMPLES] = {};
 float latestBeatPhase = 0.f;
+float latestDropImpact = 0.f;
 float appliedSmoothing = -1.f;
 bool ready = false;
+
+void recordHit(uint16_t bit) {
+  latchedHits.fetch_or(bit);
+  telemetryHits |= bit;
+}
 
 void configureEqualizer(float smoothing) {
   if (!processor) return;
@@ -51,14 +58,21 @@ void setupFastLedProcessor() {
   processor->setMicProfile(fl::audio::MicProfile::INMP441);
   configureEqualizer(RuntimeSettings::audio().smoothing);
 
-  processor->onBeat([]() { latchedHits.fetch_or(AudioHitBeat); });
+  processor->onBeat([]() { recordHit(AudioHitBeat); });
   processor->onBeatPhase([](float phase) { latestBeatPhase = phase; });
-  processor->onKick([]() { latchedHits.fetch_or(AudioHitKick); });
-  processor->onSnare([]() { latchedHits.fetch_or(AudioHitSnare); });
-  processor->onHiHat([]() { latchedHits.fetch_or(AudioHitHiHat); });
-  processor->onVibeBassSpike([]() { latchedHits.fetch_or(AudioHitBassSpike); });
-  processor->onVibeMidSpike([]() { latchedHits.fetch_or(AudioHitMidSpike); });
-  processor->onVibeTrebSpike([]() { latchedHits.fetch_or(AudioHitTrebSpike); });
+  processor->onDownbeat([]() { recordHit(AudioHitDownbeat); });
+  processor->onKick([]() { recordHit(AudioHitKick); });
+  processor->onSnare([]() { recordHit(AudioHitSnare); });
+  processor->onHiHat([]() { recordHit(AudioHitHiHat); });
+  processor->onVibeBassSpike([]() { recordHit(AudioHitBassSpike); });
+  processor->onVibeMidSpike([]() { recordHit(AudioHitMidSpike); });
+  processor->onVibeTrebSpike([]() { recordHit(AudioHitTrebSpike); });
+  processor->onDropImpact([](float impact) {
+    latestDropImpact = impact;
+    recordHit(AudioHitDrop);
+  });
+  // Activate BuildupDetector so getBuildupProgress() tracks rising tension.
+  processor->onBuildupStart([]() {});
 }
 } // namespace
 
@@ -117,13 +131,25 @@ void captureAudio() {
     workFrame.vibeTreble = processor->getVibeTreb();
     workFrame.dominantFreqHz = silent ? 0.f : processor->getEqDominantFreqHz();
     workFrame.beatPhase = latestBeatPhase;
-    workFrame.bpm = processor->getBPM();
+    workFrame.beatConfidence = silent ? 0.f : processor->getBeatConfidence();
+    workFrame.bpm = silent ? 0.f : processor->getBPM();
+    workFrame.measurePhase = processor->getMeasurePhase();
+    const uint8_t beatNum = processor->getCurrentBeatNumber();
+    workFrame.beatNumber = beatNum >= 1 && beatNum <= 8 ? beatNum : 1;
+    workFrame.buildupProgress = silent ? 0.f : processor->getBuildupProgress();
+    workFrame.dropImpact = silent ? 0.f : latestDropImpact;
+    latestDropImpact *= 0.92f;
     workFrame.silent = silent;
-    if (silent) latchedHits.store(0);
+    if (silent) {
+      latchedHits.store(0);
+      telemetryHits = 0;
+    }
     tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
   } else {
     latchedHits.store(0);
+    telemetryHits = 0;
+    latestDropImpact = 0.f;
     tracker.decayIdle(workFrame, prepared.rms, dtSeconds);
   }
 
@@ -131,9 +157,31 @@ void captureAudio() {
   published = workFrame;
   portEXIT_CRITICAL(&audioLock);
 
+  const uint32_t nowMs = millis();
+  static uint32_t lastTelemetry = 0;
+  if (ws_control.count() && EffectModes::usesAudio(selected) && nowMs - lastTelemetry >= 120) {
+    lastTelemetry = nowMs;
+    JsonDocument doc;
+    doc["type"] = "Audio Telemetry";
+    doc["rms"] = lroundf(workFrame.rms);
+    doc["bpm"] = lroundf(workFrame.bpm);
+    doc["beat"] = workFrame.beatNumber;
+    doc["conf"] = lroundf(workFrame.beatConfidence * 100.f);
+    doc["bass"] = lroundf(workFrame.bass * 100.f);
+    doc["mid"] = lroundf(workFrame.mid * 100.f);
+    doc["treble"] = lroundf(workFrame.treble * 100.f);
+    doc["buildup"] = lroundf(workFrame.buildupProgress * 100.f);
+    doc["hits"] = telemetryHits;
+    doc["silent"] = workFrame.silent;
+    telemetryHits = 0;
+    String message;
+    serializeJson(doc, message);
+    sendMessageToClients(message);
+  }
+
   static uint32_t lastReport = 0;
-  if (millis() - lastReport >= 250) {
-    lastReport = millis();
+  if (nowMs - lastReport >= 250) {
+    lastReport = nowMs;
     if (ws_control.count()) {
       sendMessageToClients("{\"type\":\"Mic RMS\",\"value\":" + String(workFrame.rms) + "}");
     }

@@ -97,6 +97,9 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   frame.vibeBass *= decay;
   frame.vibeMid *= decay;
   frame.vibeTreble *= decay;
+  frame.buildupProgress *= decay;
+  frame.dropImpact *= decay;
+  frame.beatConfidence *= decay;
   for (int b = 0; b < FFT_BANDS; ++b) {
     frame.bands[b] *= decay;
     frame.bandPeaks[b] *= decay;

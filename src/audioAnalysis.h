@@ -6,7 +6,7 @@ constexpr int SAMPLES = 512;
 constexpr int HOP_SAMPLES = 256;
 constexpr int FFT_BANDS = 16;
 
-enum AudioHit : uint8_t {
+enum AudioHit : uint16_t {
   AudioHitBeat      = 1 << 0,
   AudioHitKick      = 1 << 1,
   AudioHitSnare     = 1 << 2,
@@ -14,6 +14,8 @@ enum AudioHit : uint8_t {
   AudioHitBassSpike = 1 << 4,
   AudioHitMidSpike  = 1 << 5,
   AudioHitTrebSpike = 1 << 6,
+  AudioHitDownbeat  = 1 << 7,
+  AudioHitDrop      = 1 << 8,
 };
 
 struct AudioFrame {
@@ -31,9 +33,14 @@ struct AudioFrame {
   float vibeTreble = 0;            // Self-normalizing relative treble
   float dominantFreqHz = 0;        // Strongest EQ frequency (Hz)
   float beatPhase = 0;             // 0..1 phase within current beat cycle
+  float beatConfidence = 0;        // 0..1 beat lock confidence
   float bpm = 0;                   // Estimated tempo (BPM)
+  float measurePhase = 0;          // 0..1 phase across the current measure
+  float buildupProgress = 0;       // 0..1 buildup tension approaching a drop
+  float dropImpact = 0;            // 0..1 strength of latest detected drop
+  uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool silent = true;              // True when gated below room noise floor / silent
-  uint8_t hits = 0;                // Latched AudioHit bitmask for this render frame
+  uint16_t hits = 0;               // Latched AudioHit bitmask for this render frame
 };
 
 struct PreparedPcm {

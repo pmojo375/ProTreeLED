@@ -1,9 +1,23 @@
 #pragma once
 #include <atomic>
 
-// IDs also identify the controls in the Music Reactor mix panel.
-enum ReactorControl { EnabledLayers, MusicInfluence, AuroraLevel, RingLevel,
-                      TrebleLevel, SnareLevel, HatLevel, ReactorControlCount };
+// IDs also identify the controls in the Music Reactor / Audio Lab panel.
+enum ReactorControl {
+  EnabledLayers,
+  MusicInfluence,
+  AuroraLevel,
+  RingLevel,
+  TrebleLevel,
+  SnareLevel,
+  HatLevel,
+  ReactorStyle,
+  ReactorContrast,
+  ReactorBpmSync,
+  ReactorColorJump,
+  ReactorDropImpact,
+  ReactorStrobe,
+  ReactorControlCount
+};
 struct ReactorSetting {
   const char* key;
   int maximum;

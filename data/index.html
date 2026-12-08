@@ -76,9 +76,21 @@
     .swatch[aria-pressed=true]::before { outline: 2px solid var(--ink); outline-offset: 2px; }
     footer { flex-wrap: wrap; padding-block: 1rem 1.5rem; }
     footer a { color: var(--accent); padding-block: .5rem; }
+    .hud { background: var(--field); border: 1px solid var(--line); border-radius: .6rem; padding: .75rem .85rem; display: grid; gap: .6rem; }
+    .hud-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+    .hud-bpm { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; font-weight: 680; color: #f4c978; }
+    .hud-pills { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .hit-pill { font-size: .72rem; font-weight: 700; letter-spacing: .04em; padding: .15rem .45rem; border-radius: .35rem; background: #1c2a23; color: #6e8579; border: 1px solid var(--line); transition: background 80ms, color 80ms; }
+    .hit-pill.hot { background: var(--accent); color: var(--field); border-color: transparent; }
+    .hit-pill.drop.hot { background: #f4c978; color: #101a14; }
+    .hud-meters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+    .meter-label { font-size: .75rem; color: var(--muted); display: flex; justify-content: space-between; }
+    .meter-track { height: 6px; background: #23332b; border-radius: 99px; overflow: hidden; margin-top: .2rem; }
+    .meter-fill { height: 100%; width: 0%; background: var(--accent); transition: width 90ms linear; }
+    .meter-fill.build { background: #f4c978; }
     [hidden] { display: none !important; }
     @media (max-width: 44rem) { .columns { grid-template-columns: 1fr; } }
-    @media (max-width: 34rem) { .colors { grid-template-columns: 1fr; } }
+    @media (max-width: 34rem) { .colors { grid-template-columns: 1fr; } .hud-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
 </head>
 <body>
@@ -422,22 +434,69 @@
           </section>
           <section data-modes="35,36,37" hidden>
             <h2>FastLED Audio Lab</h2>
-            <p class="hint">Powered by the FastLED audio engine (INMP441 equalizer, MilkDrop vibe, and percussion detection). Colors follow the selected palette.</p>
+            <p class="hint">Driven by FastLED's INMP441 equalizer, MilkDrop vibe, BPM/downbeat tracker, buildup/drop detector, and percussion engine. Colors follow your selected palette.</p>
             <div data-modes="36" hidden>
-              <h3>Music Reactor mix</h3>
-              <p class="hint">Music influence blends a steady animation into a music-driven one. At zero, percussion goes quiet. These mix settings are saved on the tree.</p>
-              <div class="setting-line"><label for="musicInfluence">Music influence (%)</label><span id="musicInfluenceValue">35</span></div>
-              <input type="range" id="musicInfluence" data-key="Music Influence" min="0" max="100" value="35">
-              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="1" checked> Aurora wash</label><span id="auroraLevelValue">85</span></div>
-              <input type="range" id="auroraLevel" aria-label="Aurora wash intensity (%)" data-key="Aurora Level" min="0" max="100" value="85">
-              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="2" checked> Beat rings</label><span id="ringLevelValue">50</span></div>
-              <input type="range" id="ringLevel" aria-label="Beat rings intensity (%)" data-key="Ring Level" min="0" max="100" value="50">
-              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="4"> Treble waves</label><span id="trebleLevelValue">45</span></div>
-              <input type="range" id="trebleLevel" aria-label="Treble waves intensity (%)" data-key="Treble Level" min="0" max="100" value="45">
-              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="8"> Snare sparkles</label><span id="snareLevelValue">35</span></div>
-              <input type="range" id="snareLevel" aria-label="Snare sparkles intensity (%)" data-key="Snare Level" min="0" max="100" value="35">
-              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="16"> Hi-hat sparkles</label><span id="hatLevelValue">30</span></div>
-              <input type="range" id="hatLevel" aria-label="Hi-hat sparkles intensity (%)" data-key="Hat Level" min="0" max="100" value="30">
+              <div>
+                <label for="reactorStyle">Choreography style</label>
+                <select id="reactorStyle" data-key="Reactor Style">
+                  <option value="0">Stage Show (BPM beam + multi-layer)</option>
+                  <option value="1">BPM Orbitals (3D tempo-locked orbs &amp; trails)</option>
+                  <option value="2">3D Beat Fireworks (kicks launch, snares burst)</option>
+                  <option value="3">Spectral Fountain (mirrored 16-band 3D EQ)</option>
+                  <option value="4">Club Beat Sync (4-beat quadrants + sweeps)</option>
+                </select>
+              </div>
+              <div>
+                <span class="hint">Quick vibe presets (saved on the tree):</span>
+                <div class="chips" id="reactorPresets">
+                  <button type="button" class="chip" data-preset="concert">Concert</button>
+                  <button type="button" class="chip" data-preset="orbitals">BPM Orbitals</button>
+                  <button type="button" class="chip" data-preset="fireworks">3D Fireworks</button>
+                  <button type="button" class="chip" data-preset="edm">EDM Drop</button>
+                  <button type="button" class="chip" data-preset="chill">Chill Groove</button>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="setting-line"><label for="audioPunch">Punch / Contrast (%)</label><span class="setting-value" id="audioPunchValue">65</span></div>
+              <input type="range" id="audioPunch" data-key="Audio Punch" min="0" max="100" value="65">
+              <p class="hint">Higher values deepen dark gaps between beats so hits pop dramatically.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="bpmSync">BPM Sync (%)</label><span class="setting-value" id="bpmSyncValue">75</span></div>
+              <input type="range" id="bpmSync" data-key="BPM Sync" min="0" max="100" value="75">
+              <p class="hint">Locks sweeps, orbital spin, and downbeat direction flips to detected tempo.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="colorJump">Color jump on beat (%)</label><span class="setting-value" id="colorJumpValue">55</span></div>
+              <input type="range" id="colorJump" data-key="Color Jump" min="0" max="100" value="55">
+              <p class="hint">How boldly the palette advances on beats, downbeats, and drops.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="dropImpact">Drop &amp; buildup impact (%)</label><span class="setting-value" id="dropImpactValue">85</span></div>
+              <input type="range" id="dropImpact" data-key="Drop Impact" min="0" max="100" value="85">
+              <p class="hint">Rising spiral tension during buildups and 3D shockwave explosion on drops.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="beatStrobe">Beat strobe accent (%)</label><span class="setting-value" id="beatStrobeValue">30</span></div>
+              <input type="range" id="beatStrobe" data-key="Beat Strobe" min="0" max="100" value="30">
+              <p class="hint">Crisp white-tinted flash punch on strong kicks and downbeats (0 = off).</p>
+            </div>
+            <div data-modes="36" hidden>
+              <h3>Layer mix</h3>
+              <p class="hint">100% music influence goes dark between hits; lower values leave a soft ambient glow. Saved on the tree.</p>
+              <div class="setting-line"><label for="musicInfluence">Music influence (%)</label><span class="setting-value" id="musicInfluenceValue">80</span></div>
+              <input type="range" id="musicInfluence" data-key="Music Influence" min="0" max="100" value="80">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="1" checked> Aurora / Base</label><span class="setting-value" id="auroraLevelValue">55</span></div>
+              <input type="range" id="auroraLevel" aria-label="Aurora wash intensity (%)" data-key="Aurora Level" min="0" max="100" value="55">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="2" checked> Beat rings</label><span class="setting-value" id="ringLevelValue">90</span></div>
+              <input type="range" id="ringLevel" aria-label="Beat rings intensity (%)" data-key="Ring Level" min="0" max="100" value="90">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="4" checked> Treble ribbons</label><span class="setting-value" id="trebleLevelValue">70</span></div>
+              <input type="range" id="trebleLevel" aria-label="Treble waves intensity (%)" data-key="Treble Level" min="0" max="100" value="70">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="8" checked> 3D Snare bursts</label><span class="setting-value" id="snareLevelValue">85</span></div>
+              <input type="range" id="snareLevel" aria-label="Snare bursts intensity (%)" data-key="Snare Level" min="0" max="100" value="85">
+              <div class="setting-line"><label><input type="checkbox" data-reactor-bit="16" checked> Hi-hat stardust</label><span class="setting-value" id="hatLevelValue">75</span></div>
+              <input type="range" id="hatLevel" aria-label="Hi-hat sparkles intensity (%)" data-key="Hat Level" min="0" max="100" value="75">
             </div>
             <div data-modes="35" hidden>
               <label>Layers</label>
@@ -445,9 +504,9 @@
               <div id="labLayerChecks">
               <label><input type="checkbox" data-lab-bit="1" checked> Aurora</label>
               <label><input type="checkbox" data-lab-bit="2" checked> Beat rings</label>
-              <label><input type="checkbox" data-lab-bit="4" checked> Treble waves</label>
-              <label><input type="checkbox" data-lab-bit="8" checked> Snare sparkles</label>
-              <label><input type="checkbox" data-lab-bit="16" checked> Hi-hat sparkles</label>
+              <label><input type="checkbox" data-lab-bit="4" checked> Treble ribbons</label>
+              <label><input type="checkbox" data-lab-bit="8" checked> 3D Snare bursts</label>
+              <label><input type="checkbox" data-lab-bit="16" checked> Hi-hat stardust</label>
               </div>
             </div>
             <div class="setting-line"><label for="labGain">Response gain</label><span class="setting-value" id="labGainValue">100</span></div>
@@ -461,6 +520,24 @@
           </section>
           <section data-modes="18,19,20,22,29,35,36,37,39" hidden>
             <h2>Audio response</h2>
+            <div class="hud" aria-label="Live music engine telemetry">
+              <div class="hud-top">
+                <span class="hud-bpm" id="hudBpm">Listening…</span>
+                <div class="hud-pills">
+                  <span class="hit-pill" id="pillBeat">BEAT</span>
+                  <span class="hit-pill" id="pillKick">KICK</span>
+                  <span class="hit-pill" id="pillSnare">SNARE</span>
+                  <span class="hit-pill" id="pillHat">HAT</span>
+                  <span class="hit-pill drop" id="pillDrop">DROP</span>
+                </div>
+              </div>
+              <div class="hud-meters">
+                <div><div class="meter-label"><span>Bass</span><span id="hudBassVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudBassBar"></div></div></div>
+                <div><div class="meter-label"><span>Mid</span><span id="hudMidVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudMidBar"></div></div></div>
+                <div><div class="meter-label"><span>Treble</span><span id="hudTrebleVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudTrebleBar"></div></div></div>
+                <div><div class="meter-label"><span>Buildup</span><span id="hudBuildVal">0</span></div><div class="meter-track"><div class="meter-fill build" id="hudBuildBar"></div></div></div>
+              </div>
+            </div>
             <div data-modes="29" hidden>
               <div class="setting-line"><label for="shockwaveSensitivity">Shockwave sensitivity</label><span class="setting-value" id="shockwaveSensitivityValue">35</span></div>
               <input type="range" id="shockwaveSensitivity" data-key="Shockwave Sensitivity" min="0" max="100" step="1" value="35">
@@ -770,6 +847,31 @@
           }
           return;
         }
+        if (type === 'Audio Telemetry') {
+          if (Number.isFinite(message.rms)) byId('calibrationRms').textContent = Math.round(message.rms);
+          const bpm = Number(message.bpm) || 0;
+          const beat = Number(message.beat) || 1;
+          byId('hudBpm').textContent = message.silent
+            ? 'Quiet / below floor'
+            : (bpm >= 50 ? `${bpm} BPM · Beat ${beat}/4` : 'Listening for tempo…');
+          const hits = Number(message.hits) || 0;
+          const setPill = (id, on) => byId(id).classList.toggle('hot', on);
+          setPill('pillBeat', (hits & (1 | 128)) !== 0);
+          setPill('pillKick', (hits & (2 | 16)) !== 0);
+          setPill('pillSnare', (hits & (4 | 32)) !== 0);
+          setPill('pillHat', (hits & (8 | 64)) !== 0);
+          setPill('pillDrop', (hits & 256) !== 0);
+          const setMeter = (barId, valId, v) => {
+            const pct = Math.max(0, Math.min(100, Number(v) || 0));
+            byId(barId).style.width = pct + '%';
+            byId(valId).textContent = pct;
+          };
+          setMeter('hudBassBar', 'hudBassVal', message.bass);
+          setMeter('hudMidBar', 'hudMidVal', message.mid);
+          setMeter('hudTrebleBar', 'hudTrebleVal', message.treble);
+          setMeter('hudBuildBar', 'hudBuildVal', message.buildup);
+          return;
+        }
         if (type === 'Reactor Layers') {
           for (const box of controls.querySelectorAll('[data-reactor-bit]'))
             box.checked = (Number(value) & Number(box.dataset.reactorBit)) !== 0;
@@ -978,6 +1080,52 @@
         // The firmware subtracts the incoming variability from 66 when writing it.
         const value = key === 'FPS Variability' ? String(66 - Number(target.value)) : target.value;
         send(key, value, key === 'Effect Background Level' ? { mode: activeMode } : {});
+      } else if (target.id === 'reactorStyle') {
+        send(key, target.value);
+      }
+    });
+
+    const reactorPresets = {
+      concert: {
+        'Reactor Style': 0, 'Music Influence': 85, 'Reactor Layers': 31,
+        'Aurora Level': 50, 'Ring Level': 95, 'Treble Level': 70, 'Snare Level': 90, 'Hat Level': 75,
+        'Audio Punch': 70, 'BPM Sync': 80, 'Color Jump': 60, 'Drop Impact': 90, 'Beat Strobe': 35,
+      },
+      orbitals: {
+        'Reactor Style': 1, 'Music Influence': 90, 'Reactor Layers': 31,
+        'Aurora Level': 35, 'Ring Level': 75, 'Treble Level': 80, 'Snare Level': 85, 'Hat Level': 70,
+        'Audio Punch': 65, 'BPM Sync': 95, 'Color Jump': 65, 'Drop Impact': 85, 'Beat Strobe': 25,
+      },
+      fireworks: {
+        'Reactor Style': 2, 'Music Influence': 95, 'Reactor Layers': 31,
+        'Aurora Level': 25, 'Ring Level': 60, 'Treble Level': 60, 'Snare Level': 95, 'Hat Level': 85,
+        'Audio Punch': 75, 'BPM Sync': 60, 'Color Jump': 75, 'Drop Impact': 100, 'Beat Strobe': 20,
+      },
+      edm: {
+        'Reactor Style': 4, 'Music Influence': 100, 'Reactor Layers': 31,
+        'Aurora Level': 40, 'Ring Level': 100, 'Treble Level': 85, 'Snare Level': 95, 'Hat Level': 80,
+        'Audio Punch': 85, 'BPM Sync': 100, 'Color Jump': 85, 'Drop Impact': 100, 'Beat Strobe': 70,
+      },
+      chill: {
+        'Reactor Style': 0, 'Music Influence': 55, 'Reactor Layers': 7,
+        'Aurora Level': 80, 'Ring Level': 65, 'Treble Level': 60, 'Snare Level': 40, 'Hat Level': 45,
+        'Audio Punch': 30, 'BPM Sync': 45, 'Color Jump': 25, 'Drop Impact': 40, 'Beat Strobe': 0,
+      },
+    };
+    byId('reactorPresets').addEventListener('click', ({ target }) => {
+      const btn = target.closest('[data-preset]');
+      if (!btn) return;
+      const preset = reactorPresets[btn.dataset.preset];
+      if (!preset) return;
+      for (const [k, v] of Object.entries(preset)) {
+        if (k === 'Reactor Layers') {
+          for (const box of controls.querySelectorAll('[data-reactor-bit]'))
+            box.checked = (v & Number(box.dataset.reactorBit)) !== 0;
+        } else {
+          const field = fields.get(k);
+          if (field) { field.value = String(v); displayValue(field); }
+        }
+        send(k, String(v));
       }
     });
 
