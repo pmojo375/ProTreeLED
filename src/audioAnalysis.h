@@ -53,15 +53,23 @@ struct PreparedPcm {
 PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
                                    unsigned count, float floor, float reference);
 
-// Smooths overall level/RMS and tracks gravity-falling peak holds for meters.
+// Fold double-time / half-time BPM harmonics into the natural musical range [65, 156].
+float normalizeTempoBpm(float bpm);
+
+// Smooths overall level/RMS, tracks peak holds, and maintains a musical tempo clock.
 class AudioFrameTracker {
  public:
   void update(AudioFrame& frame, float rawRms, float eqVolume, bool silent,
               float smoothing, float dtSeconds);
+  void updateTempo(AudioFrame& frame, float rawBpm, float rawConfidence,
+                   bool beatHit, bool downbeatHit, bool silent, float dtSeconds);
   void decayIdle(AudioFrame& frame, float rawRms, float dtSeconds);
   void reset();
 
  private:
   float levelHold = 0;
   float bandHold[FFT_BANDS] = {};
+  float smoothBpm = 0;
+  float clockPhase = 0;
+  uint8_t clockBeat = 1;
 };

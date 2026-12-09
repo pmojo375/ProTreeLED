@@ -69,4 +69,21 @@ int main() {
   frame.bands[0] = 0.7f;
   for (int n = 0; n < 80; ++n) tracker.decayIdle(frame, 250.f, 0.016f);
   assert(frame.rms == 250.f && frame.level < 0.01f && frame.bands[0] < 0.01f);
+
+  // Double-time and half-time BPM harmonics fold into [65, 156] BPM.
+  assert(std::abs(normalizeTempoBpm(200.f) - 100.f) < 0.01f);
+  assert(std::abs(normalizeTempoBpm(176.f) - 88.f) < 0.01f);
+  assert(std::abs(normalizeTempoBpm(120.f) - 120.f) < 0.01f);
+  assert(std::abs(normalizeTempoBpm(45.f) - 90.f) < 0.01f);
+  assert(normalizeTempoBpm(0.f) == 0.f);
+
+  // Tempo tracker smooths folded BPM and advances 1-2-3-4 beat clock cleanly.
+  tracker.reset();
+  for (int n = 0; n < 40; ++n) {
+    tracker.updateTempo(frame, 200.f, 0.7f, n == 0, n == 0, false, 0.016f);
+  }
+  assert(std::abs(frame.bpm - 100.f) < 1.f);
+  assert(frame.beatNumber == 2);  // 40 * 16ms = 640ms > 1 beat at 100 BPM (600ms)
+  tracker.updateTempo(frame, 100.f, 0.7f, true, true, false, 0.016f);
+  assert(frame.beatNumber == 1);
 }

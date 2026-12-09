@@ -38,9 +38,70 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
   return result;
 }
 
+float normalizeTempoBpm(float bpm) {
+  if (!(bpm > 20.f) || bpm > 600.f) return 0.f;
+  while (bpm > 156.f) bpm *= 0.5f;
+  while (bpm < 65.f) bpm *= 2.f;
+  return bpm;
+}
+
 void AudioFrameTracker::reset() {
   levelHold = 0;
   for (float& h : bandHold) h = 0;
+  smoothBpm = 0;
+  clockPhase = 0;
+  clockBeat = 1;
+}
+
+void AudioFrameTracker::updateTempo(AudioFrame& frame, float rawBpm, float rawConfidence,
+                                    bool beatHit, bool downbeatHit, bool silent,
+                                    float dtSeconds) {
+  const float dt = fminf(0.2f, fmaxf(0.001f, dtSeconds));
+  if (silent) {
+    frame.bpm = 0.f;
+    frame.beatConfidence = 0.f;
+    return;
+  }
+
+  const float folded = normalizeTempoBpm(rawBpm);
+  const float conf = Animation::clamp01(rawConfidence);
+  if (folded > 0.f && conf > 0.08f) {
+    if (smoothBpm <= 0.f) {
+      smoothBpm = folded;
+    } else {
+      // Slew smoothly toward the TempoAnalyzer hypothesis, faster when confidence is high.
+      const float tau = 2.4f - 1.4f * conf;
+      smoothBpm = Animation::approach(smoothBpm, folded, Animation::smoothingTimeConstant(dt, tau));
+    }
+  }
+
+  const float activeBpm = smoothBpm > 0.f ? smoothBpm : (folded > 0.f ? folded : 105.f);
+  clockPhase += dt * (activeBpm / 60.f);
+  if (clockPhase >= 1.f) {
+    const int wrapped = int(clockPhase);
+    clockPhase -= float(wrapped);
+    clockBeat = uint8_t(((clockBeat - 1 + wrapped) % 4) + 1);
+  }
+
+  // Gently phase-lock the beat clock to detected kicks/beats near a beat boundary.
+  if (beatHit) {
+    const float err = clockPhase > 0.5f ? (clockPhase - 1.f) : clockPhase;
+    if (fabsf(err) < 0.30f) {
+      clockPhase -= err * 0.35f;
+      if (clockPhase < 0.f) clockPhase += 1.f;
+      if (clockPhase >= 1.f) clockPhase -= 1.f;
+    }
+  }
+  if (downbeatHit) {
+    clockBeat = 1;
+    if (clockPhase < 0.25f || clockPhase > 0.75f) clockPhase = 0.f;
+  }
+
+  frame.bpm = smoothBpm > 0.f ? smoothBpm : folded;
+  frame.beatConfidence = conf;
+  frame.beatPhase = clockPhase;
+  frame.beatNumber = clockBeat;
+  frame.measurePhase = ((clockBeat - 1) + clockPhase) * 0.25f;
 }
 
 void AudioFrameTracker::update(AudioFrame& frame, float rawRms, float eqVolume,
@@ -100,6 +161,8 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   frame.buildupProgress *= decay;
   frame.dropImpact *= decay;
   frame.beatConfidence *= decay;
+  frame.bpm = 0.f;
+  smoothBpm = 0.f;
   for (int b = 0; b < FFT_BANDS; ++b) {
     frame.bands[b] *= decay;
     frame.bandPeaks[b] *= decay;

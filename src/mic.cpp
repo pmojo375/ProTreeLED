@@ -18,8 +18,8 @@ AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint16_t> latchedHits{0};
 uint16_t telemetryHits = 0;
+uint16_t hopHits = 0;
 int32_t ringWindow[SAMPLES] = {};
-float latestBeatPhase = 0.f;
 float latestDropImpact = 0.f;
 float appliedSmoothing = -1.f;
 bool ready = false;
@@ -27,6 +27,7 @@ bool ready = false;
 void recordHit(uint16_t bit) {
   latchedHits.fetch_or(bit);
   telemetryHits |= bit;
+  hopHits |= bit;
 }
 
 void configureEqualizer(float smoothing) {
@@ -59,7 +60,9 @@ void setupFastLedProcessor() {
   configureEqualizer(RuntimeSettings::audio().smoothing);
 
   processor->onBeat([]() { recordHit(AudioHitBeat); });
-  processor->onBeatPhase([](float phase) { latestBeatPhase = phase; });
+  // Register TempoAnalyzer (multi-onset hypothesis histogram + median filter)
+  // rather than Beat::getBPM(), which tracks raw 250ms+ inter-onset gaps (~200 BPM).
+  processor->onTempo([](float) {});
   processor->onDownbeat([]() { recordHit(AudioHitDownbeat); });
   processor->onKick([]() { recordHit(AudioHitKick); });
   processor->onSnare([]() { recordHit(AudioHitSnare); });
@@ -113,6 +116,7 @@ void captureAudio() {
     if (fabsf(settings.smoothing - appliedSmoothing) > 0.005f) {
       configureEqualizer(settings.smoothing);
     }
+    hopHits = 0;
     processor->update(fl::audio::Sample(fl::span<const fl::i16>(pcm, SAMPLES), millis()));
     const bool silent = prepared.silent || processor->getEqIsSilence();
     for (int b = 0; b < FFT_BANDS; ++b) {
@@ -130,12 +134,6 @@ void captureAudio() {
     workFrame.vibeMid = processor->getVibeMid();
     workFrame.vibeTreble = processor->getVibeTreb();
     workFrame.dominantFreqHz = silent ? 0.f : processor->getEqDominantFreqHz();
-    workFrame.beatPhase = latestBeatPhase;
-    workFrame.beatConfidence = silent ? 0.f : processor->getBeatConfidence();
-    workFrame.bpm = silent ? 0.f : processor->getBPM();
-    workFrame.measurePhase = processor->getMeasurePhase();
-    const uint8_t beatNum = processor->getCurrentBeatNumber();
-    workFrame.beatNumber = beatNum >= 1 && beatNum <= 8 ? beatNum : 1;
     workFrame.buildupProgress = silent ? 0.f : processor->getBuildupProgress();
     workFrame.dropImpact = silent ? 0.f : latestDropImpact;
     latestDropImpact *= 0.92f;
@@ -143,12 +141,18 @@ void captureAudio() {
     if (silent) {
       latchedHits.store(0);
       telemetryHits = 0;
+      hopHits = 0;
     }
     tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
+    tracker.updateTempo(
+        workFrame, processor->getTempoBPM(), processor->getTempoConfidence(),
+        (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
+        (hopHits & AudioHitDownbeat) != 0, silent, dtSeconds);
   } else {
     latchedHits.store(0);
     telemetryHits = 0;
+    hopHits = 0;
     latestDropImpact = 0.f;
     tracker.decayIdle(workFrame, prepared.rms, dtSeconds);
   }
