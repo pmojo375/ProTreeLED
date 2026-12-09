@@ -18,12 +18,17 @@ ReactorSetting reactorMix[ReactorControlCount] = {
   {"Treble Level", 100, {70}},
   {"Snare Level", 100, {85}},
   {"Hat Level", 100, {75}},
-  {"Reactor Style", 4, {0}},
+  {"Reactor Style", 5, {0}},
   {"Audio Punch", 100, {65}},
   {"BPM Sync", 100, {75}},
   {"Color Jump", 100, {55}},
   {"Drop Impact", 100, {85}},
   {"Beat Strobe", 100, {30}},
+  {"Vocal Glow", 100, {65}},
+  {"Bell Sparkle", 100, {75}},
+  {"Crescendo Lift", 100, {65}},
+  {"Backbeat Snap", 100, {60}},
+  {"Auto Idle Sec", 30, {6}},
 };
 
 void saveReactorSetting(ReactorControl index, int value) {
@@ -46,6 +51,7 @@ enum Style {
   StyleFireworks = 2,
   StyleSpectralFountain = 3,
   StyleClubBeatSync = 4,
+  StyleAutoMood = 5,
 };
 
 struct BeatRing {
@@ -82,14 +88,16 @@ struct MusicMotion {
   unsigned nextBurst;
   Firework fireworks[4];
   unsigned nextFirework;
-  uint32_t lastBeat, lastSnare, lastHat, lastDrop;
+  uint32_t lastBeat, lastSnare, lastHat, lastDrop, lastTransient, lastTom, lastMoodSwitch;
   float smoothBass, smoothMid, smoothHigh;
-  float phase, orbitAngle, spinDir;
+  float phase, orbitAngle, spinDir, idlePhase;
   float palettePos, freqShift;
-  float beatPulse, downbeatFlash, strobeFlash, dropFlash, dropWave;
-  float smoothBuildup, hat;
+  float beatPulse, downbeatFlash, backbeatFlash, strobeFlash, dropFlash, dropWave;
+  float smoothBuildup, hat, vocalGlow, smoothTrend, sparkleEnergy, tomFlash, tomHeight;
+  float smoothArousal, smoothValence, idleMix;
   float quadrantAngle, quadrantEnergy;
-  uint16_t snareSeed, hatSeed;
+  int autoStyle;
+  uint16_t snareSeed, hatSeed, sparkleSeed;
 };
 MusicMotion motion;
 
@@ -97,10 +105,15 @@ void resetMotion(uint32_t now, uint32_t beatGap) {
   motion = MusicMotion{};
   motion.spinDir = 1.f;
   motion.dropWave = 5.f;
+  motion.tomHeight = 0.5f;
+  motion.autoStyle = StyleStageShow;
   motion.lastBeat = now - beatGap;
   motion.lastSnare = now - 1000;
   motion.lastHat = now - 1000;
   motion.lastDrop = now - 2000;
+  motion.lastTransient = now - 500;
+  motion.lastTom = now - 500;
+  motion.lastMoodSwitch = now;
   for (BeatRing& r : motion.rings) { r.height = 2.f; r.strength = 0.f; r.colorIndex = 0; }
   for (SnareBurst& b : motion.bursts) { b.energy = 0.f; }
   for (Firework& fw : motion.fireworks) { fw.active = false; }
@@ -160,9 +173,89 @@ void explodeFirework(Firework& fw) {
   }
 }
 
-void addDropAndBuildupOverlay(CRGB& color, float x, float y, float z, float turn,
-                              uint8_t basePalette, float dropImpact, float strobeLevel) {
-  // Rising spiral tension during musical buildups.
+// Cozy slow-twinkling palette glow faded in smoothly after Auto Idle Sec of silence.
+CRGB sampleCozyIdle(int index, float x, float y, float z, uint8_t basePalette) {
+  const float glowWave = Animation::sineWave(x * 5.f + z * 5.f + y * 6.f - motion.idlePhase * kTwoPi);
+  const float baseBri = 0.22f + 0.26f * glowWave;
+  CRGB pixel = ColorFromPalette(currentPalette,
+                                uint8_t(basePalette + y * 90.f + glowWave * 28.f),
+                                uint8_t(220.f * baseBri), LINEARBLEND);
+  const uint8_t rank = Animation::sparkleRank(index, 41);
+  if (rank < 38) {
+    const float tw = Animation::sineWave(motion.idlePhase * kTwoPi * 3.f + rank * 0.45f);
+    const float star = tw * tw * tw;
+    if (star > 0.05f) {
+      CRGB warm = blend(CRGB(255, 224, 150),
+                        ColorFromPalette(currentPalette, uint8_t(basePalette + rank * 4), 255, LINEARBLEND),
+                        90);
+      warm.nscale8(uint8_t(230.f * star));
+      pixel += warm;
+    }
+  }
+  return pixel;
+}
+
+void addMusicalOverlays(CRGB& color, int index, float x, float y, float z, float turn,
+                        uint8_t basePalette, float gain,
+                        float dropImpact, float strobeLevel,
+                        float vocalLevel, float sparkleLevel,
+                        float backbeatLevel) {
+  // 1. Warm golden / palette Vocal Aura blooming across the mid-upper canopy during singing.
+  if (motion.vocalGlow > 0.02f && vocalLevel > 0.01f) {
+    const float band = Animation::smoothPulse(y - 0.58f, 0.34f);
+    const float shimmer = 0.70f + 0.30f * Animation::sineWave(turn * kTwoPi * 2.f + y * 5.f - motion.phase * kTwoPi);
+    const float bri = Animation::clamp01(motion.vocalGlow * vocalLevel * band * shimmer * gain * 0.78f);
+    if (bri > 0.008f) {
+      CRGB vocalTint = blend(
+          ColorFromPalette(currentPalette, uint8_t(basePalette + 42), 255, LINEARBLEND),
+          CRGB(255, 214, 130), 145);
+      vocalTint.nscale8(uint8_t(235.f * bri));
+      color += vocalTint;
+    }
+  }
+
+  // 2. Crisp Bell / Piano / Pluck Sparkles from TransientDetector.
+  if (motion.sparkleEnergy > 0.03f && sparkleLevel > 0.01f) {
+    const uint8_t rank = Animation::sparkleRank(index, motion.sparkleSeed);
+    const uint8_t countCut = uint8_t(14 + 28 * motion.sparkleEnergy);
+    if (rank < countCut) {
+      const float local = (1.f - float(rank) / float(countCut)) * motion.sparkleEnergy;
+      const float bri = Animation::clamp01(local * sparkleLevel * gain);
+      if (bri > 0.01f) {
+        CRGB glint = blend(
+            ColorFromPalette(currentPalette, uint8_t(basePalette + 192 + rank * 3), 255, LINEARBLEND),
+            CRGB::White, 215);
+        glint.nscale8(uint8_t(255.f * bri));
+        color += glint;
+      }
+    }
+  }
+
+  // 3. Backbeat (Beats 2 & 4) opposing-side crown snap + warm mid-tree Tom ripple.
+  if (backbeatLevel > 0.01f) {
+    if (motion.backbeatFlash > 0.02f) {
+      const float sideWave = Animation::periodicPulse(turn - (motion.orbitAngle / kTwoPi + 0.5f), 0.24f);
+      const float crown = Animation::smoothPulse(y - 0.68f, 0.28f);
+      const float bri = Animation::clamp01(motion.backbeatFlash * backbeatLevel * sideWave * crown * gain);
+      if (bri > 0.01f) {
+        CRGB snap = blend(
+            ColorFromPalette(currentPalette, uint8_t(basePalette + 150), 255, LINEARBLEND),
+            CRGB::White, 130);
+        snap.nscale8(uint8_t(245.f * bri));
+        color += snap;
+      }
+    }
+    if (motion.tomFlash > 0.02f) {
+      const float band = Animation::smoothPulse(y - motion.tomHeight, 0.11f);
+      const float bri = Animation::clamp01(motion.tomFlash * backbeatLevel * band * gain * 0.85f);
+      if (bri > 0.01f) {
+        color += ColorFromPalette(currentPalette, uint8_t(basePalette + 96),
+                                  uint8_t(240.f * bri), LINEARBLEND);
+      }
+    }
+  }
+
+  // 4. Rising spiral tension during musical buildups.
   if (motion.smoothBuildup > 0.08f && dropImpact > 0.01f) {
     const float targetY = 0.15f + 0.80f * motion.smoothBuildup;
     const float spiral = Animation::periodicPulse(
@@ -178,7 +271,7 @@ void addDropAndBuildupOverlay(CRGB& color, float x, float y, float z, float turn
     }
   }
 
-  // Explosive 3D drop shockwave + white-gold bloom.
+  // 5. Explosive 3D drop shockwave + white-gold bloom.
   if (motion.dropWave < 1.6f && dropImpact > 0.01f) {
     const float dist = sqrtf(x * x + (y - 0.42f) * (y - 0.42f) + z * z);
     const float shell = Animation::smoothPulse(dist - motion.dropWave, 0.14f);
@@ -193,7 +286,7 @@ void addDropAndBuildupOverlay(CRGB& color, float x, float y, float z, float turn
     }
   }
 
-  // Crisp beat strobe / drop flash.
+  // 6. Crisp beat strobe / drop flash.
   const float flash = fmaxf(motion.dropFlash * dropImpact * 0.75f,
                             motion.strobeFlash * strobeLevel * 0.65f);
   if (flash > 0.02f) {
@@ -205,20 +298,80 @@ void addDropAndBuildupOverlay(CRGB& color, float x, float y, float z, float turn
   }
 }
 
-void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float speed,
+void updateSharedDetectors(const AudioFrame& audio, uint32_t now, float dt,
+                           float decay, float idleDelaySec) {
+  // Smooth Vocal Aura from VocalDetector.
+  const float vocalTarget = audio.silent ? 0.f
+      : (audio.vocalActive ? fmaxf(0.45f, audio.vocalConfidence) : audio.vocalConfidence * 0.55f);
+  motion.vocalGlow = Animation::approach(
+      motion.vocalGlow, vocalTarget,
+      Animation::smoothingTimeConstant(dt, vocalTarget > motion.vocalGlow ? 0.12f : 0.35f));
+
+  // Smooth Crescendo / Diminuendo loudness trend from DynamicsAnalyzer.
+  motion.smoothTrend = Animation::approach(
+      motion.smoothTrend, audio.silent ? 0.f : audio.dynamicTrend,
+      Animation::smoothingTimeConstant(dt, 0.30f));
+
+  // Sharp Attack Sparkles from TransientDetector (sleigh bells, piano strikes, plucks).
+  if (!audio.silent && (audio.hits & AudioHitTransient) && now - motion.lastTransient >= 75) {
+    motion.lastTransient = now;
+    motion.sparkleEnergy = fmaxf(motion.sparkleEnergy, Animation::clamp01(0.45f + 0.65f * audio.transientStrength));
+    motion.sparkleSeed = random16();
+  } else {
+    motion.sparkleEnergy *= Animation::decayFactor(dt, 7.5f);
+  }
+
+  // Backbeat (Beats 2 & 4) + Tom drum mid-ripple.
+  if (!audio.silent && (audio.hits & AudioHitBackbeat)) {
+    motion.backbeatFlash = 1.f;
+  } else {
+    motion.backbeatFlash *= decay;
+  }
+  if (!audio.silent && (audio.hits & AudioHitTom) && now - motion.lastTom >= 140) {
+    motion.lastTom = now;
+    motion.tomFlash = 1.f;
+    motion.tomHeight = 0.34f + 0.30f * (random8() / 255.f);
+  } else {
+    motion.tomFlash *= Animation::decayFactor(dt, 6.f);
+  }
+
+  // MoodAnalyzer (arousal & valence) smoothed over ~2 seconds for graceful auto-choreography.
+  if (!audio.silent) {
+    const float moodBlend = Animation::smoothingTimeConstant(dt, 2.2f);
+    motion.smoothArousal = Animation::approach(motion.smoothArousal, audio.moodArousal, moodBlend);
+    motion.smoothValence = Animation::approach(motion.smoothValence, audio.moodValence, moodBlend);
+  }
+
+  // Auto-Idle crossfade after idleDelaySec of silence; snaps right back when music starts.
+  motion.idlePhase = fmodf(motion.idlePhase + dt * 0.07f, 1.f);
+  const float idleTarget = (idleDelaySec > 0.5f && audio.silenceSeconds >= idleDelaySec)
+      ? Animation::clamp01((audio.silenceSeconds - idleDelaySec) / 2.5f)
+      : 0.f;
+  const float idleTau = idleTarget > motion.idleMix ? 0.65f : 0.10f;
+  motion.idleMix = Animation::approach(motion.idleMix, idleTarget, Animation::smoothingTimeConstant(dt, idleTau));
+}
+
+void renderSpectrumAurora(const AudioFrame& audio, uint32_t now, float dt, float gain, float speed,
                           float punchExp, float bpmSync, float colorJump,
-                          float dropImpact, float strobeLevel, bool entering) {
-  const uint32_t now = millis();
+                          float dropImpact, float strobeLevel, float vocalLevel,
+                          float sparkleLevel, float crescendoLevel, float backbeatLevel,
+                          float idleDelaySec, bool entering) {
   if (entering) resetMotion(now, 180);
+
+  const float decay = Animation::decayFactor(dt, 5.5f);
+  updateSharedDetectors(audio, now, dt, decay, idleDelaySec);
+
+  const float crescendoMul = 1.f + motion.smoothTrend * crescendoLevel * 0.42f;
+  const float effGain = gain * fmaxf(0.55f, crescendoMul);
 
   const float bassRaw = Animation::clamp01(audio.bass * 0.7f + fmaxf(0.f, audio.vibeBass - 0.5f) * 0.45f);
   const float highRaw = Animation::clamp01(audio.treble * 0.85f + fmaxf(0.f, audio.vibeTreble - 0.55f) * 0.40f);
   const float bass = applyPunch(bassRaw, punchExp * 0.85f);
   const float high = applyPunch(highRaw, punchExp * 0.85f);
 
-  const float blend = Animation::smoothingTimeConstant(dt, 0.14f);
-  motion.smoothBass = Animation::approach(motion.smoothBass, bass, blend);
-  motion.smoothHigh = Animation::approach(motion.smoothHigh, high, blend);
+  const float washAlpha = Animation::smoothingTimeConstant(dt, 0.14f);
+  motion.smoothBass = Animation::approach(motion.smoothBass, bass, washAlpha);
+  motion.smoothHigh = Animation::approach(motion.smoothHigh, high, washAlpha);
   motion.smoothBuildup = Animation::approach(
       motion.smoothBuildup, audio.buildupProgress, Animation::smoothingTimeConstant(dt, 0.25f));
 
@@ -258,6 +411,7 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
   const float effectiveRate = speed * 0.20f * (1.f - bpmSync) + bpmRate * bpmSync;
   motion.phase = fmodf(motion.phase + dt * effectiveRate * (0.65f + 0.65f * motion.smoothBass) * motion.spinDir, 1.f);
   if (motion.phase < 0.f) motion.phase += 1.f;
+  motion.orbitAngle = motion.phase * kTwoPi;
 
   float punchedBands[FFT_BANDS];
   for (int b = 0; b < FFT_BANDS; ++b) {
@@ -281,19 +435,23 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
         x * 11.f + z * 7.f + y * 9.f - angle + 0.9f * sinf(y * 6.f + angle * 0.5f));
     const float detail = Animation::sineWave(turn * kTwoPi * 2.f - y * 7.f + angle * 1.6f);
     const float energy = Animation::clamp01(
-        gain * (bandVal * (0.25f + 0.75f * curtain) +
-                motion.smoothBass * (1.f - y) * 0.30f +
-                beatGlow * (1.f - 0.65f * y)));
+        effGain * (bandVal * (0.25f + 0.75f * curtain) +
+                   motion.smoothBass * (1.f - y) * 0.30f +
+                   beatGlow * (1.f - 0.65f * y)));
     const uint8_t colorIdx = uint8_t(paletteBase + y * 150.f + curtain * 36.f);
     CRGB color = ColorFromPalette(currentPalette, colorIdx, uint8_t(255.f * energy), LINEARBLEND);
 
     const float ribbon = Animation::periodicPulse(turn + y * 1.4f - motion.phase * 1.8f, 0.14f);
-    const float shimmer = Animation::clamp01(gain * motion.smoothHigh * ribbon * (0.35f + 0.65f * detail));
+    const float shimmer = Animation::clamp01(effGain * motion.smoothHigh * ribbon * (0.35f + 0.65f * detail));
     if (shimmer > 0.01f) {
       color += ColorFromPalette(currentPalette, uint8_t(colorIdx + 96),
                                 uint8_t(220.f * shimmer), LINEARBLEND);
     }
-    addDropAndBuildupOverlay(color, x, y, z, turn, paletteBase, dropImpact, strobeLevel);
+    addMusicalOverlays(color, i, x, y, z, turn, paletteBase, effGain,
+                       dropImpact, strobeLevel, vocalLevel, sparkleLevel, backbeatLevel);
+    if (motion.idleMix > 0.005f) {
+      color = blend(color, sampleCozyIdle(i, x, y, z, paletteBase), uint8_t(255.f * motion.idleMix));
+    }
     leds[i] = color;
   }
 }
@@ -317,22 +475,26 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   const bool reactor = selected == 36;
   const float speed = (0.5f + labSpeed.load() * 0.02f) * (reactor ? 0.85f : 1.f);
 
-  const int style = reactor ? reactorMix[ReactorStyle].value.load() : StyleStageShow;
+  const int configuredStyle = reactor ? reactorMix[ReactorStyle].value.load() : StyleStageShow;
   const float contrast = reactorMix[ReactorContrast].value.load() * 0.01f;
-  const float punchExp = 1.0f + 2.8f * contrast;  // 1.0 (smooth) .. 3.8 (ultra-punchy)
   const float bpmSync = reactorMix[ReactorBpmSync].value.load() * 0.01f;
   const float colorJump = reactorMix[ReactorColorJump].value.load() * 0.01f;
   const float dropImpact = reactorMix[ReactorDropImpact].value.load() * 0.01f;
   const float strobeLevel = reactorMix[ReactorStrobe].value.load() * 0.01f;
+  const float vocalLevel = reactorMix[ReactorVocalGlow].value.load() * 0.01f;
+  const float sparkleLevel = reactorMix[ReactorSparkle].value.load() * 0.01f;
+  const float crescendoLevel = reactorMix[ReactorCrescendo].value.load() * 0.01f;
+  const float backbeatLevel = reactorMix[ReactorBackbeat].value.load() * 0.01f;
+  const float idleDelaySec = float(reactorMix[ReactorIdleDelay].value.load());
 
   if (selected == 37) {
-    renderSpectrumAurora(audio, dt, gain, speed, punchExp, bpmSync, colorJump,
-                         dropImpact, strobeLevel, entering);
+    renderSpectrumAurora(audio, now, dt, gain, speed, 1.0f + 2.8f * contrast, bpmSync, colorJump,
+                         dropImpact, strobeLevel, vocalLevel, sparkleLevel, crescendoLevel,
+                         backbeatLevel, idleDelaySec, entering);
     return;
   }
 
   const float influence = reactor ? reactorMix[MusicInfluence].value.load() * 0.01f : 1.f;
-  // Active percussion scales generously so beats stay bold even at moderate Music Influence.
   const float hitScale = reactor ? (influence <= 0.01f ? 0.f : 0.45f + 0.55f * influence) : 1.f;
   const uint32_t beatGap = reactor ? uint32_t(360 - 210 * influence) : 135;
   float level[5] = {1, 1, 1, 1, 1};
@@ -344,8 +506,38 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   const int layers = selected == 35 ? labLayers.load()
                                     : reactorMix[EnabledLayers].value.load();
 
-  // Combine FastLED's normalized Equalizer bands with MilkDrop Vibe relative energy,
-  // then apply the Punch / Contrast curve so dark gaps drop away and beats pop!
+  if (entering) resetMotion(now, beatGap);
+
+  updateSharedDetectors(audio, now, dt, decay, idleDelaySec);
+
+  // Mood-adaptive style selection (hysteresis every 6+ seconds so songs transition gracefully).
+  int style = configuredStyle;
+  float effectiveContrast = contrast;
+  if (configuredStyle == StyleAutoMood) {
+    if (!audio.silent && now - motion.lastMoodSwitch > 6000) {
+      int desired = motion.autoStyle;
+      if (motion.smoothArousal < 0.34f) {
+        desired = StyleStageShow;
+      } else if (motion.smoothArousal < 0.62f) {
+        desired = motion.smoothValence >= 0.f ? StyleBpmOrbitals : StyleSpectralFountain;
+      } else {
+        desired = motion.smoothValence >= 0.1f ? StyleFireworks : StyleClubBeatSync;
+      }
+      if (desired != motion.autoStyle) {
+        motion.autoStyle = desired;
+        motion.lastMoodSwitch = now;
+      }
+    }
+    style = motion.autoStyle;
+    // Calm songs ease contrast gently; energetic choruses sharpen punch automatically.
+    effectiveContrast = Animation::clamp01(contrast * (0.55f + 0.70f * motion.smoothArousal));
+  }
+
+  const float punchExp = 1.0f + 2.8f * effectiveContrast;
+  // DynamicsAnalyzer crescendo swells headroom & height; diminuendo softens gracefully.
+  const float crescendoMul = 1.f + motion.smoothTrend * crescendoLevel * 0.45f;
+  const float effGain = gain * fmaxf(0.55f, crescendoMul);
+
   const float bassRaw = Animation::clamp01(audio.bass * 0.62f + fmaxf(0.f, audio.vibeBass - 0.55f) * 0.55f);
   const float midRaw = Animation::clamp01(audio.mid * 0.62f + fmaxf(0.f, audio.vibeMid - 0.55f) * 0.55f);
   const float highRaw = Animation::clamp01(audio.treble * 0.68f + fmaxf(0.f, audio.vibeTreble - 0.60f) * 0.50f);
@@ -356,19 +548,12 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   unsigned hits = 0;
   bool gotDownbeat = false;
   bool gotDrop = false;
-  if (!audio.silent && hitScale > 0.f) {
+  if (!audio.silent && hitScale > 0.f && !entering) {
     if (audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike)) hits |= Rings;
     if (audio.hits & (AudioHitSnare | AudioHitMidSpike)) hits |= Snare;
     if (audio.hits & (AudioHitHiHat | AudioHitTrebSpike)) hits |= Hat;
     gotDownbeat = (audio.hits & AudioHitDownbeat) != 0;
     gotDrop = (audio.hits & AudioHitDrop) != 0;
-  }
-
-  if (entering) {
-    resetMotion(now, beatGap);
-    hits = 0;
-    gotDownbeat = false;
-    gotDrop = false;
   }
 
   // Advance BPM-synced and free-running motion clocks.
@@ -384,19 +569,16 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   motion.smoothBuildup = Animation::approach(
       motion.smoothBuildup, audio.buildupProgress, Animation::smoothingTimeConstant(dt, 0.22f));
 
-  // Advance beat rings.
   for (BeatRing& ring : motion.rings) {
     if (ring.strength > 0.f) {
       ring.height += dt * (0.65f + 0.55f * blendedBps);
       if (ring.height > 1.25f) ring.strength = 0.f;
     }
   }
-  // Advance 3D snare bursts.
   for (SnareBurst& b : motion.bursts) {
     if (b.energy > 0.005f) b.energy *= decay;
     else b.energy = 0.f;
   }
-  // Advance 3D fireworks (used in StyleFireworks).
   for (Firework& fw : motion.fireworks) {
     if (!fw.active) continue;
     fw.age += dt;
@@ -418,31 +600,26 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     }
   }
 
-  // Gate percussion cooldowns cleanly.
   const uint32_t snareGap = reactor ? fmaxf(100.f, float(beatGap) * 0.65f) : 110;
   const uint32_t hatGap = reactor ? fmaxf(65.f, float(beatGap) * 0.38f) : 65;
   if (now - motion.lastSnare < snareGap) hits &= ~Snare;
   if (now - motion.lastHat < hatGap) hits &= ~Hat;
 
-  // Handle Beat / Kick events.
   if ((hits & Rings) && now - motion.lastBeat >= beatGap) {
     motion.lastBeat = now;
     motion.beatPulse = 1.f;
     motion.palettePos = fmodf(motion.palettePos + colorJump * 28.f, 256.f);
 
-    // Quadrant step for Club Beat Sync (locked to FastLED beatNumber 1..4).
     const int qIdx = (audio.beatNumber > 0 ? (audio.beatNumber - 1) : 0) & 3;
     motion.quadrantAngle = qIdx * 0.25f;
     motion.quadrantEnergy = 1.f;
 
-    // Launch a smooth rising beat ring.
     BeatRing& ring = motion.rings[motion.nextRing];
     ring.height = -0.04f;
     ring.strength = Animation::clamp01(0.65f + 0.45f * bassRaw);
     ring.colorIndex = uint8_t(int(motion.palettePos) + 32);
     motion.nextRing = (motion.nextRing + 1) % 6;
 
-    // Launch a rising 3D firework rocket when in Fireworks style.
     if (style == StyleFireworks) {
       spawnFirework((random16() / 65536.f) * kTwoPi,
                     0.48f + 0.38f * (random8() / 255.f),
@@ -451,7 +628,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     }
     if (bassRaw > 0.62f) motion.strobeFlash = fmaxf(motion.strobeFlash, 0.55f * bassRaw);
   } else {
-    // Also lock subtle beat pulse to FastLED's beatPhase between detected hits.
     const float phasePulse = (hasBpm && bpmSync > 0.1f)
         ? powf(1.f - Animation::clamp01(audio.beatPhase), 3.5f) * bpmSync * 0.55f * bassRaw
         : 0.f;
@@ -459,19 +635,16 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     motion.quadrantEnergy *= decay;
   }
 
-  // Handle Downbeat (Measure Beat 1).
   if (gotDownbeat) {
     motion.downbeatFlash = 1.f;
     motion.strobeFlash = fmaxf(motion.strobeFlash, 0.9f);
     motion.palettePos = fmodf(motion.palettePos + colorJump * 72.f, 256.f);
     if (bpmSync > 0.20f) motion.spinDir = -motion.spinDir;
-    // If a buildup just peaked into a strong downbeat, treat it as a musical drop!
     if (motion.smoothBuildup > 0.45f && now - motion.lastDrop > 2000) gotDrop = true;
   } else {
     motion.downbeatFlash *= Animation::decayFactor(dt, 5.f);
   }
 
-  // Handle Drop!
   if (gotDrop && now - motion.lastDrop > 1500) {
     motion.lastDrop = now;
     motion.dropFlash = 1.f;
@@ -490,7 +663,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
 
   motion.strobeFlash *= Animation::decayFactor(dt, 18.f);
 
-  // Handle Snare bursts (3 concurrent 3D spheres + detonate fireworks!).
   if (hits & Snare) {
     motion.lastSnare = now;
     motion.snareSeed = random16();
@@ -520,7 +692,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     }
   }
 
-  // Handle Hi-hat glints.
   if (hits & Hat) {
     motion.lastHat = now;
     motion.hat = 1.f;
@@ -529,21 +700,18 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     motion.hat *= decay * decay;
   }
 
-  // Smooth sustained bands for fluid motion while preserving contrast.
   const float washBlend = Animation::smoothingTimeConstant(dt, reactor ? 0.16f : 0.10f);
   motion.smoothBass = Animation::approach(motion.smoothBass, bass, washBlend);
   motion.smoothMid = Animation::approach(motion.smoothMid, mid, washBlend);
   motion.smoothHigh = Animation::approach(motion.smoothHigh, high, washBlend);
 
-  // Ambient floor drops to 0 when Music Influence = 100 for maximum dark negative space.
   const float ambient = reactor ? (1.f - influence) * (1.f - influence) * 0.38f : 0.f;
   const float lowWash = ambient + motion.smoothBass;
   const float midWash = ambient + motion.smoothMid;
   const float highWash = ambient + motion.smoothHigh;
-  const uint8_t basePalette = uint8_t(int(motion.palettePos));
+  const uint8_t basePalette = uint8_t(int(motion.palettePos + motion.smoothValence * 18.f));
   const float angle = motion.orbitAngle;
 
-  // Precompute punched 16-band spectrum for Spectral Fountain style.
   float punchedBands[FFT_BANDS];
   float punchedPeaks[FFT_BANDS];
   if (style == StyleSpectralFountain) {
@@ -553,7 +721,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     }
   }
 
-  // Precompute 3 orbiting 3D spheres for BPM Orbitals style.
   struct Orb { float x, y, z, r; uint8_t col; float bri; };
   Orb orbs[3];
   if (style == StyleBpmOrbitals) {
@@ -563,17 +730,17 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     const float r0 = coneRadius(y0) * (0.85f + 0.25f * motion.beatPulse);
     const float r1 = coneRadius(y1) * 0.92f;
     const float r2 = coneRadius(y2) * 0.95f;
-    orbs[0] = {r0 * cosf(angle), y0, r0 * sinf(angle), 0.15f + 0.12f * motion.beatPulse,
-               basePalette, Animation::clamp01(0.35f + 0.95f * fmaxf(lowWash, motion.beatPulse))};
-    orbs[1] = {r1 * cosf(-angle * 1.5f + 2.09f), y1, r1 * sinf(-angle * 1.5f + 2.09f),
-               0.13f + 0.08f * midWash, uint8_t(basePalette + 85),
-               Animation::clamp01(0.25f + 0.95f * midWash)};
-    orbs[2] = {r2 * cosf(angle * 2.5f + 4.18f), y2, r2 * sinf(angle * 2.5f + 4.18f),
-               0.11f + 0.08f * highWash, uint8_t(basePalette + 170),
-               Animation::clamp01(0.25f + 0.95f * highWash)};
+    orbs[0].x = r0 * cosf(angle); orbs[0].y = y0; orbs[0].z = r0 * sinf(angle);
+    orbs[0].r = 0.15f + 0.12f * motion.beatPulse; orbs[0].col = basePalette;
+    orbs[0].bri = Animation::clamp01(0.35f + 0.95f * fmaxf(lowWash, motion.beatPulse));
+    orbs[1].x = r1 * cosf(-angle * 1.5f + 2.09f); orbs[1].y = y1; orbs[1].z = r1 * sinf(-angle * 1.5f + 2.09f);
+    orbs[1].r = 0.13f + 0.08f * midWash; orbs[1].col = uint8_t(basePalette + 85);
+    orbs[1].bri = Animation::clamp01(0.25f + 0.95f * midWash);
+    orbs[2].x = r2 * cosf(angle * 2.5f + 4.18f); orbs[2].y = y2; orbs[2].z = r2 * sinf(angle * 2.5f + 4.18f);
+    orbs[2].r = 0.11f + 0.08f * highWash; orbs[2].col = uint8_t(basePalette + 170);
+    orbs[2].bri = Animation::clamp01(0.25f + 0.95f * highWash);
   }
 
-  // Precompute BPM-locked sweeping spotlight beam angle for Stage Show.
   const float beamTurn = motion.orbitAngle / kTwoPi;
 
   for (int i = 0; i < NUM_LEDS; ++i) {
@@ -584,10 +751,14 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     const float x = mapped ? p.x * 0.0001f : cosf(turn * kTwoPi) * coneRadius(y);
     const float z = mapped ? p.z * 0.0001f : sinf(turn * kTwoPi) * coneRadius(y);
 
+    if (motion.idleMix >= 0.995f) {
+      leds[i] = sampleCozyIdle(i, x, y, z, basePalette);
+      continue;
+    }
+
     CRGB color = CRGB::Black;
 
     if (style == StyleStageShow) {
-      // Layer 1: High-contrast 3D Aurora + BPM-synced sweeping spotlight beam.
       if (layers & Aurora) {
         const float wave = Animation::sineWave(x * 9.f + z * 9.f + y * 10.f - angle);
         const float energy = lowWash * (1.f - y) + midWash * (0.25f + 0.75f * y);
@@ -595,30 +766,28 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
             ? Animation::periodicPulse(turn - beamTurn - y * 0.25f * motion.spinDir, 0.14f) *
                   bpmSync * (0.35f + 0.65f * motion.beatPulse)
             : 0.f;
-        const float bri = level[0] * Animation::clamp01(gain * (energy * (0.12f + 0.88f * wave) + beam * 0.85f));
+        const float bri = level[0] * Animation::clamp01(effGain * (energy * (0.12f + 0.88f * wave) + beam * 0.85f));
         if (bri > 0.006f) {
           color += ColorFromPalette(currentPalette,
                                     uint8_t(basePalette + y * 105.f + wave * 36.f),
                                     uint8_t(240.f * bri), LINEARBLEND);
         }
       }
-      // Layer 2: 6 crisp fading Beat Shock Rings.
       if (layers & Rings) {
         for (const BeatRing& ring : motion.rings) {
           if (ring.strength <= 0.f) continue;
           const float fadeTop = Animation::clamp01((1.22f - ring.height) / 0.35f);
           const float crest = Animation::smoothPulse(y - ring.height, 0.085f + 0.04f * ring.strength);
-          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * gain);
+          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * effGain);
           if (bri > 0.006f) {
             color += ColorFromPalette(currentPalette, ring.colorIndex,
                                       uint8_t(255.f * bri), LINEARBLEND);
           }
         }
       }
-      // Layer 3: Counter-rotating 3D Treble Helix Ribbons.
       if (layers & Treble) {
         const float helix = Animation::periodicPulse(turn * 2.f + y * 1.8f - motion.phase * 2.5f, 0.14f);
-        const float bri = level[2] * Animation::clamp01(highWash * gain * helix);
+        const float bri = level[2] * Animation::clamp01(highWash * effGain * helix);
         if (bri > 0.006f) {
           color += ColorFromPalette(currentPalette,
                                     uint8_t(basePalette + 128 + y * 70.f),
@@ -626,7 +795,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
         }
       }
     } else if (style == StyleBpmOrbitals) {
-      // Subtle ambient floor + 3 BPM-locked 3D orbiting energy orbs with spiral trails.
       if (ambient > 0.01f && (layers & Aurora)) {
         color += ColorFromPalette(currentPalette, uint8_t(basePalette + y * 80.f),
                                   uint8_t(140.f * ambient * level[0]), LINEARBLEND);
@@ -635,14 +803,13 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
         const float dx = x - orbs[o].x, dy = y - orbs[o].y, dz = z - orbs[o].z;
         const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
         float light = Animation::smoothPulse(dist, orbs[o].r);
-        // Spiral comet wake trailing behind each orbiting orb.
         const float orbTurn = atan2f(orbs[o].z, orbs[o].x) / kTwoPi;
         const float trailAng = remainderf(turn - orbTurn, 1.f) * motion.spinDir;
         if (trailAng < 0.f && trailAng > -0.35f) {
           const float wake = (1.f + trailAng / 0.35f) * Animation::smoothPulse(y - orbs[o].y, orbs[o].r * 0.85f);
           light = fmaxf(light, wake * 0.65f);
         }
-        const float bri = Animation::clamp01(light * orbs[o].bri * gain);
+        const float bri = Animation::clamp01(light * orbs[o].bri * effGain);
         if (bri > 0.008f) {
           color += ColorFromPalette(currentPalette, orbs[o].col, uint8_t(255.f * bri), LINEARBLEND);
         }
@@ -652,14 +819,13 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
           if (ring.strength <= 0.f) continue;
           const float fadeTop = Animation::clamp01((1.22f - ring.height) / 0.35f);
           const float crest = Animation::smoothPulse(y - ring.height, 0.075f);
-          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * gain) * 0.75f;
+          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * effGain) * 0.75f;
           if (bri > 0.006f) {
             color += ColorFromPalette(currentPalette, ring.colorIndex, uint8_t(245.f * bri), LINEARBLEND);
           }
         }
       }
     } else if (style == StyleFireworks) {
-      // Subtle starry ambient backdrop so fireworks explode with deep contrast.
       if (ambient > 0.01f && Animation::sparkleRank(i, 7) < 22) {
         const float tw = Animation::sineWave(motion.phase * kTwoPi * 2.f + i * 0.37f);
         color += ColorFromPalette(currentPalette, uint8_t(basePalette + i),
@@ -668,13 +834,12 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
       for (const Firework& fw : motion.fireworks) {
         if (!fw.active) continue;
         if (!fw.exploded) {
-          // Rising glowing rocket head + vertical comet tail.
           const float dx = x - fw.x, dy = y - fw.y, dz = z - fw.z;
           const float horiz = hypotf(dx, dz);
           if (horiz < 0.14f && dy <= 0.06f && dy >= -0.22f) {
             const float head = Animation::smoothPulse(sqrtf(dx * dx + dy * dy + dz * dz), 0.09f);
             const float tail = dy < 0.f ? (1.f + dy / 0.22f) * Animation::smoothPulse(horiz, 0.065f) * 0.65f : 0.f;
-            const float bri = Animation::clamp01(fmaxf(head, tail) * gain);
+            const float bri = Animation::clamp01(fmaxf(head, tail) * effGain);
             if (bri > 0.01f) {
               color += blend(ColorFromPalette(currentPalette, fw.colorIndex, 255, LINEARBLEND),
                              CRGB::White, 120).nscale8(uint8_t(255.f * bri));
@@ -683,7 +848,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
         } else {
           const float maxAge = 0.55f + 0.85f * (1.f - labDecay.load() * 0.007f);
           const float fade = Animation::clamp01(1.f - fw.age / maxAge);
-          // Brief hot white-tinted core flash right at detonation.
           if (fw.age < 0.22f) {
             const float cdist = sqrtf((x - fw.x) * (x - fw.x) + (y - fw.y) * (y - fw.y) + (z - fw.z) * (z - fw.z));
             const float core = Animation::smoothPulse(cdist, 0.14f) * (1.f - fw.age / 0.22f);
@@ -700,7 +864,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
             const float d = sqrtf(dx * dx + dy * dy + dz * dz);
             const float light = Animation::smoothPulse(d, 0.11f) * fade;
             if (light > 0.01f) {
-              const float bri = Animation::clamp01(light * gain);
+              const float bri = Animation::clamp01(light * effGain);
               color += ColorFromPalette(currentPalette, uint8_t(fw.colorIndex + k * 14),
                                         uint8_t(255.f * bri), LINEARBLEND);
             }
@@ -708,10 +872,9 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
         }
       }
     } else if (style == StyleSpectralFountain) {
-      // Mirrored 16-band 3D conical fountain (balanced on every side of the tree!) + peak caps.
       const float mirrored = fabsf(remainderf((turn - motion.phase * 0.5f) * 2.f, 1.f)) * 2.f;
-      const float bandVal = Animation::clamp01(sampleBandInterpolated(punchedBands, mirrored) * gain);
-      const float peakVal = fmaxf(bandVal, Animation::clamp01(sampleBandInterpolated(punchedPeaks, mirrored) * gain));
+      const float bandVal = Animation::clamp01(sampleBandInterpolated(punchedBands, mirrored) * effGain);
+      const float peakVal = fmaxf(bandVal, Animation::clamp01(sampleBandInterpolated(punchedPeaks, mirrored) * effGain));
       const uint8_t colIdx = uint8_t(basePalette + mirrored * 180.f + y * 45.f);
       if (bandVal > 0.01f) {
         const float fill = Animation::clamp01((bandVal - y + 0.035f) / 0.07f);
@@ -731,24 +894,22 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
           if (ring.strength <= 0.f) continue;
           const float fadeTop = Animation::clamp01((1.22f - ring.height) / 0.35f);
           const float crest = Animation::smoothPulse(y - ring.height, 0.065f);
-          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * gain) * 0.7f;
+          const float bri = level[1] * hitScale * fadeTop * ring.strength * Animation::clamp01(crest * effGain) * 0.7f;
           if (bri > 0.008f) {
             color += ColorFromPalette(currentPalette, ring.colorIndex, uint8_t(245.f * bri), LINEARBLEND);
           }
         }
       }
     } else if (style == StyleClubBeatSync) {
-      // 4-Beat quadrant stepping around the cone locked to FastLED beatNumber (1-2-3-4) + downbeat sweep!
       const float slice = Animation::periodicPulse(turn - motion.quadrantAngle, 0.22f);
       const float opposite = Animation::periodicPulse(turn - (motion.quadrantAngle + 0.5f), 0.22f);
       const float qMask = fmaxf(slice, opposite * 0.55f);
-      const float qBri = Animation::clamp01(qMask * motion.quadrantEnergy * gain * (0.45f + 0.65f * bassRaw));
+      const float qBri = Animation::clamp01(qMask * motion.quadrantEnergy * effGain * (0.45f + 0.65f * bassRaw));
       if (qBri > 0.008f) {
         color += ColorFromPalette(currentPalette,
                                   uint8_t(basePalette + audio.beatNumber * 48 + y * 70.f),
                                   uint8_t(255.f * qBri), LINEARBLEND);
       }
-      // Full vertical sweep on Beat 1 (Downbeat).
       if (motion.downbeatFlash > 0.02f) {
         const float sweepY = 1.f - motion.downbeatFlash;
         const float bar = Animation::smoothPulse(y - sweepY, 0.14f);
@@ -757,13 +918,12 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
                          CRGB::White, 140).nscale8(uint8_t(255.f * bar * motion.downbeatFlash));
         }
       }
-      // Bass core glow near the base on every beat.
-      const float basePulse = Animation::clamp01((1.f - y * 1.4f) * motion.beatPulse * gain);
+      const float basePulse = Animation::clamp01((1.f - y * 1.4f) * motion.beatPulse * effGain);
       if (basePulse > 0.01f) {
         color += ColorFromPalette(currentPalette, basePalette, uint8_t(220.f * basePulse), LINEARBLEND);
       }
       if (layers & Treble) {
-        const float rim = Animation::periodicPulse(turn * 3.f - motion.phase * 4.f, 0.12f) * highWash * gain;
+        const float rim = Animation::periodicPulse(turn * 3.f - motion.phase * 4.f, 0.12f) * highWash * effGain;
         if (rim > 0.01f) {
           color += ColorFromPalette(currentPalette, uint8_t(basePalette + 160),
                                     uint8_t(210.f * Animation::clamp01(rim)), LINEARBLEND);
@@ -771,7 +931,6 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
       }
     }
 
-    // Shared 3D Snare Burst Spheres (adds punch across all styles when Snare layer is on).
     if (layers & Snare) {
       float snareLight = 0.f;
       uint8_t snareCol = uint8_t(basePalette + 128);
@@ -786,7 +945,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
           snareCol = b.colorIndex;
         }
       }
-      const float bri = level[3] * hitScale * Animation::clamp01(snareLight * gain);
+      const float bri = level[3] * hitScale * Animation::clamp01(snareLight * effGain);
       if (bri > 0.01f) {
         CRGB accent = blend(ColorFromPalette(currentPalette, snareCol, 255, LINEARBLEND),
                             CRGB::White, 165);
@@ -795,12 +954,11 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
       }
     }
 
-    // Shared Crown Hi-Hat Stardust.
     if ((layers & Hat) && motion.hat > 0.02f && y > 0.42f) {
       const uint8_t rank = Animation::sparkleRank(i, motion.hatSeed);
       if (rank < 28) {
         const float shimmer = (1.f - rank / 28.f) * motion.hat;
-        const float bri = level[4] * hitScale * Animation::clamp01(shimmer * gain);
+        const float bri = level[4] * hitScale * Animation::clamp01(shimmer * effGain);
         if (bri > 0.01f) {
           CRGB spark = blend(ColorFromPalette(currentPalette, uint8_t(basePalette + 170), 255, LINEARBLEND),
                              CRGB::White, 200);
@@ -810,8 +968,12 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
       }
     }
 
-    // Shared Buildup Spiral, Drop 3D Shockwave, and Beat Strobe overlay.
-    addDropAndBuildupOverlay(color, x, y, z, turn, basePalette, dropImpact, strobeLevel);
+    addMusicalOverlays(color, i, x, y, z, turn, basePalette, effGain,
+                       dropImpact, strobeLevel, vocalLevel, sparkleLevel, backbeatLevel);
+
+    if (motion.idleMix > 0.005f) {
+      color = blend(color, sampleCozyIdle(i, x, y, z, basePalette), uint8_t(255.f * motion.idleMix));
+    }
 
     leds[i] = color;
   }

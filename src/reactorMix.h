@@ -16,6 +16,11 @@ enum ReactorControl {
   ReactorColorJump,
   ReactorDropImpact,
   ReactorStrobe,
+  ReactorVocalGlow,
+  ReactorSparkle,
+  ReactorCrescendo,
+  ReactorBackbeat,
+  ReactorIdleDelay,
   ReactorControlCount
 };
 struct ReactorSetting {

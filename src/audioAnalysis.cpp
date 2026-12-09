@@ -130,6 +130,12 @@ void AudioFrameTracker::update(AudioFrame& frame, float rawRms, float eqVolume,
     frame.peakLevel = fmaxf(frame.level, frame.peakLevel - dt * fallRate);
   }
 
+  if (silent) {
+    frame.silenceSeconds = fminf(3600.f, frame.silenceSeconds + dt);
+  } else {
+    frame.silenceSeconds = 0.f;
+  }
+
   for (int b = 0; b < FFT_BANDS; ++b) {
     const float v = Animation::clamp01(frame.bands[b]);
     frame.bands[b] = v;
@@ -161,8 +167,15 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   frame.buildupProgress *= decay;
   frame.dropImpact *= decay;
   frame.beatConfidence *= decay;
+  frame.vocalConfidence *= decay;
+  frame.vocalActive = false;
+  frame.dynamicTrend *= decay;
+  frame.transientStrength *= decay;
+  frame.moodArousal *= decay;
+  frame.moodValence *= decay;
   frame.bpm = 0.f;
   smoothBpm = 0.f;
+  frame.silenceSeconds = fminf(3600.f, frame.silenceSeconds + dt);
   for (int b = 0; b < FFT_BANDS; ++b) {
     frame.bands[b] *= decay;
     frame.bandPeaks[b] *= decay;

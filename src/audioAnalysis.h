@@ -16,6 +16,9 @@ enum AudioHit : uint16_t {
   AudioHitTrebSpike = 1 << 6,
   AudioHitDownbeat  = 1 << 7,
   AudioHitDrop      = 1 << 8,
+  AudioHitBackbeat  = 1 << 9,
+  AudioHitTom       = 1 << 10,
+  AudioHitTransient = 1 << 11,
 };
 
 struct AudioFrame {
@@ -38,7 +41,14 @@ struct AudioFrame {
   float measurePhase = 0;          // 0..1 phase across the current measure
   float buildupProgress = 0;       // 0..1 buildup tension approaching a drop
   float dropImpact = 0;            // 0..1 strength of latest detected drop
+  float vocalConfidence = 0;       // 0..1 human voice / singing presence
+  float dynamicTrend = 0;          // -1..+1 diminuendo / crescendo loudness trend
+  float transientStrength = 0;     // 0..1 sharp attack strength (bells, piano, plucks)
+  float moodArousal = 0;           // 0..1 calm -> high energy
+  float moodValence = 0;           // -1..+1 mellow/minor -> joyful/bright
+  float silenceSeconds = 0;        // Seconds of continuous silence below noise floor
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
+  bool vocalActive = false;        // Hysteresis-gated singing indicator
   bool silent = true;              // True when gated below room noise floor / silent
   uint16_t hits = 0;               // Latched AudioHit bitmask for this render frame
 };
@@ -56,7 +66,7 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 // Fold double-time / half-time BPM harmonics into the natural musical range [65, 156].
 float normalizeTempoBpm(float bpm);
 
-// Smooths overall level/RMS, tracks peak holds, and maintains a musical tempo clock.
+// Smooths overall level/RMS, tracks peak holds, silence duration, and musical tempo clock.
 class AudioFrameTracker {
  public:
   void update(AudioFrame& frame, float rawRms, float eqVolume, bool silent,

@@ -21,6 +21,8 @@ uint16_t telemetryHits = 0;
 uint16_t hopHits = 0;
 int32_t ringWindow[SAMPLES] = {};
 float latestDropImpact = 0.f;
+float latestTransient = 0.f;
+bool latestVocalActive = false;
 float appliedSmoothing = -1.f;
 bool ready = false;
 
@@ -64,12 +66,21 @@ void setupFastLedProcessor() {
   // rather than Beat::getBPM(), which tracks raw 250ms+ inter-onset gaps (~200 BPM).
   processor->onTempo([](float) {});
   processor->onDownbeat([]() { recordHit(AudioHitDownbeat); });
+  processor->onBackbeat([](fl::u8, float, float) { recordHit(AudioHitBackbeat); });
   processor->onKick([]() { recordHit(AudioHitKick); });
   processor->onSnare([]() { recordHit(AudioHitSnare); });
   processor->onHiHat([]() { recordHit(AudioHitHiHat); });
+  processor->onTom([]() { recordHit(AudioHitTom); });
   processor->onVibeBassSpike([]() { recordHit(AudioHitBassSpike); });
   processor->onVibeMidSpike([]() { recordHit(AudioHitMidSpike); });
   processor->onVibeTrebSpike([]() { recordHit(AudioHitTrebSpike); });
+  processor->onAttack([](float strength) {
+    latestTransient = fmaxf(latestTransient, strength);
+    recordHit(AudioHitTransient);
+  });
+  processor->onVocal([](fl::u8 active) { latestVocalActive = active != 0; });
+  processor->onDynamicTrend([](float) {});
+  processor->onValenceArousal([](float, float) {});
   processor->onDropImpact([](float impact) {
     latestDropImpact = impact;
     recordHit(AudioHitDrop);
@@ -137,11 +148,19 @@ void captureAudio() {
     workFrame.buildupProgress = silent ? 0.f : processor->getBuildupProgress();
     workFrame.dropImpact = silent ? 0.f : latestDropImpact;
     latestDropImpact *= 0.92f;
+    workFrame.vocalConfidence = silent ? 0.f : processor->getVocalConfidence();
+    workFrame.vocalActive = !silent && latestVocalActive;
+    workFrame.dynamicTrend = silent ? 0.f : processor->getDynamicTrend();
+    workFrame.transientStrength = silent ? 0.f : fmaxf(latestTransient, processor->getTransientStrength());
+    latestTransient *= 0.80f;
+    workFrame.moodArousal = silent ? 0.f : processor->getMoodArousal();
+    workFrame.moodValence = silent ? 0.f : processor->getMoodValence();
     workFrame.silent = silent;
     if (silent) {
       latchedHits.store(0);
       telemetryHits = 0;
       hopHits = 0;
+      latestVocalActive = false;
     }
     tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
@@ -154,6 +173,8 @@ void captureAudio() {
     telemetryHits = 0;
     hopHits = 0;
     latestDropImpact = 0.f;
+    latestTransient = 0.f;
+    latestVocalActive = false;
     tracker.decayIdle(workFrame, prepared.rms, dtSeconds);
   }
 
@@ -175,6 +196,11 @@ void captureAudio() {
     doc["mid"] = lroundf(workFrame.mid * 100.f);
     doc["treble"] = lroundf(workFrame.treble * 100.f);
     doc["buildup"] = lroundf(workFrame.buildupProgress * 100.f);
+    doc["vocal"] = lroundf(workFrame.vocalConfidence * 100.f);
+    doc["vocalOn"] = workFrame.vocalActive;
+    doc["trend"] = lroundf(workFrame.dynamicTrend * 100.f);
+    doc["arousal"] = lroundf(workFrame.moodArousal * 100.f);
+    doc["valence"] = lroundf(workFrame.moodValence * 100.f);
     doc["hits"] = telemetryHits;
     doc["silent"] = workFrame.silent;
     telemetryHits = 0;
