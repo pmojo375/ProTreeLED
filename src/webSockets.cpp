@@ -279,9 +279,25 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       doc["valence"] = lroundf(frame.moodValence * 100.f);
       doc["hits"] = frame.hits;
       doc["silent"] = frame.silent;
+      doc["locked"] = frame.tempoLocked;
       String message;
       serializeJson(doc, message);
       client->text(message);
+      return;
+    }
+
+    if (type == "Tempo Tap") {
+      requestTapTempo();
+      return;
+    }
+    if (type == "Tempo Scale") {
+      const String v = jsonDoc["value"];
+      requestScaleTempo(v == "double" || v == "2");
+      return;
+    }
+    if (type == "Tempo Lock") {
+      const String v = jsonDoc["value"];
+      requestTempoLock(v == "true" || v == "1");
       return;
     }
 
@@ -681,6 +697,14 @@ void setupWebSockets() {
       Serial.println("Chart WebSocket client connected");
     } else if (type == WS_EVT_DATA) {
       noteChartPoll();
+      if (len > 0) {
+        const char cmd = char(data[0]);
+        if (cmd == 't') { requestTapTempo(); return; }
+        if (cmd == 'h') { requestScaleTempo(false); return; }
+        if (cmd == 'd') { requestScaleTempo(true); return; }
+        if (cmd == 'l') { requestTempoLock(true); return; }
+        if (cmd == 'u') { requestTempoLock(false); return; }
+      }
       if (client->queueIsFull()) return;
       const bool full = len > 0 && data[0] == 'f';
       const AudioFrame frame = full ? latestAudioMonitor() : latestTelemetry();
@@ -704,6 +728,7 @@ void setupWebSockets() {
         report["bph"] = lroundf(frame.beatPhase * 1000.f);
         report["mph"] = lroundf(frame.measurePhase * 1000.f);
         report["conf"] = lroundf(frame.beatConfidence * 100.f);
+        report["locked"] = frame.tempoLocked;
         report["bass"] = lroundf(frame.bass * 100.f);
         report["mid"] = lroundf(frame.mid * 100.f);
         report["treb"] = lroundf(frame.treble * 100.f);

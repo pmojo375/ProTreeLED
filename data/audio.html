@@ -211,6 +211,15 @@
           <div class="beat-pad" id="beatPad3"><div class="num mono">3</div><div class="tag">Beat</div></div>
           <div class="beat-pad" id="beatPad4"><div class="num mono">4</div><div class="tag">Backbeat</div></div>
         </div>
+        <div class="header-actions" style="justify-content:space-between;padding-top:.15rem;">
+          <div class="header-actions" style="gap:.45rem;">
+            <button type="button" class="btn primary" id="tapTempoBtn" title="Tap repeatedly on the beat (or press Space)">Tap Tempo</button>
+            <button type="button" class="btn" id="halfTempoBtn" title="Halve active BPM">½×</button>
+            <button type="button" class="btn" id="doubleTempoBtn" title="Double active BPM">2×</button>
+            <button type="button" class="btn" id="lockTempoBtn" aria-pressed="false" title="Lock BPM or return to Auto tracking">Auto</button>
+          </div>
+          <span class="subtitle" style="font-size:.78rem;">Spacebar = Tap</span>
+        </div>
       </section>
 
       <section class="card accent">
@@ -406,7 +415,7 @@
       <a href="/chart">Simple spectrum</a>
       <a href="/preview" target="_blank" rel="noopener">3D Preview</a>
       <a href="/logs">Live logs</a>
-      <span>FastLED 3.10.10 INMP441 DSP + 4s autocorrelation &amp; circular-vector PLL</span>
+      <span>FastLED 3.10.10 INMP441 DSP + Raw-FFT SuperFlux &amp; 8.2s Hybrid 1-BPM Tempogram</span>
     </footer>
   </main>
 
@@ -467,6 +476,23 @@
     const moodTrail = [];
     const maxMoodTrail = 28;
     const recentEvents = [];
+
+    const sendCmd = ch => {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(ch);
+    };
+    byId('tapTempoBtn').addEventListener('click', () => sendCmd('t'));
+    byId('halfTempoBtn').addEventListener('click', () => sendCmd('h'));
+    byId('doubleTempoBtn').addEventListener('click', () => sendCmd('d'));
+    byId('lockTempoBtn').addEventListener('click', () => {
+      const currentlyLocked = byId('lockTempoBtn').getAttribute('aria-pressed') === 'true';
+      sendCmd(currentlyLocked ? 'u' : 'l');
+    });
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space' && !e.repeat && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        sendCmd('t');
+      }
+    });
 
     pauseBtn.addEventListener('click', () => {
       paused = !paused;
@@ -787,16 +813,25 @@
 
       // Tempo & Beat Clock
       const silent = !!frame.silent;
+      const locked = !!frame.locked;
       const bpm = Number(frame.bpm || 0);
       const conf = Math.max(0, Math.min(100, Number(frame.conf || 0)));
-      bpmValue.textContent = (!silent && bpm > 0) ? bpm.toFixed(1) : '--';
+      bpmValue.textContent = ((!silent || locked) && bpm > 0) ? bpm.toFixed(1) : '--';
       confValue.textContent = conf + '%';
-      periodValue.textContent = (!silent && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
+      periodValue.textContent = ((!silent || locked) && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
       measurePhaseVal.textContent = silent ? '—' : Math.round((frame.mph || 0) / 10) + '%';
       gateStateVal.textContent = silent ? `Silent ${Number(frame.sil || 0).toFixed(1)}s` : 'Active';
 
+      const lockBtn = byId('lockTempoBtn');
+      lockBtn.setAttribute('aria-pressed', String(locked));
+      lockBtn.textContent = locked ? 'Locked · Auto' : 'Lock BPM';
+      lockBtn.classList.toggle('primary', locked);
+
       lockBadge.className = 'badge';
-      if (silent) {
+      if (locked) {
+        lockBadge.textContent = 'Manual Lock';
+        lockBadge.classList.add('hot');
+      } else if (silent) {
         lockBadge.textContent = 'Silent';
       } else if (bpm > 0 && conf >= 55) {
         lockBadge.textContent = 'Tempo Locked';

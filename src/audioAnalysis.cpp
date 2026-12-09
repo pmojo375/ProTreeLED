@@ -40,34 +40,225 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 
 float normalizeTempoBpm(float bpm) {
   if (!(bpm > 20.f) || bpm > 600.f) return 0.f;
-  while (bpm > 156.f) bpm *= 0.5f;
-  while (bpm < 65.f) bpm *= 2.f;
+  while (bpm > 160.f) bpm *= 0.5f;
+  while (bpm < 60.f) bpm *= 2.f;
   return bpm;
 }
 
 void AudioFrameTracker::reset() {
   levelHold = 0;
   for (float& h : bandHold) h = 0;
-  for (float& b : prevBands) b = 0;
+  rawScale = 1.f;
+  for (float& l : prevLog) l = 0;
+  for (float& l : prevLog2) l = 0;
   for (float& n : novelty) n = 0;
   noveltyHead = 0;
   noveltyCount = 0;
-  acfCountdown = 0;
   noveltyMean = 0;
   prevNovelty = 0;
-  for (float& b : rawBpmHistory) b = 0;
-  rawBpmHead = 0;
-  rawBpmCount = 0;
+  for (float& a : acfBuf) a = 0;
+  for (float& f : scanFourier) f = 0;
+  for (float& h : scanHybrid) h = 0;
+  for (float& b : tempoBelief) b = 0;
+  scanPhase = 0;
+  scanHopRate = 31.25f;
   smoothBpm = 0;
   tempoConfidence = 0;
+  tempoLocked = false;
+  tapCount = 0;
   clockPhase = 0;
   phaseCos = 0;
   phaseSin = 0;
   clockBeat = 1;
 }
 
+void AudioFrameTracker::tapTempo(uint32_t nowMs) {
+  if (tapCount > 0) {
+    const uint32_t gap = uint32_t(nowMs - tapTimes[tapCount - 1]);
+    if (gap < 150) return;  // Debounce accidental double-tap
+    if (gap > 2200) tapCount = 0;
+  }
+  if (tapCount < 6) {
+    tapTimes[tapCount++] = nowMs;
+  } else {
+    for (int i = 1; i < 6; ++i) tapTimes[i - 1] = tapTimes[i];
+    tapTimes[5] = nowMs;
+  }
+  // Align Beat 1 phase immediately onto the tap.
+  clockPhase = 0.f;
+  clockBeat = 1;
+  phaseCos = 0.f;
+  phaseSin = 0.f;
+  if (tapCount >= 2) {
+    const uint32_t spanMs = uint32_t(tapTimes[tapCount - 1] - tapTimes[0]);
+    if (spanMs > 0) {
+      const float avgMs = float(spanMs) / float(tapCount - 1);
+      const float bpm = fmaxf(50.f, fminf(200.f, 60000.f / avgMs));
+      smoothBpm = bpm;
+      tempoConfidence = 1.f;
+      tempoLocked = true;
+    }
+  }
+}
+
+void AudioFrameTracker::scaleTempo(float factor) {
+  if (!(factor > 0.f)) return;
+  const float base = smoothBpm > 0.f ? smoothBpm : 104.f;
+  const float scaled = fmaxf(50.f, fminf(200.f, base * factor));
+  smoothBpm = scaled;
+  tempoLocked = true;
+  if (tempoConfidence < 0.75f) tempoConfidence = 0.75f;
+  // Seed belief histogram around the scaled tempo so unlocking later stays smooth.
+  for (int i = 0; i < kTempoBins; ++i) {
+    const float dist = fabsf(float(kMinBpm + i) - scaled);
+    tempoBelief[i] = expf(-0.5f * (dist / 2.5f) * (dist / 2.5f)) * 0.6f;
+  }
+}
+
+void AudioFrameTracker::setTempoLocked(bool locked) {
+  tempoLocked = locked;
+  if (locked && smoothBpm <= 0.f) {
+    smoothBpm = 104.f;
+  }
+  if (!locked) {
+    tapCount = 0;
+  }
+}
+
+void AudioFrameTracker::finishTempogramScan(float dtScan) {
+  auto interpAcf = [&](float lag) -> float {
+    if (lag < 10.f || lag >= float(kMaxAcfLag)) return 0.f;
+    const int lo = int(lag);
+    const float frac = lag - float(lo);
+    return acfBuf[lo] + (acfBuf[lo + 1] - acfBuf[lo]) * frac;
+  };
+
+  // Lobe-level octave resolver: if the strongest scan peak is >= 120 BPM while its
+  // half-tempo shows a clear alternating strong-weak accent (F_half > 0.18) AND
+  // stronger autocorrelation (acf(2*L) > 1.04 * acf(L)), suppress the entire double-time
+  // lobe (+/-5 BPM) and credit its 2nd-harmonic Fourier energy to the true half-tempo.
+  int rawPeakIdx = 0;
+  for (int i = 1; i < kTempoBins; ++i) {
+    if (scanHybrid[i] > scanHybrid[rawPeakIdx]) rawPeakIdx = i;
+  }
+  const int peakBpm = kMinBpm + rawPeakIdx;
+  if (peakBpm >= kMinBpm * 2 && scanHybrid[rawPeakIdx] > 1e-5f) {
+    const int centerHalf = (peakBpm / 2) - kMinBpm;
+    int bestHalfIdx = centerHalf;
+    for (int d = -1; d <= 1; ++d) {
+      const int hi = centerHalf + d;
+      if (hi >= 0 && hi < kTempoBins && scanFourier[hi] > scanFourier[bestHalfIdx]) {
+        bestHalfIdx = hi;
+      }
+    }
+    const float fHalf = scanFourier[bestHalfIdx];
+    const float lagPeak = 60.f * scanHopRate / float(peakBpm);
+    const float aPeak = interpAcf(lagPeak);
+    const float aHalf = interpAcf(lagPeak * 2.f);
+    if (fHalf > 0.18f && aHalf > aPeak * 1.04f) {
+      for (int d = -2; d <= 2; ++d) {
+        const int hi = bestHalfIdx + d;
+        const int di = rawPeakIdx + d * 2;
+        if (hi < 0 || hi >= kTempoBins) continue;
+        const float f2 = (di >= 0 && di < kTempoBins) ? scanFourier[di] : scanFourier[rawPeakIdx];
+        const float hb = float(kMinBpm + hi);
+        const float hl = 60.f * scanHopRate / hb;
+        const float ha1 = interpAcf(hl);
+        const float ha2 = interpAcf(hl * 2.f);
+        const float ha3 = interpAcf(hl * 3.f);
+        const float hCombA = ha1 + (ha1 > 0.f ? (0.45f * fminf(ha2, ha1 * 1.25f) +
+                                                 0.25f * fminf(ha3, ha1 * 1.25f))
+                                              : 0.f);
+        const float hOct = log2f(hb / 104.f);
+        const float hPrior = expf(-0.5f * (hOct / 0.72f) * (hOct / 0.72f));
+        const float boosted = sqrtf(fmaxf(0.f, (scanFourier[hi] + 0.65f * f2) * hCombA)) * hPrior;
+        if (boosted > scanHybrid[hi]) scanHybrid[hi] = boosted;
+      }
+      for (int d = -5; d <= 5; ++d) {
+        const int di = rawPeakIdx + d;
+        if (di >= 0 && di < kTempoBins) scanHybrid[di] *= 0.42f;
+      }
+    }
+  }
+
+  float peak = 0.f;
+  float sum = 0.f;
+  for (int i = 0; i < kTempoBins; ++i) {
+    const float v = scanHybrid[i];
+    sum += v;
+    if (v > peak) peak = v;
+  }
+  const float mean = sum / float(kTempoBins);
+  const float scanConf = (peak > 1e-5f && mean > 1e-6f)
+                             ? Animation::clamp01((peak / mean - 1.20f) / 2.20f)
+                             : 0.f;
+
+  // Leaky belief integration (~3.2s memory) rides smoothly through drum fills & vocal breaks.
+  const float tau = smoothBpm <= 0.f ? 1.6f : 3.2f;
+  const float alpha = Animation::smoothingTimeConstant(dtScan, tau);
+  for (int i = 0; i < kTempoBins; ++i) {
+    const float norm = (peak > 1e-5f) ? (scanHybrid[i] / peak) * scanConf : 0.f;
+    tempoBelief[i] = Animation::approach(tempoBelief[i], norm, alpha);
+  }
+
+  // Find winning 1-BPM bin with gentle +/-2 BPM hysteresis around the current lock.
+  int bestIdx = 0;
+  float bestHyst = -1.f;
+  float beliefSum = 0.f;
+  for (int i = 0; i < kTempoBins; ++i) {
+    const float b = tempoBelief[i];
+    beliefSum += b;
+    float score = b;
+    if (smoothBpm > 0.f && fabsf(float(kMinBpm + i) - smoothBpm) <= 2.5f) {
+      score *= 1.14f;
+    }
+    if (score > bestHyst) {
+      bestHyst = score;
+      bestIdx = i;
+    }
+  }
+  const float beliefMean = beliefSum / float(kTempoBins);
+  const float rawBest = tempoBelief[bestIdx];
+  const float beliefConf = (rawBest > 1e-4f && beliefMean > 1e-5f)
+                               ? Animation::clamp01((rawBest / beliefMean - 1.35f) / 2.60f)
+                               : 0.f;
+
+  if (tempoLocked) {
+    tempoConfidence = fmaxf(tempoConfidence, 0.85f);
+    return;
+  }
+
+  tempoConfidence = Animation::approach(tempoConfidence, beliefConf, 0.25f);
+  if (beliefConf <= 0.15f) return;
+
+  // Parabolic interpolation on un-hysteresed belief bins for ~0.1 BPM precision.
+  float exactBpm = float(kMinBpm + bestIdx);
+  if (bestIdx > 0 && bestIdx + 1 < kTempoBins) {
+    const float yL = tempoBelief[bestIdx - 1];
+    const float yC = tempoBelief[bestIdx];
+    const float yR = tempoBelief[bestIdx + 1];
+    const float denom = yL - 2.f * yC + yR;
+    if (denom < -1e-6f) {
+      const float delta = fmaxf(-0.5f, fminf(0.5f, 0.5f * (yL - yR) / denom));
+      exactBpm += delta;
+    }
+  }
+
+  if (smoothBpm <= 0.f) {
+    if (beliefConf > 0.20f) smoothBpm = exactBpm;
+  } else {
+    const float diff = fabsf(exactBpm - smoothBpm);
+    // If a new song tempo overcame the 4s belief hysteresis, snap promptly;
+    // otherwise track gradual tempo drift smoothly.
+    const float slewTau = diff > 7.f ? 0.35f : (1.6f - 0.7f * tempoConfidence);
+    smoothBpm = Animation::approach(
+        smoothBpm, exactBpm, Animation::smoothingTimeConstant(dtScan, slewTau));
+  }
+}
+
 TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrKickHit,
-                                                 bool silent, float dtSeconds) {
+                                                 bool silent, float dtSeconds,
+                                                 const float* rawBands) {
   TempoUpdateResult result{};
   const float dt = fminf(0.1f, fmaxf(0.004f, dtSeconds));
   const float hopRate = 1.f / dt;
@@ -75,154 +266,215 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
   if (silent) {
     noveltyMean *= Animation::decayFactor(dt, 4.f);
     prevNovelty = 0.f;
-    tempoConfidence *= Animation::decayFactor(dt, 1.2f);
+    if (!tempoLocked) tempoConfidence *= Animation::decayFactor(dt, 1.2f);
     phaseCos *= Animation::decayFactor(dt, 1.2f);
     phaseSin *= Animation::decayFactor(dt, 1.2f);
-    if (frame.silenceSeconds > 4.f) {
-      smoothBpm = 0.f;
+    if (frame.silenceSeconds > 3.5f) {
       noveltyCount = 0;
-      rawBpmCount = 0;
+      scanPhase = 0;
+      for (float& n : novelty) n = 0.f;
+      for (float& l : prevLog) l = 0.f;
+      for (float& l : prevLog2) l = 0.f;
       clockPhase = 0.f;
       phaseCos = 0.f;
       phaseSin = 0.f;
       clockBeat = 1;
-      for (float& n : novelty) n = 0.f;
+      if (!tempoLocked) {
+        smoothBpm = 0.f;
+        for (float& b : tempoBelief) b = 0.f;
+      }
     }
-    frame.bpm = 0.f;
-    frame.beatConfidence = 0.f;
+    frame.bpm = tempoLocked ? smoothBpm : 0.f;
+    frame.beatConfidence = tempoLocked ? tempoConfidence : 0.f;
+    frame.tempoLocked = tempoLocked;
     return result;
   }
 
-  // 1. Positive weighted low/mid spectral-flux novelty curve (emphasizes kick/bass/snare).
+  // 1. Genre-agnostic Raw-FFT Multi-Band SuperFlux (decoupled from visual EQ smoothing).
+  const float* src = rawBands ? rawBands : frame.bands;
+  float frameMean = 0.f;
+  for (int b = 0; b < FFT_BANDS; ++b) {
+    frameMean += fmaxf(0.f, src[b]);
+  }
+  frameMean /= float(FFT_BANDS);
+  if (noveltyCount == 0 && frameMean > 1e-4f) {
+    rawScale = frameMean;
+  } else {
+    const float scaleTau = frameMean > rawScale ? 2.5f : 4.5f;
+    rawScale = fmaxf(1e-4f, Animation::approach(
+        rawScale, fmaxf(1e-4f, frameMean), Animation::smoothingTimeConstant(dt, scaleTau)));
+  }
+
+  float curLog[FFT_BANDS];
+  const float invScale = 2.5f / rawScale;
+  for (int b = 0; b < FFT_BANDS; ++b) {
+    curLog[b] = logf(1.f + fmaxf(0.f, src[b]) * invScale);
+  }
+
   float flux = 0.f;
-  for (int b = 0; b < 12; ++b) {
-    const float v = Animation::clamp01(frame.bands[b]);
-    const float diff = v - prevBands[b];
-    prevBands[b] = v;
-    if (diff > 0.f) {
-      const float weight = b < 5 ? 1.8f : (b < 9 ? 1.0f : 0.4f);
-      flux += diff * weight;
+  float bassFlux = 0.f;
+  if (noveltyCount > 0) {
+    for (int b = 0; b < FFT_BANDS; ++b) {
+      // SuperFlux 3-bin max filter + 2-hop reverb floor rejects singing vibrato & room tail.
+      float ref = prevLog[b];
+      if (b > 0 && prevLog[b - 1] > ref) ref = prevLog[b - 1];
+      if (b + 1 < FFT_BANDS && prevLog[b + 1] > ref) ref = prevLog[b + 1];
+      const float tailRef = prevLog2[b] * 0.90f;
+      if (tailRef > ref) ref = tailRef;
+      const float diff = curLog[b] - ref;
+      if (diff > 0.f) {
+        const float weight = b < 4 ? 1.70f : (b < 10 ? 1.05f : (b < 14 ? 0.45f : 0.12f));
+        flux += diff * weight;
+        if (b < 5) bassFlux += diff;
+      }
     }
   }
-  noveltyMean = Animation::approach(noveltyMean, flux, Animation::smoothingTimeConstant(dt, 0.85f));
-  const float nov = fmaxf(0.f, flux - 0.55f * noveltyMean);
+  for (int b = 0; b < FFT_BANDS; ++b) {
+    prevLog2[b] = prevLog[b];
+    prevLog[b] = curLog[b];
+  }
 
+  noveltyMean = Animation::approach(noveltyMean, flux, Animation::smoothingTimeConstant(dt, 0.75f));
+  const float rawNov = fmaxf(0.f, flux - 0.45f * noveltyMean);
+  // Soft compression prevents a single clap or mic knock from swamping 8s of rhythm.
+  const float nov = rawNov / (1.f + 0.12f * rawNov);
+
+  static_assert((kNoveltyLen & (kNoveltyLen - 1)) == 0, "kNoveltyLen must be power of two");
+  constexpr int kNoveltyMask = kNoveltyLen - 1;
   novelty[noveltyHead] = nov;
-  noveltyHead = (noveltyHead + 1) % kNoveltyLen;
+  noveltyHead = (noveltyHead + 1) & kNoveltyMask;
   if (noveltyCount < kNoveltyLen) ++noveltyCount;
 
-  // 2. Every 4 hops (~8 Hz), run harmonic-reinforced autocorrelation across 4.1 seconds.
-  if (noveltyCount >= 88 && acfCountdown <= 0) {
-    acfCountdown = 4;
-    float acf[kMaxAcfLag + 1] = {};
+  // 2. Hybrid Fourier Tempogram x Multi-Harmonic Autocorrelation (spread over 4 hops).
+  if (noveltyCount >= 96 && !tempoLocked) {
     const int n = noveltyCount;
-    static_assert((kNoveltyLen & (kNoveltyLen - 1)) == 0, "kNoveltyLen must be power of two");
-    constexpr int kNoveltyMask = kNoveltyLen - 1;
-    for (int lag = kMinLag; lag <= kMaxAcfLag; ++lag) {
-      if (lag >= n - 8) break;
-      float sum = 0.f;
-      const int pairs = n - lag;
-      for (int k = 0; k < pairs; ++k) {
-        const int i0 = (noveltyHead - 1 - k) & kNoveltyMask;
-        const int i1 = (noveltyHead - 1 - k - lag) & kNoveltyMask;
-        sum += novelty[i0] * novelty[i1];
-      }
-      acf[lag] = sum / float(pairs);
-    }
+    constexpr float kTwoPi = 6.283185307f;
 
-    // Score each candidate beat lag with 2x harmonic reinforcement + Ellis perceptual prior (~108 BPM).
-    float combs[kMaxLag + 1] = {};
-    float bestScore = 0.f;
-    float scoreSum = 0.f;
-    int bestLag = 0;
-    int scoreCount = 0;
-    for (int lag = kMinLag; lag <= kMaxLag; ++lag) {
-      float comb = acf[lag];
-      if (lag * 2 <= kMaxAcfLag && acf[lag] > 0.f) {
-        comb += 0.58f * fminf(acf[lag * 2], acf[lag] * 1.5f);
+    if (scanPhase == 0) {
+      scanHopRate = hopRate;
+      for (float& a : acfBuf) a = 0.f;
+      // 3-tap [0.25, 0.5, 0.25] smoothing before ACF eliminates half-integer lag splitting.
+      float sNov[kNoveltyLen];
+      for (int k = 0; k < n; ++k) {
+        const float c = novelty[(noveltyHead - 1 - k) & kNoveltyMask];
+        const float l = k > 0 ? novelty[(noveltyHead - k) & kNoveltyMask] : c;
+        const float r = (k + 1 < n) ? novelty[(noveltyHead - 2 - k) & kNoveltyMask] : c;
+        sNov[k] = 0.25f * l + 0.50f * c + 0.25f * r;
       }
-      combs[lag] = comb;
-      const float candBpm = 60.f * hopRate / float(lag);
-      const float octDiff = log2f(fmaxf(20.f, candBpm) / 108.f);
-      const float prior = expf(-0.5f * (octDiff / 0.58f) * (octDiff / 0.58f));
-      const float s = comb * prior;
-      scoreSum += s;
-      ++scoreCount;
-      if (s > bestScore) {
-        bestScore = s;
-        bestLag = lag;
-      }
-    }
-
-    const float meanScore = scoreCount > 0 ? (scoreSum / float(scoreCount)) : 0.f;
-    if (bestLag > 0 && bestScore > 1e-5f && meanScore > 1e-6f) {
-      // Parabolic interpolation on raw comb peak (without prior slope bias) for sub-BPM precision.
-      float exactLag = float(bestLag);
-      if (bestLag > kMinLag && bestLag < kMaxLag) {
-        const float yL = combs[bestLag - 1];
-        const float yC = combs[bestLag];
-        const float yR = combs[bestLag + 1];
-        const float denom = yL - 2.f * yC + yR;
-        if (denom < -1e-7f) {
-          const float delta = fmaxf(-0.5f, fminf(0.5f, 0.5f * (yL - yR) / denom));
-          exactLag += delta;
-        }
-      }
-      const float estBpm = normalizeTempoBpm(60.f * hopRate / exactLag);
-      const float ratio = bestScore / meanScore;
-      const float conf = Animation::clamp01((ratio - 1.12f) / 1.45f);
-      tempoConfidence = Animation::approach(tempoConfidence, conf, 0.30f);
-
-      if (estBpm > 0.f && conf > 0.14f) {
-        rawBpmHistory[rawBpmHead] = estBpm;
-        rawBpmHead = (rawBpmHead + 1) % 5;
-        if (rawBpmCount < 5) ++rawBpmCount;
-
-        // 5-sample median rejects single-frame tempo glitches.
-        float sorted[5];
-        for (int i = 0; i < rawBpmCount; ++i) sorted[i] = rawBpmHistory[i];
-        for (int i = 0; i < rawBpmCount; ++i) {
-          for (int j = i + 1; j < rawBpmCount; ++j) {
-            if (sorted[j] < sorted[i]) {
-              const float tmp = sorted[i]; sorted[i] = sorted[j]; sorted[j] = tmp;
-            }
+      float acf0 = 0.f;
+      for (int k = 0; k < n; ++k) acf0 += sNov[k] * sNov[k];
+      acf0 /= float(n);
+      if (acf0 > 1e-6f) {
+        const float invAcf0 = 1.f / acf0;
+        for (int lag = 10; lag <= kMaxAcfLag; ++lag) {
+          if (lag >= n - 8) break;
+          float sum = 0.f;
+          const int pairs = n - lag;
+          for (int k = 0; k < pairs; ++k) {
+            sum += sNov[k] * sNov[k + lag];
           }
-        }
-        const float medBpm = sorted[rawBpmCount / 2];
-        const float spread = sorted[rawBpmCount - 1] - sorted[0];
-        if (smoothBpm <= 0.f) {
-          if (rawBpmCount >= 3) smoothBpm = medBpm;
-        } else {
-          // Track gentle drift smoothly, but adapt promptly when all 5 readings agree on a new song tempo.
-          const float diff = fabsf(medBpm - smoothBpm);
-          const bool strongConsensus = rawBpmCount == 5 && spread < 6.f;
-          const float tau = (strongConsensus && diff > 8.f)
-                                ? 0.25f
-                                : (diff > 10.f ? 2.2f : (1.7f - 0.8f * tempoConfidence));
-          smoothBpm = Animation::approach(smoothBpm, medBpm, Animation::smoothingTimeConstant(dt * 4.f, tau));
+          acfBuf[lag] = (sum / float(pairs)) * invAcf0;
         }
       }
+      acfBuf[0] = acf0;
     }
-  } else {
-    --acfCountdown;
+
+    auto interpAcf = [&](float lag) -> float {
+      if (lag < 10.f || lag >= float(kMaxAcfLag)) return 0.f;
+      const int lo = int(lag);
+      const float frac = lag - float(lo);
+      return acfBuf[lo] + (acfBuf[lo + 1] - acfBuf[lo]) * frac;
+    };
+
+    const int startBin = (scanPhase * kTempoBins) / 4;
+    const int endBin = ((scanPhase + 1) * kTempoBins) / 4;
+    if (acfBuf[0] > 1e-6f) {
+      // Pre-compute windowed onset sum once for [0..1] Fourier normalization.
+      float winSum = 0.f;
+      const float winStep = kTwoPi / float(n > 1 ? n - 1 : 1);
+      for (int k = 0; k < n; ++k) {
+        const float w = 0.5f * (1.f - cosf(winStep * float(k)));
+        winSum += novelty[(noveltyHead - 1 - k) & kNoveltyMask] * w;
+      }
+      const float invWinSum = winSum > 1e-5f ? (1.f / winSum) : 0.f;
+
+      for (int idx = startBin; idx < endBin; ++idx) {
+        const float bpm = float(kMinBpm + idx);
+        // Fast complex-phasor recurrence (zero trig inside the inner sample loop).
+        const float omega = kTwoPi * (bpm / 60.f) / scanHopRate;
+        const float cw = cosf(omega);
+        const float sw = sinf(omega);
+        float re = 1.f;
+        float im = 0.f;
+        float accRe = 0.f;
+        float accIm = 0.f;
+        // Raised-cosine window via recurrence as well (keeps inner loop pure multiply-adds).
+        const float wCw = cosf(winStep);
+        const float wSw = sinf(winStep);
+        float wRe = 1.f;
+        float wIm = 0.f;
+        for (int k = 0; k < n; ++k) {
+          const float win = 0.5f * (1.f - wRe);
+          const float v = novelty[(noveltyHead - 1 - k) & kNoveltyMask] * win;
+          accRe += v * re;
+          accIm += v * im;
+          const float nRe = re * cw - im * sw;
+          const float nIm = re * sw + im * cw;
+          re = nRe;
+          im = nIm;
+          const float nwRe = wRe * wCw - wIm * wSw;
+          const float nwIm = wRe * wSw + wIm * wCw;
+          wRe = nwRe;
+          wIm = nwIm;
+        }
+        const float fourier = sqrtf(accRe * accRe + accIm * accIm) * invWinSum;
+        scanFourier[idx] = fourier;
+
+        // Multi-harmonic autocorrelation (2x reinforces 4/4, 3x reinforces 3/4 & 6/8).
+        const float lag = 60.f * scanHopRate / bpm;
+        const float a1 = interpAcf(lag);
+        const float a2 = interpAcf(lag * 2.f);
+        const float a3 = interpAcf(lag * 3.f);
+        float combA = a1;
+        if (a1 > 0.f) {
+          combA += 0.45f * fminf(a2, a1 * 1.25f) + 0.25f * fminf(a3, a1 * 1.25f);
+        }
+
+        // Gentle perceptual prior centered at 104 BPM (wide sigma = 0.72 octaves).
+        const float octDiff = log2f(bpm / 104.f);
+        const float prior = expf(-0.5f * (octDiff / 0.72f) * (octDiff / 0.72f));
+        scanHybrid[idx] = sqrtf(fmaxf(0.f, fourier * combA)) * prior;
+      }
+    } else {
+      for (int idx = startBin; idx < endBin; ++idx) {
+        scanFourier[idx] = 0.f;
+        scanHybrid[idx] = 0.f;
+      }
+    }
+
+    ++scanPhase;
+    if (scanPhase >= 4) {
+      scanPhase = 0;
+      finishTempogramScan(dt * 4.f);
+    }
   }
 
   // 3. Strictly monotonic 1 -> 2 -> 3 -> 4 circular-vector PLL beat clock.
-  // Accumulating bass-weighted onset peaks on the unit circle ensures strong kicks
-  // outweigh weaker offbeat eighth notes and smoothly guide phase without stuttering.
   constexpr float kTwoPi = 6.283185307f;
   const float activeBpm = smoothBpm > 0.f ? smoothBpm : 104.f;
   const float beatPeriod = 60.f / activeBpm;
   const float nominalStep = dt / beatPeriod;
 
-  const float vecDecay = Animation::decayFactor(dt, 0.8f);
+  const float vecDecay = Animation::decayFactor(dt, 0.75f);
   phaseCos *= vecDecay;
   phaseSin *= vecDecay;
-  const float onsetPeak = nov > prevNovelty ? (nov - prevNovelty * 0.5f) : 0.f;
+  const float onsetPeak = nov > prevNovelty ? (nov - prevNovelty * 0.45f) : 0.f;
   prevNovelty = nov;
-  const float weight = onsetPeak * (0.25f + 1.5f * frame.bass) +
-                       (beatOrKickHit ? (0.4f + 1.2f * frame.bass) : 0.f);
-  if (weight > 0.05f) {
+  // Combine genre-agnostic SuperFlux peak + bass onset so both kick-driven and acoustic songs lock phase.
+  const float weight = onsetPeak * (0.45f + 1.25f * frame.bass) +
+                       bassFlux * 0.35f +
+                       (beatOrKickHit ? (0.35f + 1.1f * frame.bass) : 0.f);
+  if (weight > 0.06f) {
     const float theta = clockPhase * kTwoPi;
     phaseCos += weight * cosf(theta);
     phaseSin += weight * sinf(theta);
@@ -230,11 +482,13 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
 
   float phaseCorr = 0.f;
   const float vecMag = sqrtf(phaseCos * phaseCos + phaseSin * phaseSin);
-  if (vecMag > 0.25f) {
+  if (vecMag > 0.30f) {
     const float err = atan2f(phaseSin, phaseCos) / kTwoPi;  // -0.5 .. +0.5 beats
-    // Proportional rate pull bounded to +/-30% of nominal tempo so beat never stalls/races.
-    const float maxCorr = nominalStep * 0.30f;
-    phaseCorr = fmaxf(-maxCorr, fminf(maxCorr, -err * dt * 1.15f));
+    // Gentler pull when manually locked so tapped tempo stays rock steady while tracking kicks.
+    const float pllGain = tempoLocked ? 0.45f : 1.15f;
+    const float maxFrac = tempoLocked ? 0.14f : 0.30f;
+    const float maxCorr = nominalStep * maxFrac;
+    phaseCorr = fmaxf(-maxCorr, fminf(maxCorr, -err * dt * pllGain));
     const float rot = phaseCorr * kTwoPi;
     const float c = cosf(rot);
     const float s = sinf(rot);
@@ -260,6 +514,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
   frame.beatPhase = clockPhase;
   frame.beatNumber = clockBeat;
   frame.measurePhase = ((clockBeat - 1) + clockPhase) * 0.25f;
+  frame.tempoLocked = tempoLocked;
   return result;
 }
 
@@ -332,11 +587,17 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   frame.transientStrength *= decay;
   frame.moodArousal *= decay;
   frame.moodValence *= decay;
-  frame.bpm = 0.f;
-  smoothBpm = 0.f;
-  tempoConfidence = 0.f;
+  frame.bpm = tempoLocked ? smoothBpm : 0.f;
+  frame.tempoLocked = tempoLocked;
+  if (!tempoLocked) {
+    smoothBpm = 0.f;
+    tempoConfidence = 0.f;
+    for (float& b : tempoBelief) b = 0.f;
+  }
   noveltyCount = 0;
-  rawBpmCount = 0;
+  scanPhase = 0;
+  for (float& l : prevLog) l = 0.f;
+  for (float& l : prevLog2) l = 0.f;
   clockPhase = 0.f;
   phaseCos = 0.f;
   phaseSin = 0.f;

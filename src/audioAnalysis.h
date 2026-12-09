@@ -49,6 +49,7 @@ struct AudioFrame {
   float silenceSeconds = 0;        // Seconds of continuous silence below noise floor
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool vocalActive = false;        // Hysteresis-gated singing indicator
+  bool tempoLocked = false;        // True when BPM is manually locked or tapped
   bool silent = true;              // True when gated below room noise floor / silent
   uint16_t hits = 0;               // Latched AudioHit bitmask for this render frame
 };
@@ -63,7 +64,7 @@ struct PreparedPcm {
 PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
                                    unsigned count, float floor, float reference);
 
-// Fold double-time / half-time BPM harmonics into the natural musical range [65, 156].
+// Fold double-time / half-time BPM harmonics into the natural musical range [60, 160].
 float normalizeTempoBpm(float bpm);
 
 struct TempoUpdateResult {
@@ -71,37 +72,61 @@ struct TempoUpdateResult {
   bool downbeatTick = false;
 };
 
-// Smooths overall level/RMS, tracks peak holds, silence duration, and runs an
-// autocorrelation comb-filter tempo estimator + monotonic 1-2-3-4 PLL beat clock.
+// Smooths overall level/RMS, tracks peak holds, silence duration, and runs a
+// genre-agnostic Raw-FFT SuperFlux + 8.2s Hybrid Fourier-Autocorrelation
+// 1-BPM Tempogram with leaky belief hysteresis and a monotonic circular-vector PLL.
 class AudioFrameTracker {
  public:
   void update(AudioFrame& frame, float rawRms, float eqVolume, bool silent,
               float smoothing, float dtSeconds);
   TempoUpdateResult updateTempo(AudioFrame& frame, bool beatOrKickHit,
-                                bool silent, float dtSeconds);
+                                bool silent, float dtSeconds,
+                                const float* rawBands = nullptr);
+  void tapTempo(uint32_t nowMs);
+  void scaleTempo(float factor);
+  void setTempoLocked(bool locked);
+  bool isTempoLocked() const { return tempoLocked; }
   void decayIdle(AudioFrame& frame, float rawRms, float dtSeconds);
   void reset();
 
  private:
-  static constexpr int kNoveltyLen = 128;  // ~4.1 seconds at 31.25 Hz (32ms hops)
-  static constexpr int kMinLag = 12;       // ~156 BPM
-  static constexpr int kMaxLag = 30;       // ~62.5 BPM
-  static constexpr int kMaxAcfLag = 62;    // Covers 2 * kMaxLag for harmonic reinforcement
+  static constexpr int kNoveltyLen = 256;   // ~8.2 seconds at 31.25 Hz (32ms hops)
+  static constexpr int kMinBpm = 60;
+  static constexpr int kMaxBpm = 160;
+  static constexpr int kTempoBins = kMaxBpm - kMinBpm + 1;  // 101 exact 1-BPM bins
+  static constexpr int kMaxAcfLag = 98;     // Covers 3x lag at 60 BPM (~19 BPM)
+
+  void finishTempogramScan(float dtScan);
 
   float levelHold = 0;
   float bandHold[FFT_BANDS] = {};
-  float prevBands[12] = {};
+
+  // Raw-FFT SuperFlux onset state (decoupled from visual EQ smoothing)
+  float rawScale = 1.f;
+  float prevLog[FFT_BANDS] = {};
+  float prevLog2[FFT_BANDS] = {};
   float novelty[kNoveltyLen] = {};
   int noveltyHead = 0;
   int noveltyCount = 0;
-  int acfCountdown = 0;
   float noveltyMean = 0;
   float prevNovelty = 0;
-  float rawBpmHistory[5] = {};
-  int rawBpmHead = 0;
-  int rawBpmCount = 0;
+
+  // 1-BPM Hybrid Fourier-Autocorrelation Tempogram + leaky belief histogram
+  float acfBuf[kMaxAcfLag + 1] = {};
+  float scanFourier[kTempoBins] = {};
+  float scanHybrid[kTempoBins] = {};
+  float tempoBelief[kTempoBins] = {};
+  int scanPhase = 0;
+  float scanHopRate = 31.25f;
   float smoothBpm = 0;
   float tempoConfidence = 0;
+
+  // Manual Tap Tempo / Lock controls
+  bool tempoLocked = false;
+  uint32_t tapTimes[6] = {};
+  int tapCount = 0;
+
+  // Strictly monotonic 1-2-3-4 circular-vector PLL beat clock
   float clockPhase = 0;
   float phaseCos = 0;
   float phaseSin = 0;

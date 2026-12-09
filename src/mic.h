@@ -7,3 +7,6 @@ AudioFrame latestAudio();
 AudioFrame latestTelemetry();
 AudioFrame latestAudioMonitor();
 void noteChartPoll();
+void requestTapTempo();
+void requestScaleTempo(bool doubleTempo);
+void requestTempoLock(bool locked);

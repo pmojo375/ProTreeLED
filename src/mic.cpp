@@ -18,6 +18,9 @@ std::atomic<uint16_t> latchedHits{0};
 std::atomic<uint16_t> uiHits{0};
 std::atomic<uint16_t> monitorHits{0};
 std::atomic<uint32_t> lastChartPollMs{0};
+std::atomic<uint32_t> pendingTapMs{0};
+std::atomic<int> pendingScale{0};       // -1 = half, +1 = double
+std::atomic<int> pendingLockState{-1};  // -1 = none, 0 = unlock, 1 = lock
 uint16_t hopHits = 0;
 float latestDropImpact = 0.f;
 float latestTransient = 0.f;
@@ -63,8 +66,7 @@ void setupFastLedProcessor() {
 
   processor->onBeat([]() { recordHit(AudioHitBeat); });
   // Tempo and 1-2-3-4 measure downbeat tracking are handled by AudioFrameTracker's
-  // 4-second spectral-flux autocorrelation + monotonic PLL beat clock instead of
-  // FastLED's TempoAnalyzer/Downbeat (whose 0.95/frame decay drops slow tempos).
+  // Raw-FFT SuperFlux + 8.2s Hybrid Tempogram & circular-vector PLL beat clock.
   processor->onBackbeat([](fl::u8, float, float) { recordHit(AudioHitBackbeat); });
   processor->onKick([]() { recordHit(AudioHitKick); });
   processor->onSnare([]() { recordHit(AudioHitSnare); });
@@ -86,6 +88,16 @@ void setupFastLedProcessor() {
   });
   // Activate BuildupDetector so getBuildupProgress() tracks rising tension.
   processor->onBuildupStart([]() {});
+}
+
+void applyPendingTempoCommands() {
+  const uint32_t tapMs = pendingTapMs.exchange(0);
+  if (tapMs != 0) tracker.tapTempo(tapMs);
+  const int scale = pendingScale.exchange(0);
+  if (scale < 0) tracker.scaleTempo(0.5f);
+  else if (scale > 0) tracker.scaleTempo(2.f);
+  const int lockReq = pendingLockState.exchange(-1);
+  if (lockReq >= 0) tracker.setTempoLocked(lockReq != 0);
 }
 } // namespace
 
@@ -118,11 +130,25 @@ void noteChartPoll() {
   lastChartPollMs.store(now ? now : 1);
 }
 
+void requestTapTempo() {
+  const uint32_t now = millis();
+  pendingTapMs.store(now ? now : 1);
+}
+
+void requestScaleTempo(bool doubleTempo) {
+  pendingScale.store(doubleTempo ? 1 : -1);
+}
+
+void requestTempoLock(bool locked) {
+  pendingLockState.store(locked ? 1 : 0);
+}
+
 void captureAudio() {
   if (!ready) {
     delay(10);
     return;
   }
+  applyPendingTempoCommands();
   static int32_t words[SAMPLES];
   static fl::i16 pcm[SAMPLES];
   size_t bytes = 0;
@@ -180,10 +206,28 @@ void captureAudio() {
       hopHits = 0;
       latestVocalActive = false;
     }
+    // Pull raw unsmoothed FFT magnitudes (shared cache with EqualizerDetector)
+    // so tempo onset detection is immune to visual smoothing and per-band AGC.
+    float rawBands[FFT_BANDS] = {};
+    const float* rawPtr = nullptr;
+    if (!silent) {
+      auto ctx = processor->getContext();
+      if (ctx) {
+        auto bins = ctx->getFFT(FFT_BANDS, 55.f, 6400.f);
+        if (bins) {
+          const auto norm = bins->rawNormalized();
+          if (norm.size() >= FFT_BANDS) {
+            for (int b = 0; b < FFT_BANDS; ++b) rawBands[b] = norm[b];
+            rawPtr = rawBands;
+          }
+        }
+      }
+    }
     tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
     const TempoUpdateResult tempo = tracker.updateTempo(
-        workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0, silent, dtSeconds);
+        workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
+        silent, dtSeconds, rawPtr);
     if (!silent && tempo.downbeatTick) {
       recordHit(AudioHitDownbeat);
     }

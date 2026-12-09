@@ -70,79 +70,132 @@ int main() {
   for (int n = 0; n < 80; ++n) tracker.decayIdle(frame, 250.f, 0.016f);
   assert(frame.rms == 250.f && frame.level < 0.01f && frame.bands[0] < 0.01f);
 
-  // Double-time and half-time BPM harmonics fold into [65, 156] BPM.
+  // Double-time and half-time BPM harmonics fold into [60, 160] BPM.
   assert(std::abs(normalizeTempoBpm(200.f) - 100.f) < 0.01f);
   assert(std::abs(normalizeTempoBpm(176.f) - 88.f) < 0.01f);
   assert(std::abs(normalizeTempoBpm(120.f) - 120.f) < 0.01f);
   assert(std::abs(normalizeTempoBpm(45.f) - 90.f) < 0.01f);
   assert(normalizeTempoBpm(0.f) == 0.f);
 
-  // Autocorrelation comb-filter + monotonic PLL beat clock locks to 85 BPM (even with
-  // eighth-note offbeat pulses) and 124 BPM, advancing strictly 1 -> 2 -> 3 -> 4 -> 1.
-  auto runSyntheticSong = [&](float targetBpm, float eighthAmp, float phaseOffsetSec,
-                              bool verifyStrictMonotonic) {
+  // Raw-FFT SuperFlux + 8.2s Hybrid Fourier-Autocorrelation Tempogram + monotonic PLL
+  // locks within +/-1.5 BPM across diverse genres (Hip-Hop, Acoustic Ballad, 3/4 Waltz,
+  // Rock with 1-bar fill, EDM with breakdown, Fast Rock) while advancing 1->2->3->4->1.
+  struct GenreCase {
+    float bpm;
+    int meter;
+    bool acousticMid;
+    float subAmp;
+    bool midFill;
+    float phaseOff;
+  };
+  const GenreCase genres[] = {
+      {68.f, 4, false, 0.30f, false, 0.00f},   // Slow Hip-Hop / R&B
+      {74.f, 4, true, 0.35f, false, 0.00f},    // Acoustic Ballad (no sub-bass + vibrato)
+      {90.f, 3, true, 0.20f, false, 0.00f},    // 3/4 Waltz
+      {108.f, 4, false, 0.35f, true, 0.26f},   // Rock + 1-bar fill, started out of phase
+      {128.f, 4, false, 0.25f, true, 0.00f},   // EDM + breakdown
+      {148.f, 4, false, 0.25f, false, 0.00f},  // Fast Rock / Pop
+  };
+  const float dt = 0.032f;  // 512 samples @ 16 kHz
+  for (const auto& c : genres) {
     tracker.reset();
     AudioFrame song{};
-    const float dt = 0.032f;  // 512 samples @ 16 kHz
-    const float period = 60.f / targetBpm;
+    const float period = 60.f / c.bpm;
     uint8_t prevBeat = 1;
     int beatTransitions = 0;
     int downbeats = 0;
     int alignedKicks = 0;
     int lateKicks = 0;
-    for (int hop = 0; hop < 340; ++hop) {  // ~10.9 seconds
-      const float t = hop * dt + phaseOffsetSec;
+    for (int hop = 0; hop < 460; ++hop) {
+      const float t = hop * dt + c.phaseOff;
       const float beatPos = std::fmod(t, period) / period;
-      const int beatIdx = int(std::floor(t / period)) & 3;
-      const float beatPulse = beatPos < 0.14f ? 1.f : std::exp(-beatPos * 7.f);
+      const int beatIdx = int(std::floor(t / period)) % c.meter;
+      const bool inBreak = c.midFill && (hop >= 280 && hop < 330);
+      const float beatPulse = inBreak ? (0.25f + 0.15f * std::sin(t * 25.f))
+                                      : (beatPos < 0.12f ? 1.f : std::exp(-beatPos * 10.f));
       const float eighthPos = std::fmod(t + period * 0.5f, period) / period;
-      const float eighthPulse = eighthPos < 0.10f ? eighthAmp : 0.f;
-      const float downbeatBoost = beatIdx == 0 ? 1.0f : 0.72f;
+      const float eighthPulse = inBreak ? 0.2f : (eighthPos < 0.09f ? c.subAmp : 0.f);
+      const float accent = beatIdx == 0 ? 1.0f : (c.meter == 3 ? 0.60f : 0.78f);
 
+      float raw[FFT_BANDS];
       for (int b = 0; b < FFT_BANDS; ++b) {
-        if (b < 4) song.bands[b] = std::min(1.f, beatPulse * downbeatBoost);
-        else if (b < 8) song.bands[b] = std::min(1.f, beatPulse * 0.55f + eighthPulse * 0.45f);
-        else song.bands[b] = std::min(1.f, eighthPulse);
+        if (c.acousticMid) {
+          const float vib = 0.12f * (1.f + std::sin(t * 36.f + b));
+          if (b < 3) raw[b] = 5.f;
+          else if (b < 11) raw[b] = 5.f + 120.f * (beatPulse * accent + eighthPulse * 0.45f) + 15.f * vib;
+          else raw[b] = 5.f + 80.f * eighthPulse + 10.f * vib;
+        } else {
+          if (b < 4) raw[b] = 8.f + 180.f * beatPulse * accent;
+          else if (b < 10) raw[b] = 6.f + 110.f * (beatPulse * 0.65f + eighthPulse * 0.40f);
+          else raw[b] = 4.f + 90.f * eighthPulse;
+        }
+        // Heavily smoothed visual bands confirm SuperFlux ignores visual decay.
+        song.bands[b] = song.bands[b] * 0.92f + std::min(1.f, raw[b] / 180.f) * 0.08f;
       }
       song.bass = song.bands[1];
-      const bool kickHit = beatPos < 0.06f;
-      const TempoUpdateResult res = tracker.updateTempo(song, kickHit, false, dt);
-      if (hop > 240 && kickHit) {
-        ++lateKicks;
-        const float err = song.beatPhase >= 0.5f ? (1.f - song.beatPhase) : song.beatPhase;
-        if (err < 0.20f) ++alignedKicks;
-      }
+      const bool kickHit = !inBreak && !c.acousticMid && beatPos < 0.06f;
+      const TempoUpdateResult res = tracker.updateTempo(song, kickHit, false, dt, raw);
       if (res.beatTick) {
         ++beatTransitions;
-        if (verifyStrictMonotonic) {
-          const uint8_t expected = uint8_t((prevBeat % 4) + 1);
-          assert(song.beatNumber == expected);
-        }
+        assert(song.beatNumber == uint8_t((prevBeat % 4) + 1));
         prevBeat = song.beatNumber;
       }
       if (res.downbeatTick) {
         assert(song.beatNumber == 1);
         ++downbeats;
       }
+      if (hop > 350 && !inBreak && beatPos < 0.06f) {
+        ++lateKicks;
+        const float err = song.beatPhase >= 0.5f ? (1.f - song.beatPhase) : song.beatPhase;
+        if (err < 0.20f) ++alignedKicks;
+      }
       assert(song.beatNumber >= 1 && song.beatNumber <= 4);
       assert(song.beatPhase >= 0.f && song.beatPhase < 1.f);
     }
-    assert(beatTransitions >= 10);
-    assert(downbeats >= 2);
+    assert(beatTransitions >= 14);
+    assert(downbeats >= 3);
     assert(lateKicks > 0 && alignedKicks * 2 >= lateKicks);
-    assert(song.beatConfidence > 0.35f);
-    assert(std::abs(song.bpm - targetBpm) < 3.0f);
-    return song;
-  };
+    assert(song.beatConfidence > 0.50f);
+    assert(std::abs(song.bpm - c.bpm) < 1.5f);
+  }
 
-  runSyntheticSong(74.f, 0.35f, 0.0f, true);
-  runSyntheticSong(85.f, 0.40f, 0.0f, true);
-  runSyntheticSong(124.f, 0.30f, 0.0f, true);
-  runSyntheticSong(142.f, 0.25f, 0.0f, true);
-  // Even when starting half a beat out of phase, PLL glides smoothly into phase lock
-  // while keeping the 1 -> 2 -> 3 -> 4 counter strictly monotonic.
-  const AudioFrame shifted = runSyntheticSong(108.f, 0.25f, 0.27f, true);
-  assert(std::abs(shifted.bpm - 108.f) < 3.0f);
+  // Zero-silence song change (132 BPM -> 84 BPM) smoothly overtakes belief hysteresis.
+  tracker.reset();
+  AudioFrame trans{};
+  for (int hop = 0; hop < 700; ++hop) {
+    const float target = hop < 300 ? 132.f : 84.f;
+    const float period = 60.f / target;
+    const float t = hop * dt;
+    const float beatPos = std::fmod(t, period) / period;
+    const float pulse = beatPos < 0.12f ? 1.f : std::exp(-beatPos * 10.f);
+    float raw[FFT_BANDS];
+    for (int b = 0; b < FFT_BANDS; ++b) {
+      raw[b] = b < 6 ? 6.f + 160.f * pulse : 5.f + 40.f * pulse;
+      trans.bands[b] = std::min(1.f, raw[b] / 160.f);
+    }
+    trans.bass = trans.bands[1];
+    tracker.updateTempo(trans, beatPos < 0.06f, false, dt, raw);
+    if (hop == 299) assert(std::abs(trans.bpm - 132.f) < 2.0f);
+  }
+  assert(std::abs(trans.bpm - 84.f) < 2.0f);
+
+  // Manual Tap Tempo, 1/2x, 2x, and Lock / Auto behavior.
+  tracker.reset();
+  tracker.tapTempo(1000);
+  tracker.tapTempo(1500);  // 500 ms = 120 BPM
+  tracker.tapTempo(2000);
+  AudioFrame tapped{};
+  tracker.updateTempo(tapped, false, false, dt);
+  assert(tapped.tempoLocked && std::abs(tapped.bpm - 120.f) < 0.5f && tapped.beatNumber == 1);
+  tracker.scaleTempo(0.5f);
+  tracker.updateTempo(tapped, false, false, dt);
+  assert(std::abs(tapped.bpm - 60.f) < 0.5f);
+  tracker.scaleTempo(2.f);
+  tracker.updateTempo(tapped, false, false, dt);
+  assert(std::abs(tapped.bpm - 120.f) < 0.5f);
+  tracker.setTempoLocked(false);
+  tracker.updateTempo(tapped, false, false, dt);
+  assert(!tapped.tempoLocked);
 
   // Silence duration accumulates while quiet and resets immediately when audio returns.
   frame.silenceSeconds = 0.f;

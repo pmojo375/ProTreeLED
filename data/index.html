@@ -570,6 +570,12 @@
                 <div><div class="meter-label"><span>Treble</span><span id="hudTrebleVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudTrebleBar"></div></div></div>
                 <div><div class="meter-label"><span>Buildup</span><span id="hudBuildVal">0</span></div><div class="meter-track"><div class="meter-fill build" id="hudBuildBar"></div></div></div>
               </div>
+              <div class="chips" style="margin-top:.1rem;">
+                <button type="button" class="chip" id="hudTapBtn">Tap Tempo</button>
+                <button type="button" class="chip" id="hudHalfBtn">½×</button>
+                <button type="button" class="chip" id="hudDoubleBtn">2×</button>
+                <button type="button" class="chip" id="hudLockBtn" aria-pressed="false">Auto BPM</button>
+              </div>
             </div>
             <div data-modes="29" hidden>
               <div class="setting-line"><label for="shockwaveSensitivity">Shockwave sensitivity</label><span class="setting-value" id="shockwaveSensitivityValue">35</span></div>
@@ -948,13 +954,18 @@
           }
           const bpm = Number(message.bpm) || 0;
           const beat = Number(message.beat) || 1;
+          const locked = Boolean(message.locked);
           const arousal = Number(message.arousal) || 0;
           const valence = Number(message.valence) || 0;
           const moodLabel = arousal < 34 ? (valence >= 0 ? 'Calm · Warm' : 'Calm · Soft')
             : (arousal < 62 ? (valence >= 0 ? 'Upbeat' : 'Groove') : 'High Energy');
-          byId('hudBpm').textContent = message.silent
+          const lockTag = locked ? ' (Locked)' : '';
+          byId('hudBpm').textContent = message.silent && !locked
             ? 'Quiet / below floor'
-            : (bpm >= 50 ? `${bpm} BPM · Beat ${beat}/4 · ${moodLabel}` : `Listening… · ${moodLabel}`);
+            : (bpm >= 50 ? `${bpm} BPM${lockTag} · Beat ${beat}/4 · ${moodLabel}` : `Listening… · ${moodLabel}`);
+          const hudLockBtn = byId('hudLockBtn');
+          hudLockBtn.setAttribute('aria-pressed', String(locked));
+          hudLockBtn.textContent = locked ? 'Locked (Auto)' : 'Auto BPM';
           const hits = Number(message.hits) || 0;
           const setPill = (id, on) => byId(id).classList.toggle('hot', on);
           setPill('pillBeat', (hits & (1 | 128)) !== 0);
@@ -1227,6 +1238,14 @@
       if (!controls.disabled && socket?.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: 'Reactor Preset', values: preset }));
       }
+    });
+
+    byId('hudTapBtn').addEventListener('click', () => send('Tempo Tap', '1'));
+    byId('hudHalfBtn').addEventListener('click', () => send('Tempo Scale', 'half'));
+    byId('hudDoubleBtn').addEventListener('click', () => send('Tempo Scale', 'double'));
+    byId('hudLockBtn').addEventListener('click', () => {
+      const locked = byId('hudLockBtn').getAttribute('aria-pressed') === 'true';
+      send('Tempo Lock', locked ? 'false' : 'true');
     });
 
     byId('rangeForm').onsubmit = event => {
