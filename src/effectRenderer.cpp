@@ -195,6 +195,7 @@ constexpr RenderFn renderers[] = {
   renderMapped, // 40 Gravity Well
   renderMapped, // 41 Lightning Storm
   renderMapped, // 42 Lava Lamp
+  renderMapped, // 43 Liquid Slosh
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
               "Every effect must have a renderer");

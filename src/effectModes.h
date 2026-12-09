@@ -1,16 +1,16 @@
 #pragma once
 namespace EffectModes {
-constexpr int kCount = 43;
+constexpr int kCount = 44;
 constexpr int kLegacySpatialSettingsCount = 35;
 constexpr bool valid(int id) { return id >= 0 && id < kCount; }
-constexpr bool spatial(int id) { return (id >= 25 && id <= 34) || (id >= 38 && id <= 42); }
+constexpr bool spatial(int id) { return (id >= 25 && id <= 34) || (id >= 38 && id <= 43); }
 constexpr bool volumetric(int id) { return id >= 38 && id <= 42; }
 constexpr bool audioLab(int id) { return id >= 35 && id <= 37; }
 constexpr bool usesAudio(int id) {
   return (id >= 18 && id <= 20) || id == 22 || id == 29 || audioLab(id) || id == 39;
 }
 constexpr bool needsRingMap(int id) { return (id >= 10 && id <= 16) || (id >= 21 && id <= 24); }
-constexpr bool supportsBackgroundOverlay(int id) { return (id >= 9 && id <= 13) || id == 15 || (id >= 17 && id <= 22); }
+constexpr bool supportsBackgroundOverlay(int id) { return (id >= 9 && id <= 13) || (id >= 15 && id <= 15) || (id >= 17 && id <= 22); }
 // Stable IDs index this table; names and mapping capabilities are sent to the browser.
 enum class Mapping { None, Optional, Required };
 enum class Fallback { Standard, Ring, Side };
@@ -59,6 +59,7 @@ constexpr Descriptor descriptors[] = {
   {"Gravity Well", Mapping::Required, Fallback::Standard}, // 40
   {"Lightning Storm", Mapping::Required, Fallback::Standard}, // 41
   {"Lava Lamp", Mapping::Required, Fallback::Standard}, // 42
+  {"Liquid Slosh", Mapping::Required, Fallback::Standard}, // 43
 };
 static_assert(sizeof(descriptors)/sizeof(descriptors[0]) == kCount, "Every effect needs metadata");
 }

@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#132720">
+  <title>Liquid Slosh · ProTreeLED</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1411;
+      --panel: #19231e;
+      --field: #101a14;
+      --line: #374c42;
+      --ink: #e8f3ec;
+      --muted: #aec2b8;
+      --accent: #82dfad;
+      --gold: #f4c978;
+      --cyan: #6ed4e8;
+      font: 100%/1.45 system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      accent-color: var(--accent);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #132720; border-bottom: 4px solid #d4aa5d; }
+    .wrap { width: min(100% - 1.5rem, 52rem); margin-inline: auto; }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding-block: .95rem; }
+    .brand { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.35rem, 4vw, 1.85rem); letter-spacing: -.045em; line-height: 1.1; }
+    h1 span { color: var(--gold); }
+    .subtitle { font-size: .9rem; color: var(--muted); font-weight: 550; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+    .status { display: inline-flex; align-items: center; gap: .42rem; font-size: .84rem; background: var(--field); border: 1px solid var(--line); border-radius: 99px; padding: .24rem .68rem; }
+    .status::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: #edba6c; }
+    .status.online::before { background: #94e3ae; box-shadow: 0 0 8px #94e3ae; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: .35rem .85rem; border-radius: .5rem; border: 1px solid var(--line); background: #22332a; color: var(--ink); font: inherit; font-size: .88rem; font-weight: 630; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+    .btn:hover { background: #2b4035; }
+    .btn.primary { background: var(--accent); color: var(--field); border-color: transparent; }
+    .btn.gold { background: var(--gold); color: #101a14; border-color: transparent; }
+    .btn[aria-pressed="true"] { background: var(--cyan); color: #0e1411; border-color: transparent; }
+
+    main { padding-block: 1rem 2rem; display: grid; gap: 1rem; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; padding: 1rem 1.1rem; display: grid; gap: .8rem; }
+    .card.accent { border-top: .28rem solid var(--cyan); }
+    .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; background: #242d1c; border: 1px solid #6b582e; border-radius: .7rem; padding: .75rem .9rem; }
+    .banner[hidden] { display: none; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+    h2 { font-size: 1.05rem; font-weight: 680; }
+    .hint { font-size: .84rem; color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .badge { font-size: .78rem; font-weight: 650; padding: .18rem .58rem; border-radius: 99px; background: var(--field); border: 1px solid var(--line); color: var(--muted); }
+    .badge.ok { color: var(--accent); border-color: #3e6b52; background: #14281f; }
+    .badge.warn { color: var(--gold); border-color: #6b582e; background: #262114; }
+
+    .glass-stage { position: relative; background: radial-gradient(circle at 50% 25%, #162822 0%, #0b120f 80%); border: 1px solid var(--line); border-radius: .8rem; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #glassCanvas { width: 100%; height: 290px; display: block; cursor: grab; }
+    #glassCanvas:active { cursor: grabbing; }
+    .stage-overlay { position: absolute; left: .65rem; right: .65rem; top: .55rem; display: flex; justify-content: space-between; pointer-events: none; font-size: .76rem; color: var(--muted); }
+    .btn-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: .45rem; }
+    .chip { min-height: 36px; padding: .25rem .72rem; border-radius: .45rem; background: #24352c; color: var(--ink); border: 1px solid var(--line); font: inherit; font-size: .86rem; font-weight: 580; cursor: pointer; }
+    .chip[aria-pressed="true"] { background: var(--accent); color: var(--field); border-color: transparent; }
+    .setting-line { display: flex; justify-content: space-between; align-items: center; font-size: .9rem; }
+    .setting-val { background: #2a3b31; border-radius: .35rem; padding: .05rem .5rem; font-size: .85rem; }
+    input[type=range] { width: 100%; height: 34px; margin: 0; }
+    .sensor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    .stat-box { background: var(--field); border: 1px solid var(--line); border-radius: .5rem; padding: .42rem .58rem; }
+    .stat-label { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    .stat-val { font-size: .92rem; font-weight: 680; margin-top: .08rem; }
+    .flag-tip { background: var(--field); border: 1px solid #594b2d; border-radius: .55rem; padding: .65rem .75rem; font-size: .82rem; color: var(--muted); }
+    .flag-tip code { color: var(--gold); word-break: break-all; }
+    footer { display: flex; flex-wrap: wrap; gap: .85rem; font-size: .85rem; color: var(--muted); padding-top: .25rem; }
+    footer a { color: var(--accent); }
+
+    @media (max-width: 38rem) {
+      .btn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #glassCanvas { height: 250px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand">
+        <h1>ProTree<span>LED</span></h1>
+        <span class="subtitle">Liquid Slosh Controller</span>
+      </div>
+      <div class="actions">
+        <span class="status" id="wsStatus" role="status">Connecting…</span>
+        <a class="btn primary" href="/">← Tree controls</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="banner" id="modeBanner" hidden>
+      <div>
+        <strong>Tree is not in Liquid Slosh mode yet.</strong>
+        <p class="hint">Switch the tree to Mode 43 (Liquid Slosh) to see the water react.</p>
+      </div>
+      <button type="button" class="btn gold" id="activateModeBtn">Activate Liquid Slosh</button>
+    </div>
+
+    <section class="card accent">
+      <div class="card-head">
+        <h2>Tilt, Shake &amp; Swirl the Tree</h2>
+        <span class="badge" id="sensorBadge">Touch Pad Mode</span>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="enableSensorsBtn">Enable Phone Gyro &amp; Shake</button>
+        <button type="button" class="btn" id="zeroBtn" title="Treat how you are currently holding your phone as flat level">Set Level (Zero)</button>
+        <button type="button" class="btn" id="invertZBtn" aria-pressed="false" title="Swap front/back tilt direction">Flip Front/Back</button>
+      </div>
+
+      <div class="flag-tip" id="sensorHelp" hidden>
+        <strong>No phone sensor data yet.</strong> Mobile browsers block gyro/accelerometer over plain <code>http://</code> unless allowed.
+        On Android Chrome, open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, add <code id="originHint"></code>, set Enabled, and relaunch Chrome.
+        Meanwhile, drag or flick the glass below!
+      </div>
+
+      <div class="glass-stage">
+        <canvas id="glassCanvas" aria-label="Interactive liquid slosh glass preview and touch tilt pad"></canvas>
+        <div class="stage-overlay mono">
+          <span id="stageHint">Drag or flick glass · or tilt phone</span>
+          <span id="streamRate">0 Hz</span>
+        </div>
+      </div>
+
+      <div class="btn-grid">
+        <button type="button" class="btn gold" id="shakeBtn">Splash / Shake</button>
+        <button type="button" class="btn" id="swirlBtn">Swirl Vortex</button>
+        <button type="button" class="btn" id="flipBtn" aria-pressed="false">Flip Upside Down</button>
+        <button type="button" class="btn" id="calmBtn">Settle Level</button>
+      </div>
+
+      <div class="sensor-grid">
+        <div class="stat-box"><div class="stat-label">Tilt X / Z</div><div class="stat-val mono" id="tiltVal">0° / 0°</div></div>
+        <div class="stat-box"><div class="stat-label">Shake (g)</div><div class="stat-val mono" id="shakeVal">0.00 g</div></div>
+        <div class="stat-box"><div class="stat-label">Swirl</div><div class="stat-val mono" id="swirlVal">0.0 r/s</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Liquid Style &amp; Physics</h2>
+      <div class="chips" id="styleChips" role="group" aria-label="Liquid color style">
+        <button type="button" class="chip" data-style="0" aria-pressed="true">Ocean Water</button>
+        <button type="button" class="chip" data-style="1" aria-pressed="false">Champagne Fizz</button>
+        <button type="button" class="chip" data-style="2" aria-pressed="false">Neon Slime</button>
+        <button type="button" class="chip" data-style="3" aria-pressed="false">Molten Lava</button>
+        <button type="button" class="chip" data-style="4" aria-pressed="false">Custom Colors</button>
+      </div>
+      <div>
+        <div class="setting-line"><label for="fillSlider">Fill level</label><span class="setting-val mono" id="fillVal">50%</span></div>
+        <input type="range" id="fillSlider" min="15" max="85" step="1" value="50">
+      </div>
+      <div>
+        <div class="setting-line"><label for="viscSlider">Viscosity (Water ↔ Honey/Lava)</label><span class="setting-val mono" id="viscVal">22%</span></div>
+        <input type="range" id="viscSlider" min="0" max="100" step="1" value="22">
+      </div>
+      <div>
+        <div class="setting-line"><label for="gainSlider">Tilt &amp; shake sensitivity</label><span class="setting-val mono" id="gainVal">100%</span></div>
+        <input type="range" id="gainSlider" min="20" max="200" step="5" value="100">
+      </div>
+    </section>
+
+    <footer>
+      <a href="/">Tree controls</a>
+      <a href="/preview" target="_blank" rel="noopener">3D Preview</a>
+      <a href="/audio">Audio monitor</a>
+    </footer>
+  </main>
+
+  <script>
+    const byId = id => document.getElementById(id);
+    const wsStatus = byId('wsStatus');
+    const modeBanner = byId('modeBanner');
+    const sensorBadge = byId('sensorBadge');
+    const sensorHelp = byId('sensorHelp');
+    byId('originHint').textContent = location.origin;
+
+    const styles = [
+      { deep: '#0038b2', surf: '#00d8ff', foam: '#e4faff' },
+      { deep: '#b8660a', surf: '#ffd660', foam: '#fff8e0' },
+      { deep: '#086e20', surf: '#38ff48', foam: '#d2ffd8' },
+      { deep: '#940c00', surf: '#ff5000', foam: '#ffe46e' },
+      { deep: '#2b59c3', surf: '#82dfad', foam: '#ffffff' },
+    ];
+
+    let socket = null;
+    let currentMode = null;
+    let sensorsActive = false;
+    let sensorEvents = 0;
+    let invertZ = false;
+    let upsideDown = false;
+    let styleIdx = 0;
+    let fillPct = 50;
+    let viscPct = 22;
+    let gainPct = 100;
+
+    // Live gravity (downward unit vector), linear shake (g), and yaw swirl (rad/s)
+    let rawG = [0, -1, 0];
+    let gVec = [0, -1, 0];
+    let aVec = [0, 0, 0];
+    let yawRate = 0;
+    // Reference pitch/roll basis captured by "Set Level (Zero)"
+    let zeroRot = null; // 3x3 matrix mapping raw gravity -> upright (0, -1, 0)
+    let needsAutoZero = false;
+    let sensorSign = -1; // Android W3C: aIG.y = +9.8 upright -> g = -aIG/9.8
+    let lastSendMs = 0;
+    let sendCount = 0;
+    let sendWindowStart = performance.now();
+
+    // Local preview spring state so the on-screen glass mirrors the tree smoothly
+    let pNx = 0, pNy = 1, pNz = 0, pVx = 0, pVy = 0, pVz = 0;
+    let pWave = 0, pWaveV = 0, pSwirl = 0;
+    const pDrops = [];
+
+    function norm3(x, y, z) {
+      const m = Math.hypot(x, y, z);
+      return m > 1e-4 ? [x / m, y / m, z / m] : [0, -1, 0];
+    }
+
+    // Build minimal rotation matrix rotating unit vector `from` to `to` = (0, -1, 0)
+    function makeZeroMatrix(fx, fy, fz) {
+      const [ux, uy, uz] = norm3(fx, fy, fz);
+      // Target is (0, -1, 0). Cross(u, t) = (uz, 0, -ux), Dot(u, t) = -uy.
+      const dot = -uy;
+      if (dot > 0.999) return [1,0,0, 0,1,0, 0,0,1];
+      if (dot < -0.999) return [1,0,0, 0,-1,0, 0,0,-1];
+      const vx = uz, vy = 0, vz = -ux;
+      const k = 1 / (1 + dot);
+      // Rodrigues formula R = I + [v]_x + [v]_x^2 * k
+      return [
+        1 - (vz * vz) * k,   -vz,         vx * vz * k,
+        vz,                   1 - (vx * vx + vz * vz) * k, -vx,
+        vx * vz * k,          vx,         1 - (vx * vx) * k
+      ];
+    }
+
+    function applyMat3(m, x, y, z) {
+      if (!m) return [x, y, z];
+      return [
+        m[0] * x + m[1] * y + m[2] * z,
+        m[3] * x + m[4] * y + m[5] * z,
+        m[6] * x + m[7] * y + m[8] * z,
+      ];
+    }
+
+    function sendJson(obj) {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(obj));
+      }
+    }
+
+    function pushConfig(partial) {
+      sendJson({ type: 'Slosh Config', ...partial });
+    }
+
+    function pushImpulse(ax, ay, az, swirl) {
+      sendJson({ type: 'Slosh Impulse', ax, ay, az, swirl });
+      pWaveV += (-ax * 2.5);
+      pSwirl += swirl;
+      for (let i = 0; i < 6; ++i) {
+        pDrops.push({
+          x: (Math.random() - 0.5) * 0.7,
+          y: 0.5 + (fillPct / 100 - 0.5) * 0.8,
+          vx: (Math.random() - 0.5) * 1.4 - ax * 0.3,
+          vy: 0.9 + Math.random() * 1.1,
+          life: 0.75 + Math.random() * 0.4,
+        });
+      }
+    }
+
+    function transmitMotion(force = false) {
+      const now = performance.now();
+      if (!force && now - lastSendMs < 40) return; // ~25 Hz
+      lastSendMs = now;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      const r = v => Math.round(v * 1000) / 1000;
+      socket.send(JSON.stringify({
+        type: 'Slosh',
+        g: [r(gVec[0]), r(gVec[1]), r(gVec[2])],
+        a: [r(aVec[0]), r(aVec[1]), r(aVec[2])],
+        y: r(yawRate),
+      }));
+      ++sendCount;
+      if (now - sendWindowStart >= 1000) {
+        byId('streamRate').textContent = Math.round(sendCount * 1000 / (now - sendWindowStart)) + ' Hz';
+        sendCount = 0;
+        sendWindowStart = now;
+      }
+    }
+
+    function onDeviceMotion(e) {
+      const aig = e.accelerationIncludingGravity;
+      if (!aig || (aig.x === null && aig.y === null && aig.z === null)) return;
+      ++sensorEvents;
+      if (!sensorsActive) {
+        sensorsActive = true;
+        sensorBadge.textContent = 'Phone Sensors Live';
+        sensorBadge.className = 'badge ok';
+        sensorHelp.hidden = true;
+        byId('stageHint').textContent = 'Phone gyro & shake active!';
+      }
+
+      const gxRaw = (aig.x || 0) * sensorSign / 9.81;
+      const gyRaw = (aig.y || 0) * sensorSign / 9.81;
+      const gzRaw = (aig.z || 0) * sensorSign / 9.81;
+      rawG = norm3(gxRaw, gyRaw, gzRaw);
+
+      if (needsAutoZero) {
+        needsAutoZero = false;
+        // If phone reports +y downward on first upright reading (iOS quirk), flip sign.
+        if (rawG[1] > 0.35) {
+          sensorSign = -sensorSign;
+          rawG = [-rawG[0], -rawG[1], -rawG[2]];
+        }
+        zeroRot = makeZeroMatrix(rawG[0], rawG[1], rawG[2]);
+      }
+
+      let [gx, gy, gz] = applyMat3(zeroRot, rawG[0], rawG[1], rawG[2]);
+      if (invertZ) gz = -gz;
+      if (upsideDown) { gx = -gx; gy = -gy; }
+      gVec = norm3(gx, gy, gz);
+
+      const lin = e.acceleration;
+      if (lin && lin.x !== null) {
+        let ax = (lin.x || 0) / 9.81;
+        let ay = (lin.y || 0) / 9.81;
+        let az = (lin.z || 0) / 9.81;
+        [ax, ay, az] = applyMat3(zeroRot, ax, ay, az);
+        if (invertZ) az = -az;
+        aVec = [ax, ay, az];
+      } else {
+        aVec = [0, 0, 0];
+      }
+
+      const rot = e.rotationRate;
+      if (rot && rot.alpha !== null) {
+        // W3C rotationRate is deg/s -> rad/s
+        yawRate = Math.max(-8, Math.min(8, (rot.alpha || 0) * Math.PI / 180));
+      } else {
+        yawRate = 0;
+      }
+
+      transmitMotion(false);
+    }
+
+    async function enableSensors() {
+      sensorHelp.hidden = true;
+      sensorBadge.textContent = 'Starting sensors…';
+      sensorBadge.className = 'badge warn';
+      const isIOS = typeof DeviceMotionEvent !== 'undefined' &&
+                    typeof DeviceMotionEvent.requestPermission === 'function';
+      if (isIOS) {
+        sensorSign = 1; // iOS aIG points downward when upright
+        try {
+          const res = await DeviceMotionEvent.requestPermission();
+          if (res !== 'granted') {
+            sensorBadge.textContent = 'Permission denied';
+            sensorHelp.hidden = false;
+            return;
+          }
+        } catch {
+          sensorBadge.textContent = 'Blocked (needs HTTPS)';
+          sensorHelp.hidden = false;
+          return;
+        }
+      }
+      if (typeof DeviceMotionEvent === 'undefined') {
+        sensorBadge.textContent = 'No motion API';
+        sensorHelp.hidden = false;
+        return;
+      }
+      needsAutoZero = true;
+      sensorEvents = 0;
+      window.removeEventListener('devicemotion', onDeviceMotion);
+      window.addEventListener('devicemotion', onDeviceMotion);
+      setTimeout(() => {
+        if (sensorEvents === 0) {
+          sensorBadge.textContent = 'Sensors blocked (Touch active)';
+          sensorBadge.className = 'badge warn';
+          sensorHelp.hidden = false;
+        }
+      }, 1100);
+    }
+
+    byId('enableSensorsBtn').addEventListener('click', enableSensors);
+    byId('zeroBtn').addEventListener('click', () => {
+      if (sensorsActive) {
+        zeroRot = makeZeroMatrix(rawG[0], rawG[1], rawG[2]);
+      } else {
+        gVec = [0, upsideDown ? 1 : -1, 0];
+        aVec = [0, 0, 0];
+        yawRate = 0;
+        transmitMotion(true);
+      }
+    });
+    byId('invertZBtn').addEventListener('click', e => {
+      invertZ = !invertZ;
+      e.currentTarget.setAttribute('aria-pressed', String(invertZ));
+    });
+    byId('shakeBtn').addEventListener('click', () => {
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      pushImpulse(dir * 1.45, 0.9, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2.5);
+    });
+    byId('swirlBtn').addEventListener('click', () => {
+      pushImpulse(0.3, 0.2, 0.3, 7.5);
+    });
+    byId('flipBtn').addEventListener('click', e => {
+      upsideDown = !upsideDown;
+      e.currentTarget.setAttribute('aria-pressed', String(upsideDown));
+      if (!sensorsActive) {
+        gVec = [0, upsideDown ? 1 : -1, 0];
+        transmitMotion(true);
+      }
+    });
+    byId('calmBtn').addEventListener('click', () => {
+      upsideDown = false;
+      byId('flipBtn').setAttribute('aria-pressed', 'false');
+      if (sensorsActive) {
+        zeroRot = makeZeroMatrix(rawG[0], rawG[1], rawG[2]);
+      }
+      gVec = [0, -1, 0];
+      aVec = [0, 0, 0];
+      yawRate = 0;
+      pSwirl = 0;
+      transmitMotion(true);
+    });
+    byId('activateModeBtn').addEventListener('click', () => {
+      sendJson({ type: 'Mode', value: '43' });
+    });
+
+    // Style & physics sliders
+    byId('styleChips').addEventListener('click', ({ target }) => {
+      const btn = target.closest('[data-style]');
+      if (!btn) return;
+      styleIdx = Number(btn.dataset.style);
+      for (const b of byId('styleChips').querySelectorAll('[data-style]')) {
+        b.setAttribute('aria-pressed', String(b === btn));
+      }
+      pushConfig({ style: styleIdx });
+    });
+    const bindSlider = (id, valId, key, setter) => {
+      const el = byId(id);
+      el.addEventListener('input', () => {
+        const v = Number(el.value);
+        setter(v);
+        byId(valId).textContent = v + '%';
+        pushConfig({ [key]: v });
+      });
+    };
+    bindSlider('fillSlider', 'fillVal', 'fill', v => { fillPct = v; });
+    bindSlider('viscSlider', 'viscVal', 'viscosity', v => { viscPct = v; });
+    bindSlider('gainSlider', 'gainVal', 'gain', v => { gainPct = v; });
+
+    // Interactive Touch / Mouse Slosh Pad on the Glass Canvas
+    const canvas = byId('glassCanvas');
+    let pointerDown = false;
+    let lastPtr = null;
+    function updateTouchTilt(e) {
+      const rect = canvas.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;   // -1..+1
+      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;   // -1..+1
+      const gx = Math.max(-0.96, Math.min(0.96, nx * 0.92));
+      const gz = Math.max(-0.96, Math.min(0.96, ny * 0.85));
+      const gyMag = Math.sqrt(Math.max(0.04, 1 - Math.min(0.96, gx * gx + gz * gz)));
+      gVec = norm3(gx, upsideDown ? gyMag : -gyMag, gz);
+      if (lastPtr) {
+        const dt = Math.max(0.012, (performance.now() - lastPtr.t) * 0.001);
+        const dvx = (nx - lastPtr.x) / dt;
+        const dvy = (ny - lastPtr.y) / dt;
+        aVec = [Math.max(-2.5, Math.min(2.5, dvx * 0.35)), 0, Math.max(-2.5, Math.min(2.5, dvy * 0.35))];
+        if (Math.hypot(dvx, dvy) > 3.2) {
+          pDrops.push({ x: nx * 0.4, y: 0.5, vx: dvx * 0.25, vy: 1.1, life: 0.7 });
+        }
+      }
+      lastPtr = { x: nx, y: ny, t: performance.now() };
+      transmitMotion(false);
+    }
+    canvas.addEventListener('pointerdown', e => {
+      pointerDown = true;
+      canvas.setPointerCapture(e.pointerId);
+      lastPtr = null;
+      updateTouchTilt(e);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!pointerDown) return;
+      updateTouchTilt(e);
+    });
+    const endPointer = () => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      lastPtr = null;
+      aVec = [0, 0, 0];
+      if (!sensorsActive) {
+        gVec = [0, upsideDown ? 1 : -1, 0];
+        transmitMotion(true);
+      }
+    };
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+
+    // Local smooth animation loop (mirrors tree slosh physics on phone screen)
+    let lastAnim = performance.now();
+    function animate(now) {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastAnim) * 0.001));
+      lastAnim = now;
+
+      // Update live telemetry readout
+      const degX = Math.round(Math.atan2(gVec[0], -gVec[1]) * 180 / Math.PI);
+      const degZ = Math.round(Math.atan2(gVec[2], -gVec[1]) * 180 / Math.PI);
+      byId('tiltVal').textContent = `${degX}° / ${degZ}°`;
+      byId('shakeVal').textContent = Math.hypot(aVec[0], aVec[1], aVec[2]).toFixed(2) + ' g';
+      byId('swirlVal').textContent = (yawRate + pSwirl * 0.3).toFixed(1) + ' r/s';
+
+      // Spring-damper normal for local preview
+      const visc = viscPct / 100;
+      const gain = gainPct / 100;
+      const [tx, ty, tz] = norm3(-gVec[0] - aVec[0] * 0.4 * gain, -gVec[1], -gVec[2] - aVec[2] * 0.4 * gain);
+      const w = 13.5 - 8 * visc;
+      const d = (0.24 + 0.72 * visc) * 2 * w;
+      pVx += ((tx - pNx) * w * w - pVx * d) * dt;
+      pVy += ((ty - pNy) * w * w - pVy * d) * dt;
+      pVz += ((tz - pNz) * w * w - pVz * d) * dt;
+      [pNx, pNy, pNz] = norm3(pNx + pVx * dt, pNy + pVy * dt, pNz + pVz * dt);
+
+      pWaveV += (-aVec[0] * 2.4 * gain - pWave * w * w - pWaveV * d * 0.7) * dt;
+      pWave = Math.max(-0.4, Math.min(0.4, pWave + pWaveV * dt));
+      pSwirl *= Math.exp(-dt * (0.7 + 1.5 * visc));
+
+      // Draw conical tree glass preview
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rect = canvas.getBoundingClientRect();
+      const cw = Math.max(120, Math.round(rect.width * dpr));
+      const ch = Math.max(120, Math.round(rect.height * dpr));
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, cw, ch);
+
+      const cx = cw / 2;
+      const topY = ch * 0.14;
+      const botY = ch * 0.90;
+      const treeH = botY - topY;
+      const baseHalfW = Math.min(cw * 0.34, treeH * 0.56);
+
+      // Tree glass silhouette path
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, topY);
+      ctx.lineTo(cx + baseHalfW, botY);
+      ctx.quadraticCurveTo(cx, botY + 14 * dpr, cx - baseHalfW, botY);
+      ctx.closePath();
+      ctx.clip();
+
+      // Draw liquid polygon inside the clipped tree cone
+      const pal = styles[styleIdx] || styles[0];
+      const fillNorm = fillPct / 100;
+      const planeC = (fillNorm - 0.5) * 0.92;
+      const steps = 42;
+      ctx.beginPath();
+      // Sample surface points across normalized x in [-1.2, +1.2]
+      const ang = Math.atan2(pNx, pNy); // surface normal angle in 2D
+      const surfPts = [];
+      for (let i = 0; i <= steps; ++i) {
+        const nxCoord = -1.25 + (2.5 * i) / steps;
+        const ripple = Math.sin(nxCoord * 4.5 + now * 0.006 + pSwirl) * (0.015 + Math.abs(pWave) * 0.12);
+        const hTarget = planeC + pWave * nxCoord * 0.55 + ripple;
+        // Solve nx*nxCoord + (y-0.5)*ny = hTarget when |ny| > 0.15
+        const sy = Math.abs(pNy) > 0.15
+          ? 0.5 + (hTarget - nxCoord * pNx) / pNy
+          : (nxCoord * pNx < hTarget ? 1.5 : -0.5);
+        const sxPx = cx + nxCoord * baseHalfW;
+        const syPx = botY - sy * treeH;
+        surfPts.push([sxPx, syPx]);
+      }
+
+      // Fill submerged side (downward along -normal)
+      ctx.moveTo(surfPts[0][0], surfPts[0][1]);
+      for (let i = 1; i < surfPts.length; ++i) ctx.lineTo(surfPts[i][0], surfPts[i][1]);
+      const downX = -pNx * cw * 1.5;
+      const downY = pNy * ch * 1.5;
+      ctx.lineTo(surfPts[surfPts.length - 1][0] + downX, surfPts[surfPts.length - 1][1] + downY);
+      ctx.lineTo(surfPts[0][0] + downX, surfPts[0][1] + downY);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(cx, topY, cx, botY);
+      grad.addColorStop(0, pal.surf);
+      grad.addColorStop(1, pal.deep);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Bright foam meniscus line
+      ctx.beginPath();
+      ctx.moveTo(surfPts[0][0], surfPts[0][1]);
+      for (let i = 1; i < surfPts.length; ++i) ctx.lineTo(surfPts[i][0], surfPts[i][1]);
+      ctx.strokeStyle = pal.foam;
+      ctx.lineWidth = 4 * dpr;
+      ctx.stroke();
+
+      // Splash droplets
+      for (let i = pDrops.length - 1; i >= 0; --i) {
+        const dr = pDrops[i];
+        dr.life -= dt;
+        if (dr.life <= 0) { pDrops.splice(i, 1); continue; }
+        dr.vx += gVec[0] * 2.5 * dt;
+        dr.vy += gVec[1] * 2.5 * dt;
+        dr.x += dr.vx * dt;
+        dr.y += dr.vy * dt;
+        const px = cx + dr.x * baseHalfW;
+        const py = botY - dr.y * treeH;
+        ctx.fillStyle = pal.foam;
+        ctx.globalAlpha = Math.min(1, dr.life * 2);
+        ctx.beginPath();
+        ctx.arc(px, py, 4 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // Glass outline
+      ctx.beginPath();
+      ctx.moveTo(cx, topY);
+      ctx.lineTo(cx + baseHalfW, botY);
+      ctx.quadraticCurveTo(cx, botY + 14 * dpr, cx - baseHalfW, botY);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(232, 243, 236, 0.35)';
+      ctx.lineWidth = 2 * dpr;
+      ctx.stroke();
+
+      // Keep motion lease alive when phone sensors or touch are active
+      if (sensorsActive || pointerDown) transmitMotion(false);
+      requestAnimationFrame(animate);
+    }
+
+    function applyStateValues(values) {
+      if ('Mode' in values) {
+        currentMode = Number(values.Mode);
+        modeBanner.hidden = currentMode === 43;
+      }
+      if ('Slosh Fill' in values) {
+        fillPct = Number(values['Slosh Fill']);
+        byId('fillSlider').value = String(fillPct);
+        byId('fillVal').textContent = fillPct + '%';
+      }
+      if ('Slosh Viscosity' in values) {
+        viscPct = Number(values['Slosh Viscosity']);
+        byId('viscSlider').value = String(viscPct);
+        byId('viscVal').textContent = viscPct + '%';
+      }
+      if ('Slosh Gain' in values) {
+        gainPct = Number(values['Slosh Gain']);
+        byId('gainSlider').value = String(gainPct);
+        byId('gainVal').textContent = gainPct + '%';
+      }
+      if ('Slosh Style' in values) {
+        styleIdx = Number(values['Slosh Style']);
+        for (const b of byId('styleChips').querySelectorAll('[data-style]')) {
+          b.setAttribute('aria-pressed', String(Number(b.dataset.style) === styleIdx));
+        }
+      }
+    }
+
+    function connect() {
+      const url = new URL('/ws_control', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(url);
+      socket.onopen = () => {
+        wsStatus.classList.add('online');
+        wsStatus.textContent = 'Connected';
+      };
+      socket.onmessage = ({ data }) => {
+        let msg;
+        try { msg = JSON.parse(data); } catch { return; }
+        if (msg.type === 'State' && msg.values) applyStateValues(msg.values);
+        else if (msg.type === 'Mode') {
+          currentMode = Number(msg.value);
+          modeBanner.hidden = currentMode === 43;
+        }
+      };
+      socket.onclose = () => {
+        wsStatus.classList.remove('online');
+        wsStatus.textContent = 'Reconnecting…';
+        setTimeout(connect, 2000);
+      };
+    }
+
+    connect();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -240,6 +240,11 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     v["Global Mapping Rotation"] = String(getGlobalMappingRotation());
     v["Mode Base Rotation"] = String(getModeBaseRotation(mode));
     v["Mode Rotation Speed"] = String(getModeRotationSpeed(mode));
+    const SloshConfig sloshCfg = getSloshConfig();
+    v["Slosh Fill"] = String(sloshCfg.fill);
+    v["Slosh Viscosity"] = String(sloshCfg.viscosity);
+    v["Slosh Gain"] = String(sloshCfg.gain);
+    v["Slosh Style"] = String(sloshCfg.style);
     for (const auto& control : numericControls) {
       v[control.key] = String(control.read());
     }
@@ -283,6 +288,44 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       String message;
       serializeJson(doc, message);
       client->text(message);
+      return;
+    }
+
+    if (type == "Slosh") {
+      JsonArray g = jsonDoc["g"].as<JsonArray>();
+      JsonArray a = jsonDoc["a"].as<JsonArray>();
+      const float gx = (g && g.size() >= 3) ? g[0].as<float>() : 0.f;
+      const float gy = (g && g.size() >= 3) ? g[1].as<float>() : -1.f;
+      const float gz = (g && g.size() >= 3) ? g[2].as<float>() : 0.f;
+      const float ax = (a && a.size() >= 3) ? a[0].as<float>() : 0.f;
+      const float ay = (a && a.size() >= 3) ? a[1].as<float>() : 0.f;
+      const float az = (a && a.size() >= 3) ? a[2].as<float>() : 0.f;
+      const float yr = jsonDoc["y"].isNull() ? 0.f : jsonDoc["y"].as<float>();
+      updateSloshMotion(gx, gy, gz, ax, ay, az, yr);
+      return;
+    }
+    if (type == "Slosh Impulse") {
+      triggerSloshImpulse(jsonDoc["ax"].as<float>(), jsonDoc["ay"].as<float>(),
+                          jsonDoc["az"].as<float>(), jsonDoc["swirl"].as<float>());
+      return;
+    }
+    if (type == "Slosh Config") {
+      const int fill = jsonDoc["fill"].isNull() ? -1 : jsonDoc["fill"].as<int>();
+      const int visc = jsonDoc["viscosity"].isNull() ? -1 : jsonDoc["viscosity"].as<int>();
+      const int gain = jsonDoc["gain"].isNull() ? -1 : jsonDoc["gain"].as<int>();
+      const int style = jsonDoc["style"].isNull() ? -1 : jsonDoc["style"].as<int>();
+      setSloshConfig(fill, visc, gain, style);
+      const SloshConfig cfg = getSloshConfig();
+      JsonDocument reply;
+      reply["type"] = "State";
+      JsonObject out = reply["values"].to<JsonObject>();
+      out["Slosh Fill"] = String(cfg.fill);
+      out["Slosh Viscosity"] = String(cfg.viscosity);
+      out["Slosh Gain"] = String(cfg.gain);
+      out["Slosh Style"] = String(cfg.style);
+      String msg;
+      serializeJson(reply, msg);
+      sendMessageToClients(msg);
       return;
     }
 
@@ -770,6 +813,9 @@ void setupWebSockets() {
   });
   server.on("/audio", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/audio.html", "text/html");
+  });
+  server.on("/slosh", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(LittleFS, "/slosh.html", "text/html");
   });
   server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/logs.html", "text/html");

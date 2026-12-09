@@ -38,3 +38,6 @@ c++ -std=c++11 -O2 -Isrc test/volumetric-effects.cpp src/volumetricEffects.cpp -
 
 c++ -std=c++11 -O2 -Isrc test/audio_response.cpp src/audioAnalysis.cpp -o "$tmp/audio"
 "$tmp/audio"
+
+c++ -std=c++11 -O2 -Isrc test/liquid-slosh.cpp src/liquidSlosh.cpp -o "$tmp/slosh"
+"$tmp/slosh"

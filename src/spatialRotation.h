@@ -53,7 +53,7 @@ inline bool modeSupportsRotation(int mode) {
   case 31: // Tornado
   case 32: // Rain
   case 33: // Rotating Segments
-  case 38: case 39: case 40: case 41: case 42:
+  case 38: case 39: case 40: case 41: case 42: case 43:
     return true;
   default:
     return false;
