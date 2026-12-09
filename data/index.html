@@ -434,7 +434,7 @@
           </section>
           <section data-modes="35,36,37" hidden>
             <h2>FastLED Audio Lab</h2>
-            <p class="hint">Driven by FastLED's INMP441 equalizer, MilkDrop vibe, BPM/downbeat tracker, buildup/drop detector, and percussion engine. Colors follow your selected palette.</p>
+            <p class="hint">Driven by FastLED's INMP441 equalizer, MilkDrop vibe, BPM/downbeat, vocal, transient, crescendo, buildup/drop, mood, and percussion engines. Colors follow your selected palette.</p>
             <div data-modes="36" hidden>
               <div>
                 <label for="reactorStyle">Choreography style</label>
@@ -444,16 +444,19 @@
                   <option value="2">3D Beat Fireworks (kicks launch, snares burst)</option>
                   <option value="3">Spectral Fountain (mirrored 16-band 3D EQ)</option>
                   <option value="4">Club Beat Sync (4-beat quadrants + sweeps)</option>
+                  <option value="5">Auto-Vibe (Mood-adaptive choreography)</option>
                 </select>
               </div>
               <div>
                 <span class="hint">Quick vibe presets (saved on the tree):</span>
                 <div class="chips" id="reactorPresets">
+                  <button type="button" class="chip" data-preset="auto">Auto-Vibe</button>
+                  <button type="button" class="chip" data-preset="xmas">Christmas Classic</button>
                   <button type="button" class="chip" data-preset="concert">Concert</button>
                   <button type="button" class="chip" data-preset="orbitals">BPM Orbitals</button>
                   <button type="button" class="chip" data-preset="fireworks">3D Fireworks</button>
+                  <button type="button" class="chip" data-preset="fountain">Spectral Fountain</button>
                   <button type="button" class="chip" data-preset="edm">EDM Drop</button>
-                  <button type="button" class="chip" data-preset="chill">Chill Groove</button>
                 </div>
               </div>
             </div>
@@ -473,6 +476,26 @@
               <p class="hint">How boldly the palette advances on beats, downbeats, and drops.</p>
             </div>
             <div>
+              <div class="setting-line"><label for="vocalGlow">Vocal glow (%)</label><span class="setting-value" id="vocalGlowValue">65</span></div>
+              <input type="range" id="vocalGlow" data-key="Vocal Glow" min="0" max="100" value="65">
+              <p class="hint">Warm golden aura blooming across the canopy whenever singing is detected.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="bellSparkle">Bell &amp; piano sparkle (%)</label><span class="setting-value" id="bellSparkleValue">75</span></div>
+              <input type="range" id="bellSparkle" data-key="Bell Sparkle" min="0" max="100" value="75">
+              <p class="hint">Crisp twinkling glints triggered by sharp attacks (sleigh bells, chimes, piano).</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="crescendoLift">Crescendo swell (%)</label><span class="setting-value" id="crescendoLiftValue">65</span></div>
+              <input type="range" id="crescendoLift" data-key="Crescendo Lift" min="0" max="100" value="65">
+              <p class="hint">Swells tree brilliance during big musical crescendos and softens on quiet verses.</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="backbeatSnap">Backbeat &amp; tom snap (%)</label><span class="setting-value" id="backbeatSnapValue">60</span></div>
+              <input type="range" id="backbeatSnap" data-key="Backbeat Snap" min="0" max="100" value="60">
+              <p class="hint">Opposing crown snap on beats 2 &amp; 4 plus warm mid-tree tom drum ripples.</p>
+            </div>
+            <div>
               <div class="setting-line"><label for="dropImpact">Drop &amp; buildup impact (%)</label><span class="setting-value" id="dropImpactValue">85</span></div>
               <input type="range" id="dropImpact" data-key="Drop Impact" min="0" max="100" value="85">
               <p class="hint">Rising spiral tension during buildups and 3D shockwave explosion on drops.</p>
@@ -481,6 +504,11 @@
               <div class="setting-line"><label for="beatStrobe">Beat strobe accent (%)</label><span class="setting-value" id="beatStrobeValue">30</span></div>
               <input type="range" id="beatStrobe" data-key="Beat Strobe" min="0" max="100" value="30">
               <p class="hint">Crisp white-tinted flash punch on strong kicks and downbeats (0 = off).</p>
+            </div>
+            <div>
+              <div class="setting-line"><label for="autoIdleSec">Cozy auto-idle after silence (sec)</label><span class="setting-value" id="autoIdleSecValue">6</span></div>
+              <input type="range" id="autoIdleSec" data-key="Auto Idle Sec" min="0" max="30" value="6">
+              <p class="hint">Fades into a warm twinkling tree after silence and snaps back when music starts (0 = off).</p>
             </div>
             <div data-modes="36" hidden>
               <h3>Layer mix</h3>
@@ -528,6 +556,8 @@
                   <span class="hit-pill" id="pillKick">KICK</span>
                   <span class="hit-pill" id="pillSnare">SNARE</span>
                   <span class="hit-pill" id="pillHat">HAT</span>
+                  <span class="hit-pill" id="pillVocal">VOCAL</span>
+                  <span class="hit-pill" id="pillBell">BELL</span>
                   <span class="hit-pill drop" id="pillDrop">DROP</span>
                 </div>
               </div>
@@ -851,15 +881,21 @@
           if (Number.isFinite(message.rms)) byId('calibrationRms').textContent = Math.round(message.rms);
           const bpm = Number(message.bpm) || 0;
           const beat = Number(message.beat) || 1;
+          const arousal = Number(message.arousal) || 0;
+          const valence = Number(message.valence) || 0;
+          const moodLabel = arousal < 34 ? (valence >= 0 ? 'Calm · Warm' : 'Calm · Soft')
+            : (arousal < 62 ? (valence >= 0 ? 'Upbeat' : 'Groove') : 'High Energy');
           byId('hudBpm').textContent = message.silent
             ? 'Quiet / below floor'
-            : (bpm >= 50 ? `${bpm} BPM · Beat ${beat}/4` : 'Listening for tempo…');
+            : (bpm >= 50 ? `${bpm} BPM · Beat ${beat}/4 · ${moodLabel}` : `Listening… · ${moodLabel}`);
           const hits = Number(message.hits) || 0;
           const setPill = (id, on) => byId(id).classList.toggle('hot', on);
           setPill('pillBeat', (hits & (1 | 128)) !== 0);
           setPill('pillKick', (hits & (2 | 16)) !== 0);
-          setPill('pillSnare', (hits & (4 | 32)) !== 0);
+          setPill('pillSnare', (hits & (4 | 32 | 512 | 1024)) !== 0);
           setPill('pillHat', (hits & (8 | 64)) !== 0);
+          setPill('pillVocal', Boolean(message.vocalOn) || (Number(message.vocal) || 0) >= 60);
+          setPill('pillBell', (hits & 2048) !== 0);
           setPill('pillDrop', (hits & 256) !== 0);
           const setMeter = (barId, valId, v) => {
             const pct = Math.max(0, Math.min(100, Number(v) || 0));
@@ -1086,30 +1122,47 @@
     });
 
     const reactorPresets = {
+      auto: {
+        'Reactor Style': 5, 'Music Influence': 85, 'Reactor Layers': 31,
+        'Aurora Level': 55, 'Ring Level': 90, 'Treble Level': 70, 'Snare Level': 85, 'Hat Level': 75,
+        'Audio Punch': 65, 'BPM Sync': 85, 'Color Jump': 60, 'Drop Impact': 85, 'Beat Strobe': 25,
+        'Vocal Glow': 75, 'Bell Sparkle': 80, 'Crescendo Lift': 75, 'Backbeat Snap': 65, 'Auto Idle Sec': 6,
+      },
+      xmas: {
+        'Reactor Style': 0, 'Music Influence': 70, 'Reactor Layers': 31,
+        'Aurora Level': 65, 'Ring Level': 80, 'Treble Level': 75, 'Snare Level': 65, 'Hat Level': 80,
+        'Audio Punch': 45, 'BPM Sync': 65, 'Color Jump': 40, 'Drop Impact': 55, 'Beat Strobe': 0,
+        'Vocal Glow': 90, 'Bell Sparkle': 95, 'Crescendo Lift': 85, 'Backbeat Snap': 45, 'Auto Idle Sec': 5,
+      },
       concert: {
         'Reactor Style': 0, 'Music Influence': 85, 'Reactor Layers': 31,
         'Aurora Level': 50, 'Ring Level': 95, 'Treble Level': 70, 'Snare Level': 90, 'Hat Level': 75,
         'Audio Punch': 70, 'BPM Sync': 80, 'Color Jump': 60, 'Drop Impact': 90, 'Beat Strobe': 35,
+        'Vocal Glow': 65, 'Bell Sparkle': 70, 'Crescendo Lift': 75, 'Backbeat Snap': 75, 'Auto Idle Sec': 6,
       },
       orbitals: {
         'Reactor Style': 1, 'Music Influence': 90, 'Reactor Layers': 31,
         'Aurora Level': 35, 'Ring Level': 75, 'Treble Level': 80, 'Snare Level': 85, 'Hat Level': 70,
         'Audio Punch': 65, 'BPM Sync': 95, 'Color Jump': 65, 'Drop Impact': 85, 'Beat Strobe': 25,
+        'Vocal Glow': 60, 'Bell Sparkle': 70, 'Crescendo Lift': 65, 'Backbeat Snap': 70, 'Auto Idle Sec': 6,
       },
       fireworks: {
         'Reactor Style': 2, 'Music Influence': 95, 'Reactor Layers': 31,
         'Aurora Level': 25, 'Ring Level': 60, 'Treble Level': 60, 'Snare Level': 95, 'Hat Level': 85,
         'Audio Punch': 75, 'BPM Sync': 60, 'Color Jump': 75, 'Drop Impact': 100, 'Beat Strobe': 20,
+        'Vocal Glow': 50, 'Bell Sparkle': 85, 'Crescendo Lift': 70, 'Backbeat Snap': 60, 'Auto Idle Sec': 6,
+      },
+      fountain: {
+        'Reactor Style': 3, 'Music Influence': 90, 'Reactor Layers': 31,
+        'Aurora Level': 40, 'Ring Level': 80, 'Treble Level': 75, 'Snare Level': 80, 'Hat Level': 75,
+        'Audio Punch': 75, 'BPM Sync': 70, 'Color Jump': 50, 'Drop Impact': 85, 'Beat Strobe': 20,
+        'Vocal Glow': 55, 'Bell Sparkle': 75, 'Crescendo Lift': 75, 'Backbeat Snap': 60, 'Auto Idle Sec': 6,
       },
       edm: {
         'Reactor Style': 4, 'Music Influence': 100, 'Reactor Layers': 31,
         'Aurora Level': 40, 'Ring Level': 100, 'Treble Level': 85, 'Snare Level': 95, 'Hat Level': 80,
         'Audio Punch': 85, 'BPM Sync': 100, 'Color Jump': 85, 'Drop Impact': 100, 'Beat Strobe': 70,
-      },
-      chill: {
-        'Reactor Style': 0, 'Music Influence': 55, 'Reactor Layers': 7,
-        'Aurora Level': 80, 'Ring Level': 65, 'Treble Level': 60, 'Snare Level': 40, 'Hat Level': 45,
-        'Audio Punch': 30, 'BPM Sync': 45, 'Color Jump': 25, 'Drop Impact': 40, 'Beat Strobe': 0,
+        'Vocal Glow': 45, 'Bell Sparkle': 65, 'Crescendo Lift': 70, 'Backbeat Snap': 90, 'Auto Idle Sec': 8,
       },
     };
     byId('reactorPresets').addEventListener('click', ({ target }) => {

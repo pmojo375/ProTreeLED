@@ -86,4 +86,11 @@ int main() {
   assert(frame.beatNumber == 2);  // 40 * 16ms = 640ms > 1 beat at 100 BPM (600ms)
   tracker.updateTempo(frame, 100.f, 0.7f, true, true, false, 0.016f);
   assert(frame.beatNumber == 1);
+
+  // Silence duration accumulates while quiet and resets immediately when audio returns.
+  frame.silenceSeconds = 0.f;
+  for (int n = 0; n < 50; ++n) tracker.update(frame, 10.f, 0.f, true, 0.7f, 0.1f);
+  assert(frame.silenceSeconds > 4.9f);
+  tracker.update(frame, 1200.f, 0.7f, false, 0.7f, 0.016f);
+  assert(frame.silenceSeconds == 0.f);
 }
