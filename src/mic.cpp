@@ -16,6 +16,7 @@ AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint16_t> latchedHits{0};
 std::atomic<uint16_t> uiHits{0};
+std::atomic<uint16_t> monitorHits{0};
 std::atomic<uint32_t> lastChartPollMs{0};
 uint16_t hopHits = 0;
 float latestDropImpact = 0.f;
@@ -27,6 +28,7 @@ bool ready = false;
 void recordHit(uint16_t bit) {
   latchedHits.fetch_or(bit);
   uiHits.fetch_or(bit);
+  monitorHits.fetch_or(bit);
   hopHits |= bit;
 }
 
@@ -103,6 +105,14 @@ AudioFrame latestTelemetry() {
   return snapshot;
 }
 
+AudioFrame latestAudioMonitor() {
+  portENTER_CRITICAL(&audioLock);
+  AudioFrame snapshot = published;
+  portEXIT_CRITICAL(&audioLock);
+  snapshot.hits = monitorHits.exchange(0);
+  return snapshot;
+}
+
 void noteChartPoll() {
   const uint32_t now = millis();
   lastChartPollMs.store(now ? now : 1);
@@ -166,6 +176,7 @@ void captureAudio() {
     if (silent) {
       latchedHits.store(0);
       uiHits.store(0);
+      monitorHits.store(0);
       hopHits = 0;
       latestVocalActive = false;
     }
@@ -179,6 +190,7 @@ void captureAudio() {
   } else {
     latchedHits.store(0);
     uiHits.store(0);
+    monitorHits.store(0);
     hopHits = 0;
     latestDropImpact = 0.f;
     latestTransient = 0.f;

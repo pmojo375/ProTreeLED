@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132720">
+  <title>Audio Monitor · ProTreeLED</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1411;
+      --panel: #19231e;
+      --field: #101a14;
+      --line: #374c42;
+      --ink: #e8f3ec;
+      --muted: #aec2b8;
+      --accent: #82dfad;
+      --gold: #f4c978;
+      --cyan: #6ed4e8;
+      --coral: #f28b79;
+      --violet: #c59cf5;
+      font: 100%/1.45 system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #132720; border-bottom: 4px solid #d4aa5d; }
+    .wrap { width: min(100% - 1.5rem, 74rem); margin-inline: auto; }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding-block: 1rem; }
+    .brand { display: flex; align-items: baseline; gap: .65rem; flex-wrap: wrap; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.35rem, 3.8vw, 1.95rem); letter-spacing: -.045em; line-height: 1.1; }
+    h1 span { color: var(--gold); }
+    .subtitle { font-size: .92rem; color: var(--muted); font-weight: 550; }
+    .header-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+    .status { display: inline-flex; align-items: center; gap: .45rem; font-size: .86rem; background: var(--field); border: 1px solid var(--line); border-radius: 99px; padding: .25rem .7rem; }
+    .status::before { content: ''; width: .58rem; height: .58rem; border-radius: 50%; background: #edba6c; }
+    .status.live::before { background: #94e3ae; box-shadow: 0 0 8px #94e3ae; }
+    .status.paused::before { background: #6ed4e8; }
+    .mode-pill { font-size: .82rem; color: var(--gold); background: #222c20; border: 1px solid #594b2d; border-radius: 99px; padding: .24rem .7rem; font-weight: 600; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: .25rem .75rem; border-radius: .45rem; border: 1px solid var(--line); background: #22332a; color: var(--ink); font: inherit; font-size: .86rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .btn:hover { background: #2b4035; }
+    .btn.primary { background: var(--accent); color: var(--field); border-color: transparent; }
+    .btn.small { min-height: 30px; padding: .15rem .55rem; font-size: .78rem; }
+
+    main { padding-block: 1.1rem 2rem; display: grid; gap: 1rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .grid-hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.35fr); gap: 1rem; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; padding: 1rem 1.1rem; display: grid; gap: .8rem; align-content: start; min-width: 0; }
+    .card.accent { border-top: .28rem solid var(--accent); }
+    .card.gold { border-top: .28rem solid var(--gold); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+    h2 { font-size: 1.04rem; font-weight: 680; letter-spacing: -.01em; }
+    h3 { font-size: .82rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; font-weight: 650; padding: .18rem .55rem; border-radius: 99px; background: var(--field); border: 1px solid var(--line); color: var(--muted); }
+    .badge.ok { color: var(--accent); border-color: #3e6b52; background: #14281f; }
+    .badge.warn { color: var(--gold); border-color: #6b582e; background: #262114; }
+    .badge.hot { color: #101a14; background: var(--gold); border-color: transparent; }
+
+    /* Tempo & Beat Clock */
+    .tempo-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: center; }
+    .bpm-readout { display: flex; align-items: baseline; gap: .45rem; }
+    .bpm-num { font-size: clamp(2.5rem, 6vw, 3.4rem); font-weight: 760; line-height: 1; color: var(--gold); letter-spacing: -.04em; }
+    .bpm-unit { font-size: .95rem; font-weight: 680; color: var(--muted); letter-spacing: .06em; }
+    .tempo-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .55rem; }
+    .stat-box { background: var(--field); border: 1px solid var(--line); border-radius: .5rem; padding: .42rem .58rem; }
+    .stat-label { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    .stat-val { font-size: .95rem; font-weight: 680; margin-top: .08rem; }
+    .dial-wrap { width: 148px; height: 148px; display: grid; place-items: center; }
+    #phaseDial { width: 148px; height: 148px; display: block; }
+    .beats-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+    .beat-pad { background: var(--field); border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .4rem; text-align: center; transition: transform 70ms ease, background 90ms ease, border-color 90ms ease; }
+    .beat-pad .num { font-size: 1.35rem; font-weight: 760; line-height: 1.1; color: var(--muted); }
+    .beat-pad .tag { font-size: .66rem; letter-spacing: .05em; text-transform: uppercase; color: #6d8478; margin-top: .12rem; }
+    .beat-pad.active { background: #203d2e; border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 0 14px rgba(130, 223, 173, .22); }
+    .beat-pad.active .num { color: var(--accent); }
+    .beat-pad.active .tag { color: var(--ink); }
+    .beat-pad.b1.active { background: #362c16; border-color: var(--gold); box-shadow: 0 0 16px rgba(244, 201, 120, .28); }
+    .beat-pad.b1.active .num { color: var(--gold); }
+
+    /* Canvases */
+    .canvas-box { background: var(--field); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem; position: relative; }
+    canvas.plot { width: 100%; display: block; }
+    #spectrumCanvas { height: 215px; }
+    #timelineCanvas { height: 175px; }
+    #moodCanvas { height: 220px; }
+
+    /* 12 Detector Triggers */
+    .detector-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+    .det-group { background: var(--field); border: 1px solid var(--line); border-radius: .6rem; padding: .65rem; display: grid; gap: .5rem; align-content: start; }
+    .det-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .42rem; }
+    .det-pill { background: #18251f; border: 1px solid #2d3f36; border-radius: .48rem; padding: .42rem .5rem; display: flex; justify-content: space-between; align-items: center; gap: .3rem; transition: background 80ms, border-color 80ms, color 80ms, box-shadow 80ms; }
+    .det-name { font-size: .74rem; font-weight: 720; letter-spacing: .03em; color: #849c90; }
+    .det-cnt { font-size: .74rem; color: #6c8276; }
+    .det-pill.hot { background: var(--accent); border-color: transparent; box-shadow: 0 0 12px rgba(130, 223, 173, .35); }
+    .det-pill.hot .det-name, .det-pill.hot .det-cnt { color: #0e1712; }
+    .det-pill.gold.hot { background: var(--gold); box-shadow: 0 0 14px rgba(244, 201, 120, .4); }
+    .det-pill.coral.hot { background: var(--coral); box-shadow: 0 0 12px rgba(242, 139, 121, .35); }
+    .det-pill.cyan.hot { background: var(--cyan); box-shadow: 0 0 12px rgba(110, 212, 232, .35); }
+    .event-log { font-size: .78rem; color: var(--muted); background: var(--field); border: 1px solid var(--line); border-radius: .45rem; padding: .4rem .65rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Meters */
+    .meter-list { display: grid; gap: .58rem; }
+    .meter-row { display: grid; gap: .22rem; }
+    .meter-top { display: flex; justify-content: space-between; align-items: center; font-size: .82rem; gap: .5rem; }
+    .meter-name { color: var(--ink); font-weight: 560; }
+    .meter-val { color: var(--muted); font-size: .8rem; }
+    .track { position: relative; height: 9px; background: #101a14; border: 1px solid #2b3d34; border-radius: 99px; overflow: hidden; }
+    .fill { height: 100%; width: 0%; background: var(--accent); border-radius: 99px; transition: width 65ms linear; }
+    .fill.gold { background: var(--gold); }
+    .fill.cyan { background: var(--cyan); }
+    .fill.coral { background: var(--coral); }
+    .fill.violet { background: var(--violet); }
+    .peak-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; left: 0%; transition: left 65ms linear; }
+    .base-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.35); left: 40%; }
+
+    /* Bipolar dynamic trend */
+    .bipolar-track { position: relative; height: 10px; background: #101a14; border: 1px solid #2b3d34; border-radius: 99px; overflow: hidden; }
+    .bipolar-zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #5a7467; }
+    .bipolar-fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0%; background: var(--accent); transition: left 70ms linear, width 70ms linear; }
+    .bipolar-fill.neg { background: var(--cyan); }
+    .bipolar-fill.pos { background: var(--gold); }
+
+    /* Legend */
+    .legend { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .76rem; color: var(--muted); }
+    .legend span { display: inline-flex; align-items: center; gap: .32rem; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+    /* RMS calibration bar */
+    .cal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    .rms-track { position: relative; height: 14px; background: #101a14; border: 1px solid #2b3d34; border-radius: 99px; overflow: hidden; }
+    .rms-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #4b8f6d, #82dfad 60%, #f4c978 88%, #f28b79); transition: width 65ms linear; }
+    .rms-marker { position: absolute; top: 0; bottom: 0; width: 2px; z-index: 2; }
+    .rms-marker.floor { background: var(--coral); }
+    .rms-marker.ref { background: var(--gold); }
+    .rms-smooth { position: absolute; top: 1px; bottom: 1px; width: 3px; background: #fff; border-radius: 2px; z-index: 3; transition: left 65ms linear; }
+
+    .divider { border: 0; border-top: 1px solid #293b32; margin: .15rem 0; }
+    .stack { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+    footer { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem; padding-block: .5rem 1.75rem; font-size: .85rem; color: var(--muted); }
+    footer a { color: var(--accent); }
+
+    @media (max-width: 56rem) {
+      .grid-hero, .grid-2, .detector-groups { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 34rem) {
+      .tempo-body { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+      .bpm-readout { justify-content: center; }
+      .cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand">
+        <h1>ProTree<span>LED</span></h1>
+        <span class="subtitle">Audio Engine Monitor</span>
+      </div>
+      <div class="header-actions">
+        <span class="mode-pill" id="modeBadge">Mode —</span>
+        <span class="status" id="statusBadge" role="status">Connecting…</span>
+        <button type="button" class="btn" id="pauseBtn">Pause</button>
+        <a class="btn primary" href="/">← Tree controls</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Hero Row: Tempo/Beat Clock + 16-Band Spectrum -->
+    <div class="grid-hero">
+      <section class="card gold">
+        <div class="card-head">
+          <h2>Tempo &amp; Beat Clock</h2>
+          <span class="badge" id="lockBadge">Listening</span>
+        </div>
+        <div class="tempo-body">
+          <div>
+            <div class="bpm-readout">
+              <span class="bpm-num mono" id="bpmValue">--</span>
+              <span class="bpm-unit">BPM</span>
+            </div>
+            <div class="tempo-stats">
+              <div class="stat-box">
+                <div class="stat-label">Lock confidence</div>
+                <div class="stat-val mono" id="confValue">0%</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Beat period</div>
+                <div class="stat-val mono" id="periodValue">—</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Measure phase</div>
+                <div class="stat-val mono" id="measurePhaseVal">0%</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">Audio gate</div>
+                <div class="stat-val mono" id="gateStateVal">Silent</div>
+              </div>
+            </div>
+          </div>
+          <div class="dial-wrap">
+            <canvas id="phaseDial" width="296" height="296" aria-label="Beat and measure phase clock"></canvas>
+          </div>
+        </div>
+        <div class="beats-row" aria-label="4-beat measure counter">
+          <div class="beat-pad b1" id="beatPad1"><div class="num mono">1</div><div class="tag">Downbeat</div></div>
+          <div class="beat-pad" id="beatPad2"><div class="num mono">2</div><div class="tag">Backbeat</div></div>
+          <div class="beat-pad" id="beatPad3"><div class="num mono">3</div><div class="tag">Beat</div></div>
+          <div class="beat-pad" id="beatPad4"><div class="num mono">4</div><div class="tag">Backbeat</div></div>
+        </div>
+      </section>
+
+      <section class="card accent">
+        <div class="card-head">
+          <h2>16-Band Equalizer Spectrum</h2>
+          <span class="badge ok mono" id="domFreqBadge">— Hz</span>
+        </div>
+        <div class="canvas-box">
+          <canvas class="plot" id="spectrumCanvas"></canvas>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:#f4c978"></i>Bass (55–220 Hz)</span>
+          <span><i class="dot" style="background:#82dfad"></i>Mid (220–1.4 kHz)</span>
+          <span><i class="dot" style="background:#6ed4e8"></i>Treble (1.4–6.4 kHz)</span>
+          <span><i class="dot" style="background:#ffffff"></i>Peak hold</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- All 12 FastLED & Tracker Detectors -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Live Event Detectors &amp; Hit Counters</h2>
+        <button type="button" class="btn small" id="resetCountsBtn">Reset counts</button>
+      </div>
+      <div class="detector-groups">
+        <div class="det-group">
+          <h3>Rhythm &amp; Structure</h3>
+          <div class="det-grid">
+            <div class="det-pill" data-bit="1"><span class="det-name">BEAT</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill gold" data-bit="128"><span class="det-name">DOWNBEAT</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill cyan" data-bit="512"><span class="det-name">BACKBEAT</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill gold" data-bit="256"><span class="det-name">DROP</span><span class="det-cnt mono">0</span></div>
+          </div>
+        </div>
+        <div class="det-group">
+          <h3>Percussion</h3>
+          <div class="det-grid">
+            <div class="det-pill gold" data-bit="2"><span class="det-name">KICK</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill coral" data-bit="4"><span class="det-name">SNARE</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill cyan" data-bit="8"><span class="det-name">HI-HAT</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill coral" data-bit="1024"><span class="det-name">TOM</span><span class="det-cnt mono">0</span></div>
+          </div>
+        </div>
+        <div class="det-group">
+          <h3>Spectral Spikes &amp; Attacks</h3>
+          <div class="det-grid">
+            <div class="det-pill gold" data-bit="16"><span class="det-name">BASS SPK</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill" data-bit="32"><span class="det-name">MID SPK</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill cyan" data-bit="64"><span class="det-name">TREB SPK</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill gold" data-bit="2048"><span class="det-name">BELL / ATK</span><span class="det-cnt mono">0</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="event-log mono" id="eventLog">Recent events: waiting for audio…</div>
+    </section>
+
+    <!-- Scrolling 12s Energy & Beat Timeline -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Scrolling Energy &amp; Beat Timeline (~12s)</h2>
+        <div class="legend">
+          <span><i class="dot" style="background:#f4c978"></i>Bass</span>
+          <span><i class="dot" style="background:#82dfad"></i>Mid</span>
+          <span><i class="dot" style="background:#6ed4e8"></i>Treble</span>
+          <span><i class="dot" style="background:#ffffff"></i>Level</span>
+          <span><i class="dot" style="background:#f28b79"></i>Snare</span>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <canvas class="plot" id="timelineCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Bottom Grid: Energy/Vibe/Dynamics + Mood Radar & Mic Calibration -->
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Energy, Vibe &amp; Musical Dynamics</h2>
+          <span class="badge" id="vocalBadge">Vocal: Off</span>
+        </div>
+
+        <div class="meter-list">
+          <h3>Absolute EQ Energy</h3>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Overall Level (peak hold)</span><span class="meter-val mono" id="lvlVal">0% · peak 0%</span></div>
+            <div class="track"><div class="fill" id="lvlBar"></div><div class="peak-mark" id="lvlPeak"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Bass</span><span class="meter-val mono" id="bassVal">0%</span></div>
+            <div class="track"><div class="fill gold" id="bassBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Mid</span><span class="meter-val mono" id="midVal">0%</span></div>
+            <div class="track"><div class="fill" id="midBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Treble</span><span class="meter-val mono" id="trebVal">0%</span></div>
+            <div class="track"><div class="fill cyan" id="trebBar"></div></div>
+          </div>
+
+          <hr class="divider">
+          <h3>Self-Normalizing Vibe (Relative to Recent Avg · 1.0x mark)</h3>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Vibe Bass</span><span class="meter-val mono" id="vbVal">0.00×</span></div>
+            <div class="track"><div class="fill gold" id="vbBar"></div><div class="base-tick"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Vibe Mid</span><span class="meter-val mono" id="vmVal">0.00×</span></div>
+            <div class="track"><div class="fill" id="vmBar"></div><div class="base-tick"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Vibe Treble</span><span class="meter-val mono" id="vtVal">0.00×</span></div>
+            <div class="track"><div class="fill cyan" id="vtBar"></div><div class="base-tick"></div></div>
+          </div>
+
+          <hr class="divider">
+          <h3>Expressive &amp; Structural Detectors</h3>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Vocal Presence</span><span class="meter-val mono" id="vocVal">0%</span></div>
+            <div class="track"><div class="fill gold" id="vocBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Buildup Tension</span><span class="meter-val mono" id="bldVal">0%</span></div>
+            <div class="track"><div class="fill coral" id="bldBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Drop Impact</span><span class="meter-val mono" id="drpVal">0%</span></div>
+            <div class="track"><div class="fill gold" id="drpBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Bell / Piano Transient</span><span class="meter-val mono" id="trnVal">0%</span></div>
+            <div class="track"><div class="fill violet" id="trnBar"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-top"><span class="meter-name">Dynamic Trend (Diminuendo ↔ Crescendo)</span><span class="meter-val mono" id="trndVal">0%</span></div>
+            <div class="bipolar-track"><div class="bipolar-zero"></div><div class="bipolar-fill" id="trndBar"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-head">
+            <h2>Mood Radar (Arousal × Valence)</h2>
+            <span class="badge ok" id="moodLabel">Waiting…</span>
+          </div>
+          <div class="canvas-box">
+            <canvas class="plot" id="moodCanvas"></canvas>
+          </div>
+          <div class="tempo-stats" style="margin-top:0">
+            <div class="stat-box">
+              <div class="stat-label">Arousal (Energy)</div>
+              <div class="stat-val mono" id="arousalVal">0%</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Valence (Brightness)</div>
+              <div class="stat-val mono" id="valenceVal">0%</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Microphone Signal &amp; Calibration</h2>
+            <span class="badge" id="snrBadge">— dB</span>
+          </div>
+          <div class="rms-track" aria-label="Logarithmic microphone RMS against noise floor and reference">
+            <div class="rms-fill" id="rmsBar"></div>
+            <div class="rms-marker floor" id="floorMark" title="Saved noise floor"></div>
+            <div class="rms-marker ref" id="refMark" title="Saved music reference"></div>
+            <div class="rms-smooth" id="smoothMark" title="Smoothed RMS"></div>
+          </div>
+          <div class="legend">
+            <span><i class="dot" style="background:#f28b79"></i>Noise floor</span>
+            <span><i class="dot" style="background:#f4c978"></i>Music reference</span>
+            <span><i class="dot" style="background:#ffffff"></i>Smoothed RMS</span>
+          </div>
+          <div class="cal-grid">
+            <div class="stat-box"><div class="stat-label">Raw RMS</div><div class="stat-val mono" id="rawRmsVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Smooth RMS</div><div class="stat-val mono" id="smoothRmsVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Noise Floor</div><div class="stat-val mono" id="minCfgVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Music Ref</div><div class="stat-val mono" id="maxCfgVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Smoothing</div><div class="stat-val mono" id="smoothCfgVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Poll Rate</div><div class="stat-val mono" id="rateVal">— Hz</div></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer>
+      <a href="/">Tree controls</a>
+      <a href="/chart">Simple spectrum</a>
+      <a href="/preview" target="_blank" rel="noopener">3D Preview</a>
+      <a href="/logs">Live logs</a>
+      <span>FastLED 3.10.10 INMP441 DSP + 4s autocorrelation &amp; circular-vector PLL</span>
+    </footer>
+  </main>
+
+  <script>
+    const byId = id => document.getElementById(id);
+    const statusBadge = byId('statusBadge');
+    const pauseBtn = byId('pauseBtn');
+    const modeBadge = byId('modeBadge');
+    const lockBadge = byId('lockBadge');
+    const bpmValue = byId('bpmValue');
+    const confValue = byId('confValue');
+    const periodValue = byId('periodValue');
+    const measurePhaseVal = byId('measurePhaseVal');
+    const gateStateVal = byId('gateStateVal');
+    const domFreqBadge = byId('domFreqBadge');
+    const vocalBadge = byId('vocalBadge');
+    const moodLabel = byId('moodLabel');
+    const snrBadge = byId('snrBadge');
+    const eventLog = byId('eventLog');
+
+    const beatPads = [1, 2, 3, 4].map(n => byId('beatPad' + n));
+    const detPills = Array.from(document.querySelectorAll('.det-pill')).map(el => ({
+      el,
+      bit: Number(el.dataset.bit),
+      name: el.querySelector('.det-name').textContent,
+      cntEl: el.querySelector('.det-cnt'),
+      count: 0,
+      until: 0,
+    }));
+
+    const bandFreqLabels = [
+      '65', '90', '125', '175', '240', '330', '460', '640',
+      '880', '1.2k', '1.7k', '2.3k', '3.1k', '4.1k', '5.2k', '6.4k'
+    ];
+    const noteNames = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+    function freqToNote(hz) {
+      if (!(hz >= 28 && hz <= 8000)) return '';
+      const midi = Math.round(69 + 12 * Math.log2(hz / 440));
+      const note = noteNames[((midi % 12) + 12) % 12];
+      const oct = Math.floor(midi / 12) - 1;
+      return ' · ' + note + oct;
+    }
+
+    function rmsToLogPct(v) {
+      const clamped = Math.max(1, v);
+      const lo = Math.log10(10);
+      const hi = Math.log10(20000);
+      return Math.max(0, Math.min(100, ((Math.log10(clamped) - lo) / (hi - lo)) * 100));
+    }
+
+    let paused = false;
+    let socket = null;
+    let pollTimer = null;
+    let lastFrame = null;
+    let frameTimes = [];
+    const timeline = [];
+    const maxTimeline = 160;
+    const moodTrail = [];
+    const maxMoodTrail = 28;
+    const recentEvents = [];
+
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+      statusBadge.classList.toggle('paused', paused);
+      if (paused) statusBadge.textContent = 'Paused';
+    });
+
+    byId('resetCountsBtn').addEventListener('click', () => {
+      for (const d of detPills) {
+        d.count = 0;
+        d.cntEl.textContent = '0';
+      }
+      recentEvents.length = 0;
+      eventLog.textContent = 'Recent events: counters cleared';
+    });
+
+    function sizeCanvas(canvas) {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(100, Math.round(rect.width * dpr));
+      const h = Math.max(80, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      return { w, h, dpr };
+    }
+
+    function drawPhaseDial(frame) {
+      const canvas = byId('phaseDial');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      const cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+
+      const outerR = w * 0.43;
+      const innerR = w * 0.31;
+      const start = -Math.PI / 2;
+
+      // Outer measure ring track (4 beat quadrants)
+      for (let q = 0; q < 4; ++q) {
+        const a0 = start + q * (Math.PI / 2) + 0.05;
+        const a1 = start + (q + 1) * (Math.PI / 2) - 0.05;
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, a0, a1);
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = q === 0 ? 'rgba(244,201,120,0.22)' : 'rgba(130,223,173,0.16)';
+        ctx.stroke();
+      }
+
+      if (frame && !frame.silent) {
+        const mph = Math.max(0, Math.min(1, (frame.mph || 0) / 1000));
+        const bph = Math.max(0, Math.min(1, (frame.bph || 0) / 1000));
+        const isBeat1 = frame.beat === 1;
+
+        // Measure progress arc
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, start, start + mph * Math.PI * 2);
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = isBeat1 ? '#f4c978' : '#82dfad';
+        ctx.stroke();
+
+        // Inner beat phase track
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = '#1d2d25';
+        ctx.stroke();
+
+        // Beat phase sweep
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, start, start + bph * Math.PI * 2);
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = isBeat1 ? '#f4c978' : '#6ed4e8';
+        ctx.stroke();
+
+        // Pulse glow near beat hit (bph near 0)
+        const pulse = Math.pow(Math.max(0, 1 - bph), 3);
+        if (pulse > 0.05) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, innerR - 14, 0, Math.PI * 2);
+          ctx.fillStyle = isBeat1
+            ? `rgba(244, 201, 120, ${0.28 * pulse})`
+            : `rgba(130, 223, 173, ${0.24 * pulse})`;
+          ctx.fill();
+        }
+
+        ctx.fillStyle = isBeat1 ? '#f4c978' : '#e8f3ec';
+        ctx.font = '700 66px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(frame.beat || 1), cx, cy - 4);
+        ctx.fillStyle = '#aec2b8';
+        ctx.font = '600 18px system-ui, sans-serif';
+        ctx.fillText('BEAT', cx, cy + 36);
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = '#1d2d25';
+        ctx.stroke();
+        ctx.fillStyle = '#6f877b';
+        ctx.font = '700 44px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('—', cx, cy - 4);
+        ctx.font = '600 18px system-ui, sans-serif';
+        ctx.fillText('SILENT', cx, cy + 34);
+      }
+    }
+
+    function drawSpectrum(frame) {
+      const canvas = byId('spectrumCanvas');
+      const { w, h, dpr } = sizeCanvas(canvas);
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 8 * dpr, padR = 8 * dpr, padT = 12 * dpr, padB = 22 * dpr;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(114, 138, 123, 0.22)';
+      ctx.lineWidth = 1 * dpr;
+      for (const pct of [0.25, 0.5, 0.75, 1.0]) {
+        const y = padT + plotH * (1 - pct);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+      }
+
+      const bands = frame?.b || new Array(16).fill(0);
+      const peaks = frame?.p || new Array(16).fill(0);
+      const gap = 4 * dpr;
+      const barW = (plotW - gap * 15) / 16;
+
+      ctx.font = `${10 * dpr}px ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+
+      for (let i = 0; i < 16; ++i) {
+        const x = padL + i * (barW + gap);
+        const val = Math.max(0, Math.min(100, bands[i] || 0)) / 100;
+        const pk = Math.max(0, Math.min(100, peaks[i] || 0)) / 100;
+        const bh = val * plotH;
+        const y = padT + plotH - bh;
+
+        const baseColor = i < 5 ? '#f4c978' : (i < 11 ? '#82dfad' : '#6ed4e8');
+        const grad = ctx.createLinearGradient(x, padT + plotH, x, padT);
+        grad.addColorStop(0, baseColor + '55');
+        grad.addColorStop(1, baseColor);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, barW, bh);
+
+        if (pk > 0.01) {
+          const py = padT + plotH - pk * plotH;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, py - 2 * dpr, barW, 2.5 * dpr);
+        }
+
+        if (i % 2 === 0 || barW > 24 * dpr) {
+          ctx.fillStyle = '#92ab9e';
+          ctx.fillText(bandFreqLabels[i], x + barW / 2, padT + plotH + 6 * dpr);
+        }
+      }
+    }
+
+    function drawTimeline() {
+      const canvas = byId('timelineCanvas');
+      const { w, h, dpr } = sizeCanvas(canvas);
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      const padT = 16 * dpr, padB = 10 * dpr, padX = 6 * dpr;
+      const plotW = w - padX * 2;
+      const plotH = h - padT - padB;
+
+      // Grid
+      ctx.strokeStyle = 'rgba(114, 138, 123, 0.2)';
+      ctx.lineWidth = 1 * dpr;
+      for (const pct of [0.25, 0.5, 0.75, 1.0]) {
+        const y = padT + plotH * (1 - pct);
+        ctx.beginPath();
+        ctx.moveTo(padX, y);
+        ctx.lineTo(w - padX, y);
+        ctx.stroke();
+      }
+      if (timeline.length < 2) return;
+
+      const xFor = idx => padX + (idx / (maxTimeline - 1)) * plotW;
+      const yFor = pct => padT + plotH * (1 - Math.max(0, Math.min(100, pct)) / 100);
+
+      // Vertical beat / downbeat / drop markers
+      for (let i = 0; i < timeline.length; ++i) {
+        const pt = timeline[i];
+        const x = xFor(i + (maxTimeline - timeline.length));
+        if (pt.hits & 256) { // Drop
+          ctx.fillStyle = 'rgba(244, 201, 120, 0.22)';
+          ctx.fillRect(x - 2 * dpr, padT, 4 * dpr, plotH);
+        }
+        if (pt.hits & 128) { // Downbeat
+          ctx.strokeStyle = 'rgba(244, 201, 120, 0.85)';
+          ctx.lineWidth = 2 * dpr;
+          ctx.beginPath(); ctx.moveTo(x, padT - 10 * dpr); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        } else if (pt.hits & (1 | 2)) { // Beat or Kick
+          ctx.strokeStyle = 'rgba(130, 223, 173, 0.42)';
+          ctx.lineWidth = 1.2 * dpr;
+          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        }
+        if (pt.hits & 4) { // Snare
+          ctx.fillStyle = '#f28b79';
+          ctx.beginPath();
+          ctx.arc(x, padT - 6 * dpr, 3 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const drawSeries = (key, color, width, alpha = 1) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width * dpr;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < timeline.length; ++i) {
+          const x = xFor(i + (maxTimeline - timeline.length));
+          const y = yFor(timeline[i][key]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawSeries('treb', '#6ed4e8', 1.4, 0.85);
+      drawSeries('mid', '#82dfad', 1.7, 0.9);
+      drawSeries('bass', '#f4c978', 2.2, 0.95);
+      drawSeries('lvl', '#ffffff', 1.2, 0.45);
+    }
+
+    function drawMoodRadar(frame) {
+      const canvas = byId('moodCanvas');
+      const { w, h, dpr } = sizeCanvas(canvas);
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      const pad = 18 * dpr;
+      const plotW = w - pad * 2;
+      const plotH = h - pad * 2;
+      const cx = pad + plotW / 2;
+      const cy = pad + plotH / 2;
+
+      // Axes
+      ctx.strokeStyle = 'rgba(114, 138, 123, 0.35)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(pad, cy); ctx.lineTo(w - pad, cy);
+      ctx.moveTo(cx, pad); ctx.lineTo(cx, h - pad);
+      ctx.stroke();
+
+      // Quadrant labels
+      ctx.font = `600 ${10 * dpr}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(174, 194, 184, 0.65)';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText('Intense / Dramatic', pad + 6 * dpr, pad + 4 * dpr);
+      ctx.textAlign = 'right';
+      ctx.fillText('Joyful / Energetic', w - pad - 6 * dpr, pad + 4 * dpr);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText('Mellow / Serene', pad + 6 * dpr, h - pad - 4 * dpr);
+      ctx.textAlign = 'right';
+      ctx.fillText('Warm / Cozy', w - pad - 6 * dpr, h - pad - 4 * dpr);
+
+      const toXY = (val, aro) => ({
+        x: pad + ((Math.max(-100, Math.min(100, val)) + 100) / 200) * plotW,
+        y: pad + (1 - Math.max(0, Math.min(100, aro)) / 100) * plotH,
+      });
+
+      // Trail
+      for (let i = 0; i < moodTrail.length; ++i) {
+        const pt = toXY(moodTrail[i].val, moodTrail[i].aro);
+        const alpha = ((i + 1) / moodTrail.length) * 0.55;
+        ctx.fillStyle = `rgba(130, 223, 173, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, (2.2 + (i / moodTrail.length) * 2.5) * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (frame && !frame.silent) {
+        const cur = toXY(frame.val || 0, frame.aro || 0);
+        ctx.beginPath();
+        ctx.arc(cur.x, cur.y, 12 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(244, 201, 120, 0.25)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cur.x, cur.y, 6 * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = '#f4c978';
+        ctx.fill();
+      }
+    }
+
+    function updateUi(frame) {
+      lastFrame = frame;
+      const now = performance.now();
+
+      // Poll rate tracker
+      frameTimes.push(now);
+      while (frameTimes.length > 2 && now - frameTimes[0] > 2000) frameTimes.shift();
+      if (frameTimes.length >= 2) {
+        const hz = ((frameTimes.length - 1) * 1000) / Math.max(1, frameTimes[frameTimes.length - 1] - frameTimes[0]);
+        byId('rateVal').textContent = hz.toFixed(1) + ' Hz';
+      }
+
+      modeBadge.textContent = `Mode ${frame.mode ?? '—'} · ${frame.modeName || ''}`;
+
+      // Tempo & Beat Clock
+      const silent = !!frame.silent;
+      const bpm = Number(frame.bpm || 0);
+      const conf = Math.max(0, Math.min(100, Number(frame.conf || 0)));
+      bpmValue.textContent = (!silent && bpm > 0) ? bpm.toFixed(1) : '--';
+      confValue.textContent = conf + '%';
+      periodValue.textContent = (!silent && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
+      measurePhaseVal.textContent = silent ? '—' : Math.round((frame.mph || 0) / 10) + '%';
+      gateStateVal.textContent = silent ? `Silent ${Number(frame.sil || 0).toFixed(1)}s` : 'Active';
+
+      lockBadge.className = 'badge';
+      if (silent) {
+        lockBadge.textContent = 'Silent';
+      } else if (bpm > 0 && conf >= 55) {
+        lockBadge.textContent = 'Tempo Locked';
+        lockBadge.classList.add('ok');
+      } else if (bpm > 0) {
+        lockBadge.textContent = 'Tracking';
+        lockBadge.classList.add('warn');
+      } else {
+        lockBadge.textContent = 'Listening…';
+      }
+
+      beatPads.forEach((pad, idx) => {
+        pad.classList.toggle('active', !silent && frame.beat === idx + 1);
+      });
+
+      // Dominant frequency
+      const freq = Number(frame.freq || 0);
+      domFreqBadge.textContent = (!silent && freq > 0) ? `${freq} Hz${freqToNote(freq)}` : '— Hz';
+
+      // 12 Event Detectors + Counters
+      const hits = Number(frame.hits || 0);
+      const firedNames = [];
+      for (const d of detPills) {
+        if (!silent && (hits & d.bit)) {
+          d.count += 1;
+          d.cntEl.textContent = String(d.count);
+          d.until = now + 220;
+          firedNames.push(d.name);
+        }
+        d.el.classList.toggle('hot', now < d.until);
+      }
+      if (firedNames.length) {
+        const ts = new Date().toLocaleTimeString([], { hour12: false });
+        recentEvents.unshift(`${ts} · ${firedNames.join(' + ')}`);
+        if (recentEvents.length > 5) recentEvents.pop();
+        eventLog.textContent = 'Recent: ' + recentEvents.join('   |   ');
+      }
+
+      // Absolute EQ & Peak Hold
+      const lvl = Math.max(0, Math.min(100, Number(frame.lvl || 0)));
+      const plvl = Math.max(0, Math.min(100, Number(frame.plvl || 0)));
+      byId('lvlVal').textContent = `${lvl}% · peak ${plvl}%`;
+      byId('lvlBar').style.width = lvl + '%';
+      byId('lvlPeak').style.left = plvl + '%';
+
+      const setMeter = (idVal, idBar, val, max = 100, suffix = '%') => {
+        const n = Number(val || 0);
+        byId(idVal).textContent = suffix === '×' ? (n / 100).toFixed(2) + '×' : Math.round(n) + suffix;
+        byId(idBar).style.width = Math.max(0, Math.min(100, (n / max) * 100)) + '%';
+      };
+      setMeter('bassVal', 'bassBar', frame.bass);
+      setMeter('midVal', 'midBar', frame.mid);
+      setMeter('trebVal', 'trebBar', frame.treb);
+      setMeter('vbVal', 'vbBar', frame.vb, 250, '×');
+      setMeter('vmVal', 'vmBar', frame.vm, 250, '×');
+      setMeter('vtVal', 'vtBar', frame.vt, 250, '×');
+      setMeter('vocVal', 'vocBar', frame.voc);
+      setMeter('bldVal', 'bldBar', frame.bld);
+      setMeter('drpVal', 'drpBar', frame.drp);
+      setMeter('trnVal', 'trnBar', frame.trn);
+
+      // Vocal badge
+      vocalBadge.className = 'badge';
+      if (!silent && frame.vocOn) {
+        vocalBadge.textContent = 'Vocal: SINGING';
+        vocalBadge.classList.add('hot');
+      } else {
+        vocalBadge.textContent = `Vocal: ${Math.round(frame.voc || 0)}%`;
+      }
+
+      // Bipolar dynamic trend
+      const trnd = Math.max(-100, Math.min(100, Number(frame.trnd || 0)));
+      byId('trndVal').textContent = (trnd > 0 ? '+' : '') + trnd + '%';
+      const trndBar = byId('trndBar');
+      trndBar.className = 'bipolar-fill ' + (trnd >= 0 ? 'pos' : 'neg');
+      if (trnd >= 0) {
+        trndBar.style.left = '50%';
+        trndBar.style.width = (trnd / 2) + '%';
+      } else {
+        trndBar.style.left = (50 + trnd / 2) + '%';
+        trndBar.style.width = (-trnd / 2) + '%';
+      }
+
+      // Mood Radar
+      const aro = Math.max(0, Math.min(100, Number(frame.aro || 0)));
+      const val = Math.max(-100, Math.min(100, Number(frame.val || 0)));
+      byId('arousalVal').textContent = aro + '%';
+      byId('valenceVal').textContent = (val > 0 ? '+' : '') + val + '%';
+      if (silent) {
+        moodLabel.textContent = 'Silent';
+        moodLabel.className = 'badge';
+      } else {
+        moodLabel.className = 'badge ok';
+        if (aro >= 50 && val >= 0) moodLabel.textContent = 'Joyful / Energetic';
+        else if (aro >= 50) moodLabel.textContent = 'Intense / Dramatic';
+        else if (val >= 0) moodLabel.textContent = 'Warm / Cozy';
+        else moodLabel.textContent = 'Mellow / Serene';
+        moodTrail.push({ val, aro });
+        if (moodTrail.length > maxMoodTrail) moodTrail.shift();
+      }
+
+      // Mic Signal & Calibration
+      const rawRms = Number(frame.rms || 0);
+      const smoothRms = Number(frame.srms || 0);
+      const minCfg = Math.max(1, Number(frame.min || 80));
+      const maxCfg = Math.max(minCfg + 1, Number(frame.max || 1500));
+      byId('rawRmsVal').textContent = Math.round(rawRms);
+      byId('smoothRmsVal').textContent = Math.round(smoothRms);
+      byId('minCfgVal').textContent = Math.round(frame.min || 0);
+      byId('maxCfgVal').textContent = Math.round(frame.max || 0);
+      byId('smoothCfgVal').textContent = Math.round(frame.sm || 0) + '%';
+
+      byId('rmsBar').style.width = rmsToLogPct(rawRms) + '%';
+      byId('smoothMark').style.left = rmsToLogPct(smoothRms) + '%';
+      byId('floorMark').style.left = rmsToLogPct(minCfg) + '%';
+      byId('refMark').style.left = rmsToLogPct(maxCfg) + '%';
+
+      snrBadge.className = 'badge';
+      if (silent || rawRms <= minCfg) {
+        snrBadge.textContent = 'Gated · Below floor';
+      } else {
+        const db = 20 * Math.log10(rawRms / minCfg);
+        snrBadge.textContent = `+${db.toFixed(1)} dB over floor`;
+        snrBadge.classList.add('ok');
+      }
+
+      // Append timeline sample
+      timeline.push({
+        bass: Number(frame.bass || 0),
+        mid: Number(frame.mid || 0),
+        treb: Number(frame.treb || 0),
+        lvl,
+        hits: silent ? 0 : hits,
+      });
+      if (timeline.length > maxTimeline) timeline.shift();
+
+      drawPhaseDial(frame);
+      drawSpectrum(frame);
+      drawTimeline();
+      drawMoodRadar(frame);
+    }
+
+    function connect() {
+      const url = new URL('/ws_chart', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(url);
+      socket.onopen = () => {
+        statusBadge.classList.add('live');
+        if (!paused) statusBadge.textContent = 'Live';
+        clearInterval(pollTimer);
+        pollTimer = setInterval(() => {
+          if (!paused && !document.hidden && socket.readyState === WebSocket.OPEN) {
+            socket.send('f');
+          }
+        }, 80);
+      };
+      socket.onmessage = ({ data }) => {
+        if (paused) return;
+        try {
+          const frame = JSON.parse(data);
+          if (!Array.isArray(frame.b)) return;
+          statusBadge.classList.add('live');
+          statusBadge.textContent = 'Live';
+          updateUi(frame);
+        } catch { /* ignore malformed frame */ }
+      };
+      socket.onclose = () => {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        statusBadge.classList.remove('live');
+        statusBadge.textContent = 'Reconnecting…';
+        setTimeout(connect, 2000);
+      };
+    }
+
+    window.addEventListener('resize', () => {
+      if (lastFrame) {
+        drawSpectrum(lastFrame);
+        drawTimeline();
+        drawMoodRadar(lastFrame);
+      }
+    });
+
+    // Initial blank render
+    drawPhaseDial(null);
+    drawSpectrum(null);
+    drawTimeline();
+    drawMoodRadar(null);
+    connect();
+  </script>
+</body>
+</html>

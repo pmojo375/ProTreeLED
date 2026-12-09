@@ -547,7 +547,10 @@
             <input id="labSpeed" data-key="Lab Speed" type="range" min="1" max="100" value="50">
           </section>
           <section data-modes="18,19,20,22,29,35,36,37,39" hidden>
-            <h2>Audio response</h2>
+            <div class="setting-line">
+              <h2>Audio response</h2>
+              <a href="/audio" style="color:var(--accent);font-size:.88rem;font-weight:600;">Full monitor →</a>
+            </div>
             <div class="hud" aria-label="Live music engine telemetry">
               <div class="hud-top">
                 <span class="hud-bpm" id="hudBpm">Listening…</span>
@@ -671,6 +674,7 @@
     </fieldset>
     <footer aria-label="Controller tools">
       <a href="/preview" target="_blank" rel="noopener">Live 3D Effect Preview</a>
+      <a href="/audio">Audio monitor</a>
       <a href="/mapping">Automatic 3D Mapping</a>
       <a href="/rings">Calibrate rings</a>
       <a href="/sides">Calibrate sides</a>

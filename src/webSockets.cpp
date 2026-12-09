@@ -682,11 +682,57 @@ void setupWebSockets() {
     } else if (type == WS_EVT_DATA) {
       noteChartPoll();
       if (client->queueIsFull()) return;
-      const AudioFrame frame = latestTelemetry();
+      const bool full = len > 0 && data[0] == 'f';
+      const AudioFrame frame = full ? latestAudioMonitor() : latestTelemetry();
       JsonDocument report;
-      report["rms"] = frame.rms;
-      JsonArray levels = report["bands"].to<JsonArray>();
-      for (float level : frame.bands) levels.add(lroundf(level * 100));
+      if (full) {
+        const auto audioCfg = RuntimeSettings::audio();
+        const int mode = RuntimeSettings::frame().mode;
+        report["mode"] = mode;
+        report["modeName"] = (mode >= 0 && mode < EffectModes::kCount)
+                                 ? EffectModes::descriptors[mode].name
+                                 : "Unknown";
+        report["rms"] = lroundf(frame.rms);
+        report["srms"] = lroundf(frame.smoothRms);
+        report["lvl"] = lroundf(frame.level * 100.f);
+        report["plvl"] = lroundf(frame.peakLevel * 100.f);
+        report["min"] = lroundf(audioCfg.minimum);
+        report["max"] = lroundf(audioCfg.maximum);
+        report["sm"] = lroundf(audioCfg.smoothing * 100.f);
+        report["bpm"] = lroundf(frame.bpm * 10.f) / 10.f;
+        report["beat"] = frame.beatNumber;
+        report["bph"] = lroundf(frame.beatPhase * 1000.f);
+        report["mph"] = lroundf(frame.measurePhase * 1000.f);
+        report["conf"] = lroundf(frame.beatConfidence * 100.f);
+        report["bass"] = lroundf(frame.bass * 100.f);
+        report["mid"] = lroundf(frame.mid * 100.f);
+        report["treb"] = lroundf(frame.treble * 100.f);
+        report["vb"] = lroundf(frame.vibeBass * 100.f);
+        report["vm"] = lroundf(frame.vibeMid * 100.f);
+        report["vt"] = lroundf(frame.vibeTreble * 100.f);
+        report["freq"] = lroundf(frame.dominantFreqHz);
+        report["bld"] = lroundf(frame.buildupProgress * 100.f);
+        report["drp"] = lroundf(frame.dropImpact * 100.f);
+        report["voc"] = lroundf(frame.vocalConfidence * 100.f);
+        report["vocOn"] = frame.vocalActive;
+        report["trnd"] = lroundf(frame.dynamicTrend * 100.f);
+        report["trn"] = lroundf(frame.transientStrength * 100.f);
+        report["aro"] = lroundf(frame.moodArousal * 100.f);
+        report["val"] = lroundf(frame.moodValence * 100.f);
+        report["sil"] = lroundf(frame.silenceSeconds * 10.f) / 10.f;
+        report["hits"] = frame.hits;
+        report["silent"] = frame.silent;
+        JsonArray bands = report["b"].to<JsonArray>();
+        JsonArray peaks = report["p"].to<JsonArray>();
+        for (int i = 0; i < FFT_BANDS; ++i) {
+          bands.add(lroundf(frame.bands[i] * 100.f));
+          peaks.add(lroundf(frame.bandPeaks[i] * 100.f));
+        }
+      } else {
+        report["rms"] = frame.rms;
+        JsonArray levels = report["bands"].to<JsonArray>();
+        for (float level : frame.bands) levels.add(lroundf(level * 100));
+      }
       String message;
       serializeJson(report, message);
       client->text(message);
@@ -696,6 +742,9 @@ void setupWebSockets() {
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/index.html", "text/html");
+  });
+  server.on("/audio", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(LittleFS, "/audio.html", "text/html");
   });
   server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/logs.html", "text/html");
