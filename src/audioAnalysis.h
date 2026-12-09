@@ -66,20 +66,44 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 // Fold double-time / half-time BPM harmonics into the natural musical range [65, 156].
 float normalizeTempoBpm(float bpm);
 
-// Smooths overall level/RMS, tracks peak holds, silence duration, and musical tempo clock.
+struct TempoUpdateResult {
+  bool beatTick = false;
+  bool downbeatTick = false;
+};
+
+// Smooths overall level/RMS, tracks peak holds, silence duration, and runs an
+// autocorrelation comb-filter tempo estimator + monotonic 1-2-3-4 PLL beat clock.
 class AudioFrameTracker {
  public:
   void update(AudioFrame& frame, float rawRms, float eqVolume, bool silent,
               float smoothing, float dtSeconds);
-  void updateTempo(AudioFrame& frame, float rawBpm, float rawConfidence,
-                   bool beatHit, bool downbeatHit, bool silent, float dtSeconds);
+  TempoUpdateResult updateTempo(AudioFrame& frame, bool beatOrKickHit,
+                                bool silent, float dtSeconds);
   void decayIdle(AudioFrame& frame, float rawRms, float dtSeconds);
   void reset();
 
  private:
+  static constexpr int kNoveltyLen = 128;  // ~4.1 seconds at 31.25 Hz (32ms hops)
+  static constexpr int kMinLag = 12;       // ~156 BPM
+  static constexpr int kMaxLag = 30;       // ~62.5 BPM
+  static constexpr int kMaxAcfLag = 62;    // Covers 2 * kMaxLag for harmonic reinforcement
+
   float levelHold = 0;
   float bandHold[FFT_BANDS] = {};
+  float prevBands[12] = {};
+  float novelty[kNoveltyLen] = {};
+  int noveltyHead = 0;
+  int noveltyCount = 0;
+  int acfCountdown = 0;
+  float noveltyMean = 0;
+  float prevNovelty = 0;
+  float rawBpmHistory[5] = {};
+  int rawBpmHead = 0;
+  int rawBpmCount = 0;
   float smoothBpm = 0;
+  float tempoConfidence = 0;
   float clockPhase = 0;
+  float phaseCos = 0;
+  float phaseSin = 0;
   uint8_t clockBeat = 1;
 };

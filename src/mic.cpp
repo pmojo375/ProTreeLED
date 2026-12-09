@@ -60,10 +60,9 @@ void setupFastLedProcessor() {
   configureEqualizer(RuntimeSettings::audio().smoothing);
 
   processor->onBeat([]() { recordHit(AudioHitBeat); });
-  // Register TempoAnalyzer (multi-onset hypothesis histogram + median filter)
-  // rather than Beat::getBPM(), which tracks raw 250ms+ inter-onset gaps (~200 BPM).
-  processor->onTempo([](float) {});
-  processor->onDownbeat([]() { recordHit(AudioHitDownbeat); });
+  // Tempo and 1-2-3-4 measure downbeat tracking are handled by AudioFrameTracker's
+  // 4-second spectral-flux autocorrelation + monotonic PLL beat clock instead of
+  // FastLED's TempoAnalyzer/Downbeat (whose 0.95/frame decay drops slow tempos).
   processor->onBackbeat([](fl::u8, float, float) { recordHit(AudioHitBackbeat); });
   processor->onKick([]() { recordHit(AudioHitKick); });
   processor->onSnare([]() { recordHit(AudioHitSnare); });
@@ -172,10 +171,11 @@ void captureAudio() {
     }
     tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
-    tracker.updateTempo(
-        workFrame, processor->getTempoBPM(), processor->getTempoConfidence(),
-        (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
-        (hopHits & AudioHitDownbeat) != 0, silent, dtSeconds);
+    const TempoUpdateResult tempo = tracker.updateTempo(
+        workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0, silent, dtSeconds);
+    if (!silent && tempo.downbeatTick) {
+      recordHit(AudioHitDownbeat);
+    }
   } else {
     latchedHits.store(0);
     uiHits.store(0);

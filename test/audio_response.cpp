@@ -77,15 +77,72 @@ int main() {
   assert(std::abs(normalizeTempoBpm(45.f) - 90.f) < 0.01f);
   assert(normalizeTempoBpm(0.f) == 0.f);
 
-  // Tempo tracker smooths folded BPM and advances 1-2-3-4 beat clock cleanly.
-  tracker.reset();
-  for (int n = 0; n < 40; ++n) {
-    tracker.updateTempo(frame, 200.f, 0.7f, n == 0, n == 0, false, 0.016f);
-  }
-  assert(std::abs(frame.bpm - 100.f) < 1.f);
-  assert(frame.beatNumber == 2);  // 40 * 16ms = 640ms > 1 beat at 100 BPM (600ms)
-  tracker.updateTempo(frame, 100.f, 0.7f, true, true, false, 0.016f);
-  assert(frame.beatNumber == 1);
+  // Autocorrelation comb-filter + monotonic PLL beat clock locks to 85 BPM (even with
+  // eighth-note offbeat pulses) and 124 BPM, advancing strictly 1 -> 2 -> 3 -> 4 -> 1.
+  auto runSyntheticSong = [&](float targetBpm, float eighthAmp, float phaseOffsetSec,
+                              bool verifyStrictMonotonic) {
+    tracker.reset();
+    AudioFrame song{};
+    const float dt = 0.032f;  // 512 samples @ 16 kHz
+    const float period = 60.f / targetBpm;
+    uint8_t prevBeat = 1;
+    int beatTransitions = 0;
+    int downbeats = 0;
+    int alignedKicks = 0;
+    int lateKicks = 0;
+    for (int hop = 0; hop < 340; ++hop) {  // ~10.9 seconds
+      const float t = hop * dt + phaseOffsetSec;
+      const float beatPos = std::fmod(t, period) / period;
+      const int beatIdx = int(std::floor(t / period)) & 3;
+      const float beatPulse = beatPos < 0.14f ? 1.f : std::exp(-beatPos * 7.f);
+      const float eighthPos = std::fmod(t + period * 0.5f, period) / period;
+      const float eighthPulse = eighthPos < 0.10f ? eighthAmp : 0.f;
+      const float downbeatBoost = beatIdx == 0 ? 1.0f : 0.72f;
+
+      for (int b = 0; b < FFT_BANDS; ++b) {
+        if (b < 4) song.bands[b] = std::min(1.f, beatPulse * downbeatBoost);
+        else if (b < 8) song.bands[b] = std::min(1.f, beatPulse * 0.55f + eighthPulse * 0.45f);
+        else song.bands[b] = std::min(1.f, eighthPulse);
+      }
+      song.bass = song.bands[1];
+      const bool kickHit = beatPos < 0.06f;
+      const TempoUpdateResult res = tracker.updateTempo(song, kickHit, false, dt);
+      if (hop > 240 && kickHit) {
+        ++lateKicks;
+        const float err = song.beatPhase >= 0.5f ? (1.f - song.beatPhase) : song.beatPhase;
+        if (err < 0.20f) ++alignedKicks;
+      }
+      if (res.beatTick) {
+        ++beatTransitions;
+        if (verifyStrictMonotonic) {
+          const uint8_t expected = uint8_t((prevBeat % 4) + 1);
+          assert(song.beatNumber == expected);
+        }
+        prevBeat = song.beatNumber;
+      }
+      if (res.downbeatTick) {
+        assert(song.beatNumber == 1);
+        ++downbeats;
+      }
+      assert(song.beatNumber >= 1 && song.beatNumber <= 4);
+      assert(song.beatPhase >= 0.f && song.beatPhase < 1.f);
+    }
+    assert(beatTransitions >= 10);
+    assert(downbeats >= 2);
+    assert(lateKicks > 0 && alignedKicks * 2 >= lateKicks);
+    assert(song.beatConfidence > 0.35f);
+    assert(std::abs(song.bpm - targetBpm) < 3.0f);
+    return song;
+  };
+
+  runSyntheticSong(74.f, 0.35f, 0.0f, true);
+  runSyntheticSong(85.f, 0.40f, 0.0f, true);
+  runSyntheticSong(124.f, 0.30f, 0.0f, true);
+  runSyntheticSong(142.f, 0.25f, 0.0f, true);
+  // Even when starting half a beat out of phase, PLL glides smoothly into phase lock
+  // while keeping the 1 -> 2 -> 3 -> 4 counter strictly monotonic.
+  const AudioFrame shifted = runSyntheticSong(108.f, 0.25f, 0.27f, true);
+  assert(std::abs(shifted.bpm - 108.f) < 3.0f);
 
   // Silence duration accumulates while quiet and resets immediately when audio returns.
   frame.silenceSeconds = 0.f;
