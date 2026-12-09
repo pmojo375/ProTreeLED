@@ -4,3 +4,5 @@
 void setupI2S();
 void captureAudio();
 AudioFrame latestAudio();
+AudioFrame latestTelemetry();
+void noteChartPoll();

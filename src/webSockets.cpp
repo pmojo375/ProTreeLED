@@ -4,11 +4,15 @@
 #include "reactorMix.h"
 #include "spatialRotation.h"
 #include "ringCalibration.h"
+#include "mic.h"
 #include <webSockets.h>
 #include <bitset>
 #include <atomic>
 #include <map>
 #include <vector>
+
+extern const char* bootResetReason();
+extern uint32_t ledTaskStackFree();
 
 // Create an AsyncWebServer object on port 80
 AsyncWebServer server(80);
@@ -90,22 +94,22 @@ void drawGroups() {
   }
 }
 
-// Function to broadcast log messages
+// Function to broadcast log messages (only called from async_tcp).
 void broadcastLog(String message) {
-  // Get current time in date time format
+  if (ws_logs.count() == 0) return;
+  if (!ws_logs.availableForWriteAll()) return;
   time_t now;
   struct tm timeinfo;
   time(&now);
   localtime_r(&now, &timeinfo);
   char timeString[30];
   strftime(timeString, sizeof(timeString), "%Y-%m-%d %H:%M:%S", &timeinfo);
-  // Send to log WebSocket clients
   String logMessage = timeString + String(" - ") + message;
   ws_logs.textAll(logMessage);
-  Serial.println(logMessage);  // Also print to Serial
 }
 
 void sendMessageToClients(const String &message) {
+  if (ws_control.count() == 0 || !ws_control.availableForWriteAll()) return;
   ws_control.textAll(message);
 }
 
@@ -142,10 +146,6 @@ const NumericControl numericControls[] = {
 };
 #undef NUMERIC_CONTROL
 
-void sendNumericControls(AsyncWebSocketClient* client) {
-  for (const auto& control : numericControls)
-    client->text(String("{\"type\":\"") + control.key + "\",\"value\":\"" + String(control.read()) + "\"}");
-}
 bool applyNumericControl(const String& key, const String& value) {
   for (const auto& control : numericControls) {
     if (key != control.key) continue;
@@ -193,78 +193,62 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
                              AsyncWebSocketClient *client, AwsEventType type,
                              void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
+    ws_control.cleanupClients(4);
     Serial.println("WebSocket client connected");
     const auto frameSettings = RuntimeSettings::frame();
     const auto audioSettings = RuntimeSettings::audio();
     const int mode = frameSettings.mode;
-    client->text("{\"type\":\"LED Count\",\"value\":" + String(NUM_LEDS) + "}");
-    client->text("{\"type\":\"Lab Engine\",\"value\":\"1\"}");
+    const EffectLook look = getEffectLook(mode);
+    JsonDocument doc;
+    doc["type"] = "State";
+    JsonObject v = doc["values"].to<JsonObject>();
+    v["LED Count"] = NUM_LEDS;
     for (const auto& setting : reactorMix) {
-      client->text(String("{\"type\":\"") + setting.key + "\",\"value\":" + setting.value.load() + "}");
+      v[setting.key] = setting.value.load();
     }
-    client->text("{\"type\":\"Lab Layers\",\"value\":\"" + String(labLayers.load()) + "\"}");
-    client->text("{\"type\":\"Lab Gain\",\"value\":\"" + String(labGain.load()) + "\"}");
-    client->text("{\"type\":\"Lab Decay\",\"value\":\"" + String(labDecay.load()) + "\"}");
-    client->text("{\"type\":\"Lab Speed\",\"value\":\"" + String(labSpeed.load()) + "\"}");
-    client->text("{\"type\":\"Mode\",\"value\":\"" + String(mode) +
-                         "\"}");
-    client->text("{\"type\":\"Increment gHue\",\"value\":\"" +
-                         String(inc_gHueState) + "\"}");
-    client->text("{\"type\":\"Palette\",\"value\":\"" +
-                         String(getPalette()) + "\"}");
-    client->text("{\"type\":\"Effect Background Color\",\"value\":\"" + CRGBToHex(effectBackgroundColor) + "\"}");
-    client->text("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
-    client->text("{\"type\":\"Color 1\",\"value\":\"" +
-                         CRGBToHex(color1) + "\"}");
-    client->text("{\"type\":\"Color 2\",\"value\":\"" +
-                         CRGBToHex(color2) + "\"}");
-    client->text("{\"type\":\"Color 3\",\"value\":\"" +
-                         CRGBToHex(color3) + "\"}");
-    client->text("{\"type\":\"Color 4\",\"value\":\"" +
-                         CRGBToHex(color4) + "\"}");
-    client->text("{\"type\":\"Segment Count\",\"value\":\"" + String(rotatingSegmentCount) + "\"}");
-    client->text("{\"type\":\"FPS Variability\",\"value\":\"" +
-                         String(frameSettings.fpsVariability) + "\"}");
-    client->text("{\"type\":\"Cool Like\",\"value\":\"" +
-                         String(coolLikeIncandescentEn) + "\"}");
-    client->text("{\"type\":\"Auto Bg\",\"value\":\"" +
-                         String(autoSelectBackgroundColor) + "\"}");
-    client->text("{\"type\":\"Brightness Audio\",\"value\":\"" +
-                         String(setBrightness) + "\"}");
-    client->text("{\"type\":\"Start Range\",\"value\":\"" +
-                         String(startRange) + "\"}");
-    client->text("{\"type\":\"End Range\",\"value\":\"" +
-                         String(endRange) + "\"}");
-    client->text("{\"type\":\"Tree Height\",\"value\":\"" +
-                         String((int)treeHeight) + "\"}");
-    client->text("{\"type\":\"Tree Taper Ratio\",\"value\":\"" +
-                         String((int)(treeTaperRatio * 100)) + "\"}");
-    client->text("{\"type\":\"Top Zone Height\",\"value\":\"" +
-                         String((int)(topZoneHeight * 100)) + "\"}");
-    client->text("{\"type\":\"Audio Min Amplitude\",\"value\":\"" +
-                         String((int)audioSettings.minimum) + "\"}");
-    client->text("{\"type\":\"Audio Max Amplitude\",\"value\":\"" +
-                         String((int)audioSettings.maximum) + "\"}");
-    client->text("{\"type\":\"Audio Smoothing\",\"value\":\"" +
-                         String((int)(audioSettings.smoothing * 100)) + "\"}");
-    client->text("{\"type\":\"Auto Brightness Enabled\",\"value\":\"" +
-                         String(autoBrightnessEnabled ? "true" : "false") + "\"}");
-    client->text("{\"type\":\"Auto Brightness Min Brightness\",\"value\":\"" +
-                         String(autoBrightnessMinBrightness) + "\"}");
-    client->text("{\"type\":\"Auto Brightness Max Brightness\",\"value\":\"" +
-                         String(autoBrightnessMaxBrightness) + "\"}");
-    client->text("{\"type\":\"Auto Brightness Min Amplitude\",\"value\":\"" +
-                         String((int)autoBrightnessMinAmplitude) + "\"}");
-    client->text("{\"type\":\"Auto Brightness Max Amplitude\",\"value\":\"" +
-                         String((int)autoBrightnessMaxAmplitude) + "\"}");
-    client->text("{\"type\":\"Global Mapping Rotation\",\"value\":\"" +
-                         String(getGlobalMappingRotation()) + "\"}");
-    client->text("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
-                         String(getModeBaseRotation(mode)) + "\"}");
-    client->text("{\"type\":\"Mode Rotation Speed\",\"value\":\"" +
-                         String(getModeRotationSpeed(mode)) + "\"}");
-    sendNumericControls(client);
-    sendEffectLook(mode, client);
+    v["Lab Layers"] = String(labLayers.load());
+    v["Lab Gain"] = String(labGain.load());
+    v["Lab Decay"] = String(labDecay.load());
+    v["Lab Speed"] = String(labSpeed.load());
+    v["Mode"] = String(mode);
+    v["Increment gHue"] = String(inc_gHueState);
+    v["Palette"] = String(getPalette());
+    v["Effect Background Color"] = CRGBToHex(effectBackgroundColor);
+    v["Effect Background Level"] = String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0);
+    v["Color 1"] = CRGBToHex(color1);
+    v["Color 2"] = CRGBToHex(color2);
+    v["Color 3"] = CRGBToHex(color3);
+    v["Color 4"] = CRGBToHex(color4);
+    v["Segment Count"] = String(rotatingSegmentCount);
+    v["FPS Variability"] = String(frameSettings.fpsVariability);
+    v["Cool Like"] = String(coolLikeIncandescentEn);
+    v["Auto Bg"] = String(autoSelectBackgroundColor);
+    v["Brightness Audio"] = String(setBrightness);
+    v["Start Range"] = String(startRange);
+    v["End Range"] = String(endRange);
+    v["Tree Height"] = String((int)treeHeight);
+    v["Tree Taper Ratio"] = String((int)(treeTaperRatio * 100));
+    v["Top Zone Height"] = String((int)(topZoneHeight * 100));
+    v["Audio Min Amplitude"] = String((int)audioSettings.minimum);
+    v["Audio Max Amplitude"] = String((int)audioSettings.maximum);
+    v["Audio Smoothing"] = String((int)(audioSettings.smoothing * 100));
+    v["Auto Brightness Enabled"] = autoBrightnessEnabled ? "true" : "false";
+    v["Auto Brightness Min Brightness"] = String(autoBrightnessMinBrightness);
+    v["Auto Brightness Max Brightness"] = String(autoBrightnessMaxBrightness);
+    v["Auto Brightness Min Amplitude"] = String((int)autoBrightnessMinAmplitude);
+    v["Auto Brightness Max Amplitude"] = String((int)autoBrightnessMaxAmplitude);
+    v["Global Mapping Rotation"] = String(getGlobalMappingRotation());
+    v["Mode Base Rotation"] = String(getModeBaseRotation(mode));
+    v["Mode Rotation Speed"] = String(getModeRotationSpeed(mode));
+    for (const auto& control : numericControls) {
+      v[control.key] = String(control.read());
+    }
+    for (const auto& control : lookControls) {
+      v[control.key] = String(control.read(look));
+    }
+    String message;
+    serializeJson(doc, message);
+    if (!client->queueIsFull()) client->text(message);
   } else if (type == WS_EVT_DISCONNECT) {
     partial.erase(client->id());
     Serial.println("WebSocket client disconnected");
@@ -273,6 +257,58 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     if (!readCommand(client->id(), *static_cast<AwsFrameInfo*>(arg), data, len, jsonDoc)) return;
 
     String type = jsonDoc["type"];    // Get the type of message
+
+    // Lightweight telemetry poll handled entirely on async_tcp (zero cross-task WS races).
+    if (type == "Poll") {
+      if (client->queueIsFull()) return;
+      const AudioFrame frame = latestTelemetry();
+      JsonDocument doc;
+      doc["type"] = "Audio Telemetry";
+      doc["rms"] = lroundf(frame.rms);
+      doc["bpm"] = lroundf(frame.bpm);
+      doc["beat"] = frame.beatNumber;
+      doc["conf"] = lroundf(frame.beatConfidence * 100.f);
+      doc["bass"] = lroundf(frame.bass * 100.f);
+      doc["mid"] = lroundf(frame.mid * 100.f);
+      doc["treble"] = lroundf(frame.treble * 100.f);
+      doc["buildup"] = lroundf(frame.buildupProgress * 100.f);
+      doc["vocal"] = lroundf(frame.vocalConfidence * 100.f);
+      doc["vocalOn"] = frame.vocalActive;
+      doc["trend"] = lroundf(frame.dynamicTrend * 100.f);
+      doc["arousal"] = lroundf(frame.moodArousal * 100.f);
+      doc["valence"] = lroundf(frame.moodValence * 100.f);
+      doc["hits"] = frame.hits;
+      doc["silent"] = frame.silent;
+      String message;
+      serializeJson(doc, message);
+      client->text(message);
+      return;
+    }
+
+    if (type == "Reactor Preset") {
+      JsonObject values = jsonDoc["values"].as<JsonObject>();
+      if (values.isNull()) return;
+      int next[ReactorControlCount] = {};
+      bool present[ReactorControlCount] = {};
+      for (int i = 0; i < ReactorControlCount; ++i) {
+        if (!values[reactorMix[i].key].isNull()) {
+          next[i] = values[reactorMix[i].key].as<int>();
+          present[i] = true;
+        }
+      }
+      saveReactorPreset(next, present);
+      JsonDocument reply;
+      reply["type"] = "State";
+      JsonObject out = reply["values"].to<JsonObject>();
+      for (int i = 0; i < ReactorControlCount; ++i) {
+        if (present[i]) out[reactorMix[i].key] = reactorMix[i].value.load();
+      }
+      String message;
+      serializeJson(reply, message);
+      sendMessageToClients(message);
+      return;
+    }
+
     String value = jsonDoc["value"];  // Get the value
     int mode = RuntimeSettings::frame().mode;
     const bool persist = jsonDoc["persist"].isNull() || jsonDoc["persist"].as<bool>();
@@ -497,6 +533,7 @@ void setupWebSockets() {
   ws_logs.onEvent([](AsyncWebSocket *server, AsyncWebSocketClient *client,
                      AwsEventType type, void *arg, uint8_t *data, size_t len) {
     if (type == WS_EVT_CONNECT) {
+      ws_logs.cleanupClients(4);
       Serial.println("Log WebSocket client connected");
     }
   });
@@ -515,6 +552,8 @@ void setupWebSockets() {
     doc["overBudget"] = metrics.overBudget;
     doc["freeHeap"] = ESP.getFreeHeap();
     doc["minFreeHeap"] = ESP.getMinFreeHeap();
+    doc["resetReason"] = bootResetReason();
+    doc["ledStackFree"] = ledTaskStackFree();
     String json;
     serializeJson(doc, json);
     auto* response = request->beginResponse(200, "application/json", json);
@@ -637,7 +676,20 @@ void setupWebSockets() {
   ws_chart.onEvent([](AsyncWebSocket *server, AsyncWebSocketClient *client,
                       AwsEventType type, void *arg, uint8_t *data, size_t len) {
     if (type == WS_EVT_CONNECT) {
+      ws_chart.cleanupClients(4);
+      noteChartPoll();
       Serial.println("Chart WebSocket client connected");
+    } else if (type == WS_EVT_DATA) {
+      noteChartPoll();
+      if (client->queueIsFull()) return;
+      const AudioFrame frame = latestTelemetry();
+      JsonDocument report;
+      report["rms"] = frame.rms;
+      JsonArray levels = report["bands"].to<JsonArray>();
+      for (float level : frame.bands) levels.add(lroundf(level * 100));
+      String message;
+      serializeJson(report, message);
+      client->text(message);
     }
   });
   server.addHandler(&ws_chart);

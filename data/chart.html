@@ -34,11 +34,18 @@
       document.getElementById('bands').append(bar);
       return bar;
     });
+    let pollTimer = null;
     function connect() {
       const url = new URL('/ws_chart', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(url);
-      socket.onopen = () => { statusText.textContent = 'Waiting for audio…'; };
+      socket.onopen = () => {
+        statusText.textContent = 'Waiting for audio…';
+        clearInterval(pollTimer);
+        pollTimer = setInterval(() => {
+          if (!document.hidden && socket.readyState === WebSocket.OPEN) socket.send('p');
+        }, 120);
+      };
       socket.onmessage = ({data}) => {
         const frame = JSON.parse(data);
         if (frame.bands?.length !== bars.length || !Number.isFinite(frame.rms)) return;
@@ -47,6 +54,8 @@
         bars.forEach((bar, i) => { bar.style.height = frame.bands[i] + '%'; });
       };
       socket.onclose = () => {
+        clearInterval(pollTimer);
+        pollTimer = null;
         statusText.textContent = 'Reconnecting…';
         rms.value = '—';
         bars.forEach(bar => { bar.style.height = '0'; });

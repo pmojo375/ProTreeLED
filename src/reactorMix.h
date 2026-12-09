@@ -30,3 +30,4 @@ struct ReactorSetting {
 };
 extern ReactorSetting reactorMix[ReactorControlCount];
 void saveReactorSetting(ReactorControl index, int value);
+void saveReactorPreset(const int* values, const bool* present);

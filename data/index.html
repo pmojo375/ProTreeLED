@@ -677,6 +677,7 @@
       <a href="/logs">Live logs</a>
       <a href="/chart">Microphone spectrum</a>
       <a href="/upload">Upload files</a>
+      <span id="bootInfo" class="hint"></span>
     </footer>
   </main>
   <script>
@@ -854,31 +855,93 @@
       byId('status').classList.add('online');
     }
 
+    let telemetryTimer = null;
+    async function refreshBootInfo() {
+      try {
+        const res = await fetch('/performance', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        if (!res.ok) return;
+        const d = await res.json();
+        const kb = Number.isFinite(d.freeHeap) ? Math.round(d.freeHeap / 1024) : '?';
+        const minKb = Number.isFinite(d.minFreeHeap) ? Math.round(d.minFreeHeap / 1024) : '?';
+        const reason = d.resetReason || 'Unknown';
+        byId('bootInfo').textContent = `Last boot: ${reason} · RAM ${kb} KB (min ${minKb} KB)`;
+      } catch { /* ignore */ }
+    }
+
+    function applyControlValue(type, value) {
+      if (type === 'LED Count' && Number.isInteger(Number(value)) && Number(value) > 0) {
+        byId('startRange').max = Number(value) - 1;
+        byId('endRange').max = Number(value);
+        return;
+      }
+      if (type === 'Mic RMS') {
+        const level = Number.parseFloat(value);
+        if (Number.isFinite(level)) {
+          byId('micRMSValue').textContent = level.toFixed(2);
+          byId('calibrationRms').textContent = Math.round(level);
+        }
+        return;
+      }
+      if (type === 'Reactor Layers') {
+        for (const box of controls.querySelectorAll('[data-reactor-bit]'))
+          box.checked = (Number(value) & Number(box.dataset.reactorBit)) !== 0;
+        return;
+      }
+      if (type === 'Lab Layers') {
+        document.querySelectorAll('[data-lab-bit]').forEach(c => c.checked = (Number(value) & Number(c.dataset.labBit)) !== 0);
+      }
+      const field = fields.get(type);
+      if (!field) return;
+      if (field.type === 'checkbox') {
+        field.checked = ['true', '1'].includes(String(value));
+      } else {
+        field.value = value;
+        displayValue(field);
+      }
+      if (type === 'Mode') {
+        clearTimeout(confirmationTimer);
+        byId('applyMode').disabled = false;
+        const label = field.selectedOptions[0]?.textContent || value;
+        byId('activeMode').textContent = 'Active: ' + label;
+        showMode(value);
+        activeMode = Number(value);
+        renderLocationSource();
+        refreshMapStatus();
+        markConnected();
+      }
+    }
+
     function connect() {
       const url = new URL('/ws_control', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(url);
-      socket.onopen = () => markConnected();
+      socket.onopen = () => {
+        markConnected();
+        refreshBootInfo();
+        clearInterval(telemetryTimer);
+        telemetryTimer = setInterval(() => {
+          if (!document.hidden && socket?.readyState === WebSocket.OPEN) {
+            socket.send('{"type":"Poll"}');
+          }
+        }, 180);
+      };
       socket.onmessage = ({ data }) => {
         let message;
         try { message = JSON.parse(data); } catch { return; }
         if (!message || typeof message !== 'object') return;
         const { type, value } = message;
-        if (type === 'LED Count' && Number.isInteger(Number(value)) && Number(value) > 0) {
-          byId('startRange').max = Number(value) - 1;
-          byId('endRange').max = Number(value);
-          return;
-        }
-        if (type === 'Mic RMS') {
-          const level = Number.parseFloat(value);
-          if (Number.isFinite(level)) {
-            byId('micRMSValue').textContent = level.toFixed(2);
-            byId('calibrationRms').textContent = Math.round(level);
+        if (type === 'State' && message.values && typeof message.values === 'object') {
+          for (const [k, v] of Object.entries(message.values)) {
+            if (k !== 'Mode') applyControlValue(k, v);
           }
+          if ('Mode' in message.values) applyControlValue('Mode', message.values.Mode);
           return;
         }
         if (type === 'Audio Telemetry') {
-          if (Number.isFinite(message.rms)) byId('calibrationRms').textContent = Math.round(message.rms);
+          if (Number.isFinite(message.rms)) {
+            byId('micRMSValue').textContent = Number(message.rms).toFixed(0);
+            byId('calibrationRms').textContent = Math.round(message.rms);
+          }
           const bpm = Number(message.bpm) || 0;
           const beat = Number(message.beat) || 1;
           const arousal = Number(message.arousal) || 0;
@@ -908,33 +971,11 @@
           setMeter('hudBuildBar', 'hudBuildVal', message.buildup);
           return;
         }
-        if (type === 'Reactor Layers') {
-          for (const box of controls.querySelectorAll('[data-reactor-bit]'))
-            box.checked = (Number(value) & Number(box.dataset.reactorBit)) !== 0;
-          return;
-        }
-        if(type === 'Lab Layers'){document.querySelectorAll('[data-lab-bit]').forEach(c=>c.checked=(Number(value)&Number(c.dataset.labBit))!==0);}
-        const field = fields.get(type);
-        if (!field) return;
-        if (field.type === 'checkbox') {
-          field.checked = ['true', '1'].includes(String(value));
-        } else {
-          field.value = value;
-          displayValue(field);
-        }
-        if (type === 'Mode') {
-          clearTimeout(confirmationTimer);
-          byId('applyMode').disabled = false;
-          const label = field.selectedOptions[0]?.textContent || value;
-          byId('activeMode').textContent = 'Active: ' + label;
-          showMode(value);
-          activeMode = Number(value);
-          renderLocationSource();
-          refreshMapStatus();
-          markConnected();
-        }
+        applyControlValue(type, value);
       };
       socket.onclose = () => {
+        clearInterval(telemetryTimer);
+        telemetryTimer = null;
         clearTimeout(confirmationTimer);
         byId('activeMode').textContent = 'Reading active mode…';
         for (const timer of rotationPreviewTimers.values()) clearTimeout(timer);
@@ -1178,7 +1219,9 @@
           const field = fields.get(k);
           if (field) { field.value = String(v); displayValue(field); }
         }
-        send(k, String(v));
+      }
+      if (!controls.disabled && socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'Reactor Preset', values: preset }));
       }
     });
 

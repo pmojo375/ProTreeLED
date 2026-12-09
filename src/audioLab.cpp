@@ -42,6 +42,28 @@ void saveReactorSetting(ReactorControl index, int value) {
   }
 }
 
+void saveReactorPreset(const int* values, const bool* present) {
+  bool anyChanged = false;
+  int clamped[ReactorControlCount] = {};
+  bool changed[ReactorControlCount] = {};
+  for (int i = 0; i < ReactorControlCount; ++i) {
+    if (!present[i]) continue;
+    clamped[i] = constrain(values[i], 0, reactorMix[i].maximum);
+    if (reactorMix[i].value.exchange(clamped[i]) != clamped[i]) {
+      changed[i] = true;
+      anyChanged = true;
+    }
+  }
+  if (!anyChanged) return;
+  Preferences prefs;
+  if (prefs.begin("reactor-mix", false)) {
+    for (int i = 0; i < ReactorControlCount; ++i) {
+      if (changed[i]) prefs.putInt(reactorMix[i].key, clamped[i]);
+    }
+    prefs.end();
+  }
+}
+
 namespace {
 constexpr float kTwoPi = 6.2831853f;
 enum Layer { Aurora = 1, Rings = 2, Treble = 4, Snare = 8, Hat = 16 };

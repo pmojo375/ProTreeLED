@@ -3,7 +3,7 @@
 
 constexpr int SAMPLE_RATE = 16000;
 constexpr int SAMPLES = 512;
-constexpr int HOP_SAMPLES = 256;
+constexpr int HOP_SAMPLES = 512;
 constexpr int FFT_BANDS = 16;
 
 enum AudioHit : uint16_t {

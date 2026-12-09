@@ -1,11 +1,9 @@
 #include "mic.h"
 #include "effectModes.h"
 #include "ledFunctions.h"
-#include "webSockets.h"
 #include <atomic>
 #include <driver/i2s.h>
 #include <math.h>
-#include <string.h>
 #include "fl/audio/audio_processor.h"
 #include "fl/audio/detector/equalizer.h"
 #include "fl/audio/input.h"
@@ -17,9 +15,9 @@ AudioFrame workFrame;
 AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint16_t> latchedHits{0};
-uint16_t telemetryHits = 0;
+std::atomic<uint16_t> uiHits{0};
+std::atomic<uint32_t> lastChartPollMs{0};
 uint16_t hopHits = 0;
-int32_t ringWindow[SAMPLES] = {};
 float latestDropImpact = 0.f;
 float latestTransient = 0.f;
 bool latestVocalActive = false;
@@ -28,7 +26,7 @@ bool ready = false;
 
 void recordHit(uint16_t bit) {
   latchedHits.fetch_or(bit);
-  telemetryHits |= bit;
+  uiHits.fetch_or(bit);
   hopHits |= bit;
 }
 
@@ -98,32 +96,42 @@ AudioFrame latestAudio() {
   return snapshot;
 }
 
+AudioFrame latestTelemetry() {
+  portENTER_CRITICAL(&audioLock);
+  AudioFrame snapshot = published;
+  portEXIT_CRITICAL(&audioLock);
+  snapshot.hits = uiHits.exchange(0);
+  return snapshot;
+}
+
+void noteChartPoll() {
+  const uint32_t now = millis();
+  lastChartPollMs.store(now ? now : 1);
+}
+
 void captureAudio() {
   if (!ready) {
     delay(10);
     return;
   }
-  static int32_t hop[HOP_SAMPLES];
+  static int32_t words[SAMPLES];
   static fl::i16 pcm[SAMPLES];
   size_t bytes = 0;
-  esp_err_t err = i2s_read(I2S_NUM_0, hop, sizeof(hop), &bytes, pdMS_TO_TICKS(30));
-  unsigned count = err == ESP_OK ? bytes / sizeof(hop[0]) : 0;
-  if (count > HOP_SAMPLES) count = HOP_SAMPLES;
-  if (count > 0) {
-    memmove(ringWindow, ringWindow + count, (SAMPLES - count) * sizeof(ringWindow[0]));
-    memcpy(ringWindow + (SAMPLES - count), hop, count * sizeof(ringWindow[0]));
-  }
+  esp_err_t err = i2s_read(I2S_NUM_0, words, sizeof(words), &bytes, pdMS_TO_TICKS(45));
+  unsigned count = err == ESP_OK ? bytes / sizeof(words[0]) : 0;
+  if (count > SAMPLES) count = SAMPLES;
   const float dtSeconds = count > 0 ? float(count) / float(SAMPLE_RATE)
-                                    : float(HOP_SAMPLES) / float(SAMPLE_RATE);
+                                    : float(SAMPLES) / float(SAMPLE_RATE);
 
   const int selected = RuntimeSettings::frame().mode;
   const auto settings = RuntimeSettings::audio();
-  const bool chartOpen = ws_chart.count() > 0;
+  const uint32_t chartStamp = lastChartPollMs.load();
+  const bool chartOpen = chartStamp != 0 && uint32_t(millis() - chartStamp) < 2500;
   const bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
   const PreparedPcm prepared = prepareDetectorSamples(
-      ringWindow, pcm, SAMPLES, settings.minimum, settings.maximum);
+      words, pcm, count, settings.minimum, settings.maximum);
 
-  if (needEngine && processor) {
+  if (needEngine && processor && count == SAMPLES) {
     if (fabsf(settings.smoothing - appliedSmoothing) > 0.005f) {
       configureEqualizer(settings.smoothing);
     }
@@ -147,18 +155,18 @@ void captureAudio() {
     workFrame.dominantFreqHz = silent ? 0.f : processor->getEqDominantFreqHz();
     workFrame.buildupProgress = silent ? 0.f : processor->getBuildupProgress();
     workFrame.dropImpact = silent ? 0.f : latestDropImpact;
-    latestDropImpact *= 0.92f;
+    latestDropImpact *= 0.90f;
     workFrame.vocalConfidence = silent ? 0.f : processor->getVocalConfidence();
     workFrame.vocalActive = !silent && latestVocalActive;
     workFrame.dynamicTrend = silent ? 0.f : processor->getDynamicTrend();
     workFrame.transientStrength = silent ? 0.f : fmaxf(latestTransient, processor->getTransientStrength());
-    latestTransient *= 0.80f;
+    latestTransient *= 0.78f;
     workFrame.moodArousal = silent ? 0.f : processor->getMoodArousal();
     workFrame.moodValence = silent ? 0.f : processor->getMoodValence();
     workFrame.silent = silent;
     if (silent) {
       latchedHits.store(0);
-      telemetryHits = 0;
+      uiHits.store(0);
       hopHits = 0;
       latestVocalActive = false;
     }
@@ -170,7 +178,7 @@ void captureAudio() {
         (hopHits & AudioHitDownbeat) != 0, silent, dtSeconds);
   } else {
     latchedHits.store(0);
-    telemetryHits = 0;
+    uiHits.store(0);
     hopHits = 0;
     latestDropImpact = 0.f;
     latestTransient = 0.f;
@@ -181,50 +189,6 @@ void captureAudio() {
   portENTER_CRITICAL(&audioLock);
   published = workFrame;
   portEXIT_CRITICAL(&audioLock);
-
-  const uint32_t nowMs = millis();
-  static uint32_t lastTelemetry = 0;
-  if (ws_control.count() && EffectModes::usesAudio(selected) && nowMs - lastTelemetry >= 120) {
-    lastTelemetry = nowMs;
-    JsonDocument doc;
-    doc["type"] = "Audio Telemetry";
-    doc["rms"] = lroundf(workFrame.rms);
-    doc["bpm"] = lroundf(workFrame.bpm);
-    doc["beat"] = workFrame.beatNumber;
-    doc["conf"] = lroundf(workFrame.beatConfidence * 100.f);
-    doc["bass"] = lroundf(workFrame.bass * 100.f);
-    doc["mid"] = lroundf(workFrame.mid * 100.f);
-    doc["treble"] = lroundf(workFrame.treble * 100.f);
-    doc["buildup"] = lroundf(workFrame.buildupProgress * 100.f);
-    doc["vocal"] = lroundf(workFrame.vocalConfidence * 100.f);
-    doc["vocalOn"] = workFrame.vocalActive;
-    doc["trend"] = lroundf(workFrame.dynamicTrend * 100.f);
-    doc["arousal"] = lroundf(workFrame.moodArousal * 100.f);
-    doc["valence"] = lroundf(workFrame.moodValence * 100.f);
-    doc["hits"] = telemetryHits;
-    doc["silent"] = workFrame.silent;
-    telemetryHits = 0;
-    String message;
-    serializeJson(doc, message);
-    sendMessageToClients(message);
-  }
-
-  static uint32_t lastReport = 0;
-  if (nowMs - lastReport >= 250) {
-    lastReport = nowMs;
-    if (ws_control.count()) {
-      sendMessageToClients("{\"type\":\"Mic RMS\",\"value\":" + String(workFrame.rms) + "}");
-    }
-    if (chartOpen) {
-      JsonDocument report;
-      report["rms"] = workFrame.rms;
-      JsonArray levels = report["bands"].to<JsonArray>();
-      for (float level : workFrame.bands) levels.add(lroundf(level * 100));
-      String message;
-      serializeJson(report, message);
-      ws_chart.textAll(message);
-    }
-  }
 }
 
 void setupI2S() {

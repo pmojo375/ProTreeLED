@@ -2,6 +2,7 @@
 #include "spatialMap.h"
 #include "audioLab.h"
 #include "ringCalibration.h"
+#include <esp_system.h>
 #include <math.h>
 #include <Arduino.h>
 #include <wifi_config.h>
@@ -17,6 +18,28 @@
 #include <freertos/FreeRTOS.h>
 
 TaskHandle_t ledTaskHandle;
+
+// Give loopTask (FastLED audio engine + OTA) a 16 KB stack instead of the 8 KB default.
+size_t getArduinoLoopTaskStackSize(void) { return 16384; }
+
+const char* bootResetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:  return "Power-On";
+    case ESP_RST_SW:       return "Software";
+    case ESP_RST_PANIC:    return "Panic";
+    case ESP_RST_INT_WDT:  return "Interrupt WDT";
+    case ESP_RST_TASK_WDT: return "Task WDT";
+    case ESP_RST_WDT:      return "Watchdog";
+    case ESP_RST_BROWNOUT: return "Brownout";
+    case ESP_RST_DEEPSLEEP:return "Deep Sleep";
+    case ESP_RST_EXT:      return "Reset Pin";
+    default:               return "Unknown";
+  }
+}
+
+uint32_t ledTaskStackFree() {
+  return ledTaskHandle ? uint32_t(uxTaskGetStackHighWaterMark(ledTaskHandle)) : 0;
+}
 
 // LED rendering runs on the application core.
 void ledControlTask(void *parameter) {
@@ -66,6 +89,7 @@ void setup() {
 
   // Delay the start of the program to allow the serial monitor to connect
   delay(1000);
+  Serial.printf("Boot reset reason: %s\n", bootResetReason());
 
   FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS)
       .setCorrection(TypicalLEDStrip);
@@ -95,18 +119,18 @@ void setup() {
 
   // Initialize time
   configTime(-18000, 3600, "pool.ntp.org");
-  
+
   // Keep LED rendering off the WiFi/protocomm core.
   xTaskCreatePinnedToCore(
     ledControlTask,        // Task function
     "LEDControlTask",      // Task name
-    10000,                 // Stack size (bytes)
+    12288,                 // Stack size (bytes)
     NULL,                  // Parameter to pass
     1,                     // Task priority (0-25, higher = higher priority)
     &ledTaskHandle,        // Task handle
     1                      // Core ID (1 = app core)
   );
-  
+
   Serial.println("LED Control Task created on Core 1");
   Serial.flush();
 }
@@ -114,7 +138,4 @@ void setup() {
 void loop() {
   captureAudio();
   handleOTA();
-  ws_control.cleanupClients();
-  ws_logs.cleanupClients();
-  ws_chart.cleanupClients();
 }
