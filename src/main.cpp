@@ -120,7 +120,9 @@ void setup() {
   // Initialize time
   configTime(-18000, 3600, "pool.ntp.org");
 
-  // Keep LED rendering off the WiFi/protocomm core.
+  // Keep LED rendering on Core 1 and run audio capture on Core 0 at priority 2
+  // (strictly below Wi-Fi=23, sys_evt=20, lwIP=18, and AsyncTCP=3 so networking
+  // always preempts audio, while blocking i2s_read yields cleanly to IDLE0).
   xTaskCreatePinnedToCore(
     ledControlTask,        // Task function
     "LEDControlTask",      // Task name
@@ -131,11 +133,25 @@ void setup() {
     1                      // Core ID (1 = app core)
   );
 
-  Serial.println("LED Control Task created on Core 1");
+  xTaskCreatePinnedToCore(
+    [](void*) {
+      for (;;) {
+        captureAudio();
+      }
+    },
+    "AudioCaptureTask",
+    12288,
+    NULL,
+    2,
+    NULL,
+    0
+  );
+
+  Serial.println("LED Control Task (Core 1) and Audio Capture Task (Core 0) created");
   Serial.flush();
 }
 
 void loop() {
-  captureAudio();
   handleOTA();
+  delay(5);
 }

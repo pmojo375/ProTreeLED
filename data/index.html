@@ -591,16 +591,22 @@
               <input type="range" id="shockwaveSensitivity" data-key="Shockwave Sensitivity" min="0" max="100" step="1" value="35">
               <p class="hint">Lower for stronger bass hits and fewer waves. Zero disables new waves; 100 is most sensitive.</p>
             </div>
-            <p>Live microphone RMS <span id="calibrationRms">—</span></p>
+            <p>Live microphone RMS <span id="calibrationRms">—</span> <span id="autoGainReadout" style="color:var(--muted);font-size:.86rem;"></span></p>
             <div>
-              <div class="setting-line"><label for="audioMinAmplitude">Noise floor (RMS)</label></div>
-              <input type="number" inputmode="numeric" required id="audioMinAmplitude" data-key="Audio Min Amplitude" min="0" max="1000000" step="1" value="80">
-              <p class="hint">Set just above the microphone RMS in a quiet room. Saved across reboots.</p>
+              <label class="toggle"><input type="checkbox" id="audioAutoGain" data-key="Audio Auto Gain" checked> Auto gain (adaptive noise floor &amp; loud reference)</label>
+              <p class="hint">Automatically learns quiet-room noise and protects against clipping on loud songs. Uncheck to enter manual values below.</p>
             </div>
-            <div>
-              <div class="setting-line"><label for="audioMaxAmplitude">Music reference (RMS)</label></div>
-              <input type="number" inputmode="numeric" required id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="1" max="8388607" step="1" value="1500">
-              <p class="hint">Use the RMS of a loud passage. Saved across reboots; FastLED auto-normalizes each band.</p>
+            <div id="manualAudioCal">
+              <div>
+                <div class="setting-line"><label for="audioMinAmplitude">Manual noise floor (RMS)</label></div>
+                <input type="number" inputmode="numeric" required id="audioMinAmplitude" data-key="Audio Min Amplitude" min="0" max="1000000" step="1" value="80">
+                <p class="hint">Used when Auto gain is off. Set just above RMS in a quiet room. Saved across reboots.</p>
+              </div>
+              <div>
+                <div class="setting-line"><label for="audioMaxAmplitude">Manual music reference (RMS)</label></div>
+                <input type="number" inputmode="numeric" required id="audioMaxAmplitude" data-key="Audio Max Amplitude" min="1" max="8388607" step="1" value="1500">
+                <p class="hint">Used when Auto gain is off. Set to the RMS of a loud passage. Saved across reboots.</p>
+              </div>
             </div>
             <div>
               <div class="setting-line"><label for="audioSmoothing">Release smoothing (%)</label><span class="setting-value" id="audioSmoothingValue">70</span></div>
@@ -918,6 +924,9 @@
         field.value = value;
         displayValue(field);
       }
+      if (type === 'Audio Auto Gain') {
+        syncAutoGainUi();
+      }
       if (type === 'Mode') {
         clearTimeout(confirmationTimer);
         byId('applyMode').disabled = false;
@@ -931,12 +940,22 @@
       }
     }
 
+    function syncAutoGainUi() {
+      const autoOn = byId('audioAutoGain')?.checked ?? true;
+      const box = byId('manualAudioCal');
+      if (box) box.style.opacity = autoOn ? '0.52' : '1';
+      byId('audioMinAmplitude').disabled = autoOn;
+      byId('audioMaxAmplitude').disabled = autoOn;
+    }
+    syncAutoGainUi();
+
     function connect() {
       const url = new URL('/ws_control', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(url);
       socket.onopen = () => {
         markConnected();
+        syncAutoGainUi();
         refreshBootInfo();
         clearInterval(telemetryTimer);
         telemetryTimer = setInterval(() => {
@@ -962,6 +981,11 @@
             byId('micRMSValue').textContent = Number(message.rms).toFixed(0);
             byId('calibrationRms').textContent = Math.round(message.rms);
           }
+          const agReadout = byId('autoGainReadout');
+          if (agReadout && Number.isFinite(message.floor) && Number.isFinite(message.ref)) {
+            const tag = message.ag ? 'Auto' : 'Manual';
+            agReadout.textContent = `(${tag} floor ${Math.round(message.floor)} · ref ${Math.round(message.ref)})`;
+          }
           const bpm = Number(message.bpm) || 0;
           const beat = Number(message.beat) || 1;
           const locked = Boolean(message.locked);
@@ -978,7 +1002,7 @@
           hudLockBtn.textContent = locked ? 'Locked (Auto)' : 'Auto BPM';
           const hits = Number(message.hits) || 0;
           const setPill = (id, on) => byId(id).classList.toggle('hot', on);
-          setPill('pillBeat', (hits & (1 | 128)) !== 0);
+          setPill('pillBeat', (hits & (1 | 128 | 4096)) !== 0);
           setPill('pillKick', (hits & (2 | 16)) !== 0);
           setPill('pillSnare', (hits & (4 | 32 | 512 | 1024)) !== 0);
           setPill('pillHat', (hits & (8 | 64)) !== 0);
@@ -1159,6 +1183,7 @@
       }
       if (!key) return;
       if (target.type === 'checkbox') {
+        if (target.id === 'audioAutoGain') syncAutoGainUi();
         send(key, String(target.checked));
       } else if (target.id === 'audioMinAmplitude' || target.id === 'audioMaxAmplitude') {
         const floor = byId('audioMinAmplitude');

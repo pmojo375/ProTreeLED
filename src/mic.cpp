@@ -3,6 +3,7 @@
 #include "ledFunctions.h"
 #include <atomic>
 #include <driver/i2s.h>
+#include <esp_timer.h>
 #include <math.h>
 #include "fl/audio/audio_processor.h"
 #include "fl/audio/detector/equalizer.h"
@@ -11,6 +12,7 @@
 namespace {
 fl::shared_ptr<fl::audio::Processor> processor;
 AudioFrameTracker tracker;
+AudioAutoGain autoGain;
 AudioFrame workFrame;
 AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
@@ -21,6 +23,7 @@ std::atomic<uint32_t> lastChartPollMs{0};
 std::atomic<uint32_t> pendingTapMs{0};
 std::atomic<int> pendingScale{0};       // -1 = half, +1 = double
 std::atomic<int> pendingLockState{-1};  // -1 = none, 0 = unlock, 1 = lock
+uint64_t lastCaptureUs = 0;
 uint16_t hopHits = 0;
 float latestDropImpact = 0.f;
 float latestTransient = 0.f;
@@ -145,7 +148,7 @@ void requestTempoLock(bool locked) {
 
 void captureAudio() {
   if (!ready) {
-    delay(10);
+    vTaskDelay(pdMS_TO_TICKS(10));
     return;
   }
   applyPendingTempoCommands();
@@ -155,16 +158,42 @@ void captureAudio() {
   esp_err_t err = i2s_read(I2S_NUM_0, words, sizeof(words), &bytes, pdMS_TO_TICKS(45));
   unsigned count = err == ESP_OK ? bytes / sizeof(words[0]) : 0;
   if (count > SAMPLES) count = SAMPLES;
-  const float dtSeconds = count > 0 ? float(count) / float(SAMPLE_RATE)
+  if (err != ESP_OK || count == 0) {
+    // Guarantee Core 0 IDLE task always runs even if I2S encounters an error.
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+
+  // Measure real wall-clock elapsed time so tapped/locked BPM stays crystal-accurate
+  // and never drifts if Wi-Fi or OS scheduling slightly delays a hop.
+  const uint64_t nowUs = uint64_t(esp_timer_get_time());
+  const float nominalDt = count > 0 ? float(count) / float(SAMPLE_RATE)
                                     : float(SAMPLES) / float(SAMPLE_RATE);
+  float dtSeconds = nominalDt;
+  if (lastCaptureUs != 0 && nowUs > lastCaptureUs) {
+    dtSeconds = float(nowUs - lastCaptureUs) * 1e-6f;
+    if (dtSeconds < 0.008f) dtSeconds = 0.008f;
+    if (dtSeconds > 0.12f) dtSeconds = 0.12f;
+  }
+  lastCaptureUs = nowUs;
 
   const int selected = RuntimeSettings::frame().mode;
   const auto settings = RuntimeSettings::audio();
   const uint32_t chartStamp = lastChartPollMs.load();
   const bool chartOpen = chartStamp != 0 && uint32_t(millis() - chartStamp) < 2500;
   const bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
+
+  const RawAudioStats rawStats = measureRawAudioStats(words, count);
+  const AutoGainResult ag = autoGain.update(
+      rawStats.rms, rawStats.peakAbs, dtSeconds,
+      settings.autoGain, settings.minimum, settings.maximum);
+  const float pcmFloor = ag.autoActive
+                             ? (ag.silent ? ag.floor * 1.16f : ag.floor * 0.90f)
+                             : ag.floor;
   const PreparedPcm prepared = prepareDetectorSamples(
-      words, pcm, count, settings.minimum, settings.maximum);
+      words, pcm, count, pcmFloor, ag.reference);
+  workFrame.activeFloor = ag.floor;
+  workFrame.activeReference = ag.reference;
+  workFrame.autoGainActive = ag.autoActive;
 
   if (needEngine && processor && count == SAMPLES) {
     if (fabsf(settings.smoothing - appliedSmoothing) > 0.005f) {
@@ -172,7 +201,7 @@ void captureAudio() {
     }
     hopHits = 0;
     processor->update(fl::audio::Sample(fl::span<const fl::i16>(pcm, SAMPLES), millis()));
-    const bool silent = prepared.silent || processor->getEqIsSilence();
+    const bool silent = ag.silent || prepared.silent || processor->getEqIsSilence();
     for (int b = 0; b < FFT_BANDS; ++b) {
       float v = processor->getEqBin(b);
       if (silent && v < 0.002f) v = 0.f;
@@ -223,7 +252,7 @@ void captureAudio() {
         }
       }
     }
-    tracker.update(workFrame, prepared.rms, processor->getEqVolume(),
+    tracker.update(workFrame, rawStats.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
     const TempoUpdateResult tempo = tracker.updateTempo(
         workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
@@ -240,7 +269,7 @@ void captureAudio() {
     latestDropImpact = 0.f;
     latestTransient = 0.f;
     latestVocalActive = false;
-    tracker.decayIdle(workFrame, prepared.rms, dtSeconds);
+    tracker.decayIdle(workFrame, rawStats.rms, dtSeconds);
   }
 
   portENTER_CRITICAL(&audioLock);
@@ -257,7 +286,7 @@ void setupI2S() {
   config.channel_format = I2S_CHANNEL_FMT_ONLY_RIGHT;
   config.communication_format = I2S_COMM_FORMAT_STAND_I2S;
   config.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
-  config.dma_buf_count = 4;
+  config.dma_buf_count = 8;
   config.dma_buf_len = 256;
 
   i2s_pin_config_t pins = {};

@@ -232,6 +232,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     v["Audio Min Amplitude"] = String((int)audioSettings.minimum);
     v["Audio Max Amplitude"] = String((int)audioSettings.maximum);
     v["Audio Smoothing"] = String((int)(audioSettings.smoothing * 100));
+    v["Audio Auto Gain"] = audioSettings.autoGain ? "true" : "false";
     v["Auto Brightness Enabled"] = autoBrightnessEnabled ? "true" : "false";
     v["Auto Brightness Min Brightness"] = String(autoBrightnessMinBrightness);
     v["Auto Brightness Max Brightness"] = String(autoBrightnessMaxBrightness);
@@ -285,6 +286,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       doc["hits"] = frame.hits;
       doc["silent"] = frame.silent;
       doc["locked"] = frame.tempoLocked;
+      doc["floor"] = lroundf(frame.activeFloor);
+      doc["ref"] = lroundf(frame.activeReference);
+      doc["ag"] = frame.autoGainActive;
       String message;
       serializeJson(doc, message);
       client->text(message);
@@ -491,6 +495,8 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       RuntimeSettings::setAudioMaximum(value.toFloat());
     } else if (type == "Audio Smoothing") {
       RuntimeSettings::setAudioSmoothing(value.toFloat() / 100.0f);
+    } else if (type == "Audio Auto Gain") {
+      RuntimeSettings::setAudioAutoGain(value == "true" || value == "1");
     } else if (type == "Auto Brightness Enabled") {
       if (value == "true") {
         autoBrightnessEnabled = true;
@@ -763,8 +769,9 @@ void setupWebSockets() {
         report["srms"] = lroundf(frame.smoothRms);
         report["lvl"] = lroundf(frame.level * 100.f);
         report["plvl"] = lroundf(frame.peakLevel * 100.f);
-        report["min"] = lroundf(audioCfg.minimum);
-        report["max"] = lroundf(audioCfg.maximum);
+        report["min"] = lroundf(frame.activeFloor);
+        report["max"] = lroundf(frame.activeReference);
+        report["ag"] = frame.autoGainActive;
         report["sm"] = lroundf(audioCfg.smoothing * 100.f);
         report["bpm"] = lroundf(frame.bpm * 10.f) / 10.f;
         report["beat"] = frame.beatNumber;

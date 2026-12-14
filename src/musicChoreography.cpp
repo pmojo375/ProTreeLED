@@ -92,13 +92,22 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
       phaseInitialized = true;
     } else {
       // Advance nominally at exact tempo, then smoothly pull onto audio.beatPhase / measurePhase.
-      beatPhase = wrapUnit(beatPhase + dt * beatsPerSec);
-      measurePhase = wrapUnit(measurePhase + dt * beatsPerSec * 0.25f);
-      const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync) * bpmSync;
-      beatPhase = wrapUnit(beatPhase + circleDelta(audio.beatPhase, beatPhase) * pull);
-      measurePhase = wrapUnit(measurePhase + circleDelta(audio.measurePhase, measurePhase) * pull);
+      // On a sudden Beat-1 phase jump (e.g. manual Tap Tempo), snap immediately.
+      const bool phaseJump = (audio.hits & AudioHitDownbeat) != 0 &&
+                             fabsf(circleDelta(audio.measurePhase, measurePhase)) > 0.14f;
+      if (phaseJump) {
+        beatPhase = Animation::clamp01(audio.beatPhase);
+        measurePhase = Animation::clamp01(audio.measurePhase);
+      } else {
+        beatPhase = wrapUnit(beatPhase + dt * beatsPerSec);
+        measurePhase = wrapUnit(measurePhase + dt * beatsPerSec * 0.25f);
+        const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync) * bpmSync;
+        beatPhase = wrapUnit(beatPhase + circleDelta(audio.beatPhase, beatPhase) * pull);
+        measurePhase = wrapUnit(measurePhase + circleDelta(audio.measurePhase, measurePhase) * pull);
+      }
 
       // Orbit angle tracks measurePhase cleanly (respecting spinDir reversals on phrase boundaries).
+      const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync) * bpmSync;
       const float targetOrbit = wrapUnit(spinDir > 0.f ? measurePhase : (1.f - measurePhase));
       const float curOrbitNorm = wrapUnit(orbitAngle / kTwoPi);
       const float nextOrbitNorm = wrapUnit(
