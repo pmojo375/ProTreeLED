@@ -407,7 +407,7 @@
             <div class="stat-box"><div class="stat-label">Active Floor</div><div class="stat-val mono" id="minCfgVal">—</div></div>
             <div class="stat-box"><div class="stat-label">Active Ref</div><div class="stat-val mono" id="maxCfgVal">—</div></div>
             <div class="stat-box"><div class="stat-label">Smoothing</div><div class="stat-val mono" id="smoothCfgVal">—</div></div>
-            <div class="stat-box"><div class="stat-label">Poll Rate</div><div class="stat-val mono" id="rateVal">— Hz</div></div>
+            <div class="stat-box"><div class="stat-label">Audio Loop</div><div class="stat-val mono" id="rateVal">— Hz</div></div>
           </div>
         </section>
       </div>
@@ -804,12 +804,15 @@
       lastFrame = frame;
       const now = performance.now();
 
-      // Poll rate tracker
+      // Audio loop rate / hardware CPU time (falls back to UI poll rate on older firmware)
       frameTimes.push(now);
       while (frameTimes.length > 2 && now - frameTimes[0] > 2000) frameTimes.shift();
-      if (frameTimes.length >= 2) {
+      if (Number.isFinite(frame.hop) && frame.hop > 0) {
+        const cpuStr = Number.isFinite(frame.cpu) ? ` · ${Number(frame.cpu).toFixed(1)} ms` : '';
+        byId('rateVal').textContent = `${Number(frame.hop).toFixed(1)} Hz${cpuStr}`;
+      } else if (frameTimes.length >= 2) {
         const hz = ((frameTimes.length - 1) * 1000) / Math.max(1, frameTimes[frameTimes.length - 1] - frameTimes[0]);
-        byId('rateVal').textContent = hz.toFixed(1) + ' Hz';
+        byId('rateVal').textContent = hz.toFixed(1) + ' Hz UI';
       }
 
       modeBadge.textContent = `Mode ${frame.mode ?? '—'} · ${frame.modeName || ''}`;

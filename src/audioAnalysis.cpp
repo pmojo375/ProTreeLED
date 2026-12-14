@@ -102,7 +102,7 @@ AutoGainResult AudioAutoGain::update(float rms, float peakAbs, float dtSeconds,
   if (!initialized) {
     // Seed floor conservatively so booting while loud music is already playing doesn't
     // mistake the music for room noise, while quiet rooms lock immediately.
-    floorEst = fmaxf(5.f, fminf(safeRms, fmaxf(manualFloor, 120.f)));
+    floorEst = fmaxf(5.f, fminf(safeRms, 120.f));
     refEst = fmaxf(fmaxf(floorEst * 5.f, 250.f), safeRms * 1.15f);
     for (int i = 0; i < kSubWindows; ++i) {
       subMin[i] = floorEst;
@@ -167,12 +167,13 @@ AutoGainResult AudioAutoGain::update(float rms, float peakAbs, float dtSeconds,
   const bool silent = !gateOpen;
 
   // Program-loudness reference tracker + instantaneous peak-headroom guard.
-  // Keeping peakAbs * (4096 / ref) <= 26000 avoids int16 hard clipping into square waves.
-  const float peakGuardRef = safePeak * (4096.f / 26000.f);
+  // Slower 0.75s attack lets single 80 ms kicks pass un-squashed while still tracking loudness,
+  // and 31000 cap engages only when true int16 hard clipping is imminent.
+  const float peakGuardRef = safePeak * (4096.f / 31000.f);
   const float targetRef = fmaxf(safeRms * 1.15f, peakGuardRef);
   if (!silent) {
     if (targetRef > refEst) {
-      refEst = Animation::approach(refEst, targetRef, Animation::smoothingTimeConstant(dt, 0.22f));
+      refEst = Animation::approach(refEst, targetRef, Animation::smoothingTimeConstant(dt, 0.75f));
     } else if (safeRms > effectiveFloor * 1.6f) {
       refEst = Animation::approach(refEst, targetRef, Animation::smoothingTimeConstant(dt, 10.0f));
     }
@@ -191,6 +192,7 @@ void AudioFrameTracker::reset() {
   levelHold = 0;
   for (float& h : bandHold) h = 0;
   rawScale = 1.f;
+  for (float& s : bandScale) s = 0.f;
   for (float& l : prevLog) l = 0;
   for (float& l : prevLog2) l = 0;
   for (float& n : novelty) n = 0;
@@ -209,6 +211,7 @@ void AudioFrameTracker::reset() {
   tempoConfidence = 0;
   tempoLocked = false;
   tapCount = 0;
+  tapBeat = 1;
   tapBeatPending = false;
   tapDownbeatPending = false;
   clockPhase = 0;
@@ -235,6 +238,7 @@ void AudioFrameTracker::tapTempo(uint32_t nowMs) {
   if (freshSequence) {
     tapCount = 1;
     tapTimes[0] = nowMs;
+    tapBeat = 1;
     clockBeat = 1;
   } else {
     if (tapCount < 6) {
@@ -243,7 +247,8 @@ void AudioFrameTracker::tapTempo(uint32_t nowMs) {
       for (int i = 1; i < 6; ++i) tapTimes[i - 1] = tapTimes[i];
       tapTimes[5] = nowMs;
     }
-    clockBeat = uint8_t((clockBeat % 4) + 1);
+    tapBeat = uint8_t((tapBeat % 4) + 1);
+    clockBeat = tapBeat;
   }
   // Align beat phase immediately onto the tap & queue an instant beat pulse on the tree.
   clockPhase = 0.f;
@@ -284,6 +289,7 @@ void AudioFrameTracker::setTempoLocked(bool locked) {
   }
   if (!locked) {
     tapCount = 0;
+    tapBeat = 1;
   }
 }
 
@@ -315,9 +321,9 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
     }
     const float fHalf = scanFourier[bestHalfIdx];
     const float lagPeak = 60.f * scanHopRate / float(peakBpm);
-    const float aPeak = interpAcf(lagPeak);
-    const float aHalf = interpAcf(lagPeak * 2.f);
-    if (fHalf > 0.18f && aHalf > aPeak * 1.04f) {
+    const float aPeak = fmaxf(0.f, interpAcf(lagPeak));
+    const float aHalf = fmaxf(0.f, interpAcf(lagPeak * 2.f));
+    if (fHalf > 0.14f && aHalf > aPeak * 1.04f) {
       for (int d = -2; d <= 2; ++d) {
         const int hi = bestHalfIdx + d;
         const int di = rawPeakIdx + d * 2;
@@ -325,20 +331,20 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
         const float f2 = (di >= 0 && di < kTempoBins) ? scanFourier[di] : scanFourier[rawPeakIdx];
         const float hb = float(kMinBpm + hi);
         const float hl = 60.f * scanHopRate / hb;
-        const float ha1 = interpAcf(hl);
-        const float ha2 = interpAcf(hl * 2.f);
-        const float ha3 = interpAcf(hl * 3.f);
+        const float ha1 = fmaxf(0.f, interpAcf(hl));
+        const float ha2 = fmaxf(0.f, interpAcf(hl * 2.f));
+        const float ha3 = fmaxf(0.f, interpAcf(hl * 3.f));
         const float hCombA = ha1 + (ha1 > 0.f ? (0.45f * fminf(ha2, ha1 * 1.25f) +
                                                  0.25f * fminf(ha3, ha1 * 1.25f))
                                               : 0.f);
         const float hOct = log2f(hb / 104.f);
         const float hPrior = expf(-0.5f * (hOct / 0.72f) * (hOct / 0.72f));
-        const float boosted = sqrtf(fmaxf(0.f, (scanFourier[hi] + 0.65f * f2) * hCombA)) * hPrior;
+        const float boosted = (scanFourier[hi] + 0.65f * f2) * hCombA * hPrior;
         if (boosted > scanHybrid[hi]) scanHybrid[hi] = boosted;
       }
       for (int d = -5; d <= 5; ++d) {
         const int di = rawPeakIdx + d;
-        if (di >= 0 && di < kTempoBins) scanHybrid[di] *= 0.42f;
+        if (di >= 0 && di < kTempoBins) scanHybrid[di] *= 0.18f;
       }
     }
   }
@@ -372,16 +378,27 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
       peakIdx = i;
     }
   }
-  const float scanBg = nonHarmonicMean(scanHybrid, peakIdx);
-  const float scanConf = (peak > 1e-5f && scanBg > 1e-6f)
-                             ? Animation::clamp01((peak / scanBg - 1.40f) / 2.15f)
-                             : 0.f;
+  const float scanBg = fmaxf(nonHarmonicMean(scanHybrid, peakIdx), 1e-6f);
+  const float peakRatio = peak / scanBg;
+  const float bestLag = 60.f * scanHopRate / float(kMinBpm + peakIdx);
+  const float bestAcf = fmaxf(0.f, interpAcf(bestLag));
+  const float bestAcf2 = fmaxf(0.f, interpAcf(bestLag * 2.f));
+  const float periodicStrength = fmaxf(bestAcf, bestAcf2 * 0.85f);
+  const float bestFourier = scanFourier[peakIdx];
 
-  // Leaky belief integration (~3.2s memory) rides smoothly through drum fills & vocal breaks.
-  const float tau = smoothBpm <= 0.f ? 1.6f : 3.2f;
+  const float snrConf = Animation::clamp01((peakRatio - 3.5f) / 14.0f);
+  const float acfConf = Animation::clamp01((periodicStrength - 0.12f) / 0.32f);
+  const float fConf = Animation::clamp01((bestFourier - 0.09f) / 0.22f);
+  const float absGate = Animation::clamp01((periodicStrength - 0.11f) / 0.09f) *
+                        Animation::clamp01((bestFourier - 0.085f) / 0.065f);
+  const float scanConf = Animation::clamp01(
+      snrConf * absGate * (0.35f + 0.65f * (0.55f * acfConf + 0.45f * fConf)));
+
+  // Leaky belief integration (~3.0s memory) rides smoothly through drum fills & vocal breaks.
+  const float tau = smoothBpm <= 0.f ? 1.4f : 3.0f;
   const float alpha = Animation::smoothingTimeConstant(dtScan, tau);
   for (int i = 0; i < kTempoBins; ++i) {
-    const float norm = (peak > 1e-5f) ? (scanHybrid[i] / peak) * scanConf : 0.f;
+    const float norm = (peak > 1e-6f) ? (scanHybrid[i] / peak) * scanConf : 0.f;
     tempoBelief[i] = Animation::approach(tempoBelief[i], norm, alpha);
   }
 
@@ -398,18 +415,17 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
       bestIdx = i;
     }
   }
-  const float beliefBg = nonHarmonicMean(tempoBelief, bestIdx);
+  const float beliefBg = fmaxf(nonHarmonicMean(tempoBelief, bestIdx), 1e-6f);
   const float rawBest = tempoBelief[bestIdx];
-  const float beliefConf = (rawBest > 1e-4f && beliefBg > 1e-5f)
-                               ? Animation::clamp01((rawBest / beliefBg - 1.50f) / 2.35f)
-                               : 0.f;
+  const float beliefSnr = Animation::clamp01((rawBest / beliefBg - 2.2f) / 7.5f);
+  const float beliefConf = Animation::clamp01(rawBest * (0.25f + 0.75f * beliefSnr));
 
   if (tempoLocked) {
     tempoConfidence = fmaxf(tempoConfidence, 0.85f);
     return;
   }
 
-  tempoConfidence = Animation::approach(tempoConfidence, beliefConf, 0.25f);
+  tempoConfidence = Animation::approach(tempoConfidence, beliefConf, 0.28f);
   if (beliefConf <= 0.15f) return;
 
   // Parabolic interpolation on un-hysteresed belief bins for ~0.1 BPM precision.
@@ -471,6 +487,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     if (frame.silenceSeconds > 3.5f) {
       noveltyCount = 0;
       scanPhase = 0;
+      for (float& s : bandScale) s = 0.f;
       for (float& n : novelty) n = 0.f;
       for (float& l : prevLog) l = 0.f;
       for (float& l : prevLog2) l = 0.f;
@@ -492,40 +509,50 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     return result;
   }
 
-  // 1. Genre-agnostic Raw-FFT Multi-Band SuperFlux (decoupled from visual EQ smoothing).
+  // 1. Genre-agnostic Raw-FFT Per-Band Whitened Spectral Flux (immune to 1/f tilt & cross-band muting).
   const float* src = rawBands ? rawBands : frame.bands;
   float frameMean = 0.f;
+  int activeBins = 0;
   for (int b = 0; b < FFT_BANDS; ++b) {
-    frameMean += fmaxf(0.f, src[b]);
+    if (src[b] > 0.f) {
+      frameMean += src[b];
+      ++activeBins;
+    }
   }
-  frameMean /= float(FFT_BANDS);
+  frameMean = activeBins > 0 ? (frameMean / float(activeBins)) : 0.f;
   if (noveltyCount == 0 && frameMean > 1e-4f) {
     rawScale = frameMean;
+    for (int b = 0; b < FFT_BANDS; ++b) {
+      bandScale[b] = fmaxf(src[b], frameMean * 0.22f);
+    }
   } else {
     const float scaleTau = frameMean > rawScale ? 2.5f : 4.5f;
     rawScale = fmaxf(1e-4f, Animation::approach(
         rawScale, fmaxf(1e-4f, frameMean), Animation::smoothingTimeConstant(dt, scaleTau)));
+    const float bAlphaUp = Animation::smoothingTimeConstant(dt, 2.2f);
+    const float bAlphaDn = Animation::smoothingTimeConstant(dt, 4.0f);
+    for (int b = 0; b < FFT_BANDS; ++b) {
+      const float v = fmaxf(0.f, src[b]);
+      bandScale[b] = Animation::approach(bandScale[b], v, v > bandScale[b] ? bAlphaUp : bAlphaDn);
+    }
   }
 
   float curLog[FFT_BANDS];
-  const float invScale = 2.5f / rawScale;
+  const float minRef = fmaxf(1e-4f, rawScale * 0.22f);
   for (int b = 0; b < FFT_BANDS; ++b) {
-    curLog[b] = logf(1.f + fmaxf(0.f, src[b]) * invScale);
+    const float refScale = fmaxf(bandScale[b], minRef);
+    curLog[b] = logf(1.f + 3.0f * fmaxf(0.f, src[b]) / refScale);
   }
 
   float flux = 0.f;
   float bassFlux = 0.f;
   if (noveltyCount > 0) {
     for (int b = 0; b < FFT_BANDS; ++b) {
-      // SuperFlux 3-bin max filter + 2-hop reverb floor rejects singing vibrato & room tail.
-      float ref = prevLog[b];
-      if (b > 0 && prevLog[b - 1] > ref) ref = prevLog[b - 1];
-      if (b + 1 < FFT_BANDS && prevLog[b + 1] > ref) ref = prevLog[b + 1];
-      const float tailRef = prevLog2[b] * 0.90f;
-      if (tailRef > ref) ref = tailRef;
+      // Same-band reverb-tail comparison avoids louder low bands muting mid/treble onsets.
+      const float ref = fmaxf(prevLog[b], prevLog2[b] * 0.88f);
       const float diff = curLog[b] - ref;
       if (diff > 0.f) {
-        const float weight = b < 4 ? 1.70f : (b < 10 ? 1.05f : (b < 14 ? 0.45f : 0.12f));
+        const float weight = b < 4 ? 1.75f : (b < 10 ? 1.10f : (b < 14 ? 0.45f : 0.15f));
         flux += diff * weight;
         if (b < 5) bassFlux += diff;
       }
@@ -536,10 +563,10 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     prevLog[b] = curLog[b];
   }
 
-  noveltyMean = Animation::approach(noveltyMean, flux, Animation::smoothingTimeConstant(dt, 0.75f));
-  const float rawNov = fmaxf(0.f, flux - 0.45f * noveltyMean);
+  noveltyMean = Animation::approach(noveltyMean, flux, Animation::smoothingTimeConstant(dt, 0.70f));
+  const float rawNov = fmaxf(0.f, flux - 0.85f * noveltyMean);
   // Soft compression prevents a single clap or mic knock from swamping 8s of rhythm.
-  const float nov = rawNov / (1.f + 0.12f * rawNov);
+  const float nov = rawNov / (1.f + 0.15f * rawNov);
 
   static_assert((kNoveltyLen & (kNoveltyLen - 1)) == 0, "kNoveltyLen must be power of two");
   constexpr int kNoveltyMask = kNoveltyLen - 1;
@@ -547,7 +574,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
   noveltyHead = (noveltyHead + 1) & kNoveltyMask;
   if (noveltyCount < kNoveltyLen) ++noveltyCount;
 
-  // 2. Hybrid Fourier Tempogram x Multi-Harmonic Autocorrelation (spread over 4 hops).
+  // 2. Hybrid Fourier Tempogram x Zero-Mean Multi-Harmonic Autocorrelation (spread over 4 hops).
   if (noveltyCount >= 96 && !tempoLocked) {
     const int n = noveltyCount;
     constexpr float kTwoPi = 6.283185307f;
@@ -555,19 +582,25 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     if (scanPhase == 0) {
       scanHopRate = hopRate;
       for (float& a : acfBuf) a = 0.f;
-      // 3-tap [0.25, 0.5, 0.25] smoothing before ACF eliminates half-integer lag splitting.
+      // 3-tap [0.25, 0.5, 0.25] smoothing + mean subtraction eliminates pedestal & half-integer lag split.
       float sNov[kNoveltyLen];
+      float sMean = 0.f;
       for (int k = 0; k < n; ++k) {
         const float c = novelty[(noveltyHead - 1 - k) & kNoveltyMask];
         const float l = k > 0 ? novelty[(noveltyHead - k) & kNoveltyMask] : c;
         const float r = (k + 1 < n) ? novelty[(noveltyHead - 2 - k) & kNoveltyMask] : c;
         sNov[k] = 0.25f * l + 0.50f * c + 0.25f * r;
+        sMean += sNov[k];
       }
-      float acf0 = 0.f;
-      for (int k = 0; k < n; ++k) acf0 += sNov[k] * sNov[k];
-      acf0 /= float(n);
-      if (acf0 > 1e-6f) {
-        const float invAcf0 = 1.f / acf0;
+      sMean /= float(n);
+      float var0 = 0.f;
+      for (int k = 0; k < n; ++k) {
+        sNov[k] -= sMean;
+        var0 += sNov[k] * sNov[k];
+      }
+      var0 /= float(n);
+      if (var0 > 1e-6f) {
+        const float invVar0 = 1.f / var0;
         for (int lag = 10; lag <= kMaxAcfLag; ++lag) {
           if (lag >= n - 8) break;
           float sum = 0.f;
@@ -575,10 +608,10 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
           for (int k = 0; k < pairs; ++k) {
             sum += sNov[k] * sNov[k + lag];
           }
-          acfBuf[lag] = (sum / float(pairs)) * invAcf0;
+          acfBuf[lag] = (sum / float(pairs)) * invVar0;
         }
       }
-      acfBuf[0] = acf0;
+      acfBuf[0] = var0;
     }
 
     auto interpAcf = [&](float lag) -> float {
@@ -629,14 +662,14 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
           wRe = nwRe;
           wIm = nwIm;
         }
-        const float fourier = sqrtf(accRe * accRe + accIm * accIm) * invWinSum;
+        const float fourier = fminf(1.f, sqrtf(accRe * accRe + accIm * accIm) * invWinSum);
         scanFourier[idx] = fourier;
 
         // Multi-harmonic autocorrelation (2x reinforces 4/4, 3x reinforces 3/4 & 6/8).
         const float lag = 60.f * scanHopRate / bpm;
-        const float a1 = interpAcf(lag);
-        const float a2 = interpAcf(lag * 2.f);
-        const float a3 = interpAcf(lag * 3.f);
+        const float a1 = fmaxf(0.f, interpAcf(lag));
+        const float a2 = fmaxf(0.f, interpAcf(lag * 2.f));
+        const float a3 = fmaxf(0.f, interpAcf(lag * 3.f));
         float combA = a1;
         if (a1 > 0.f) {
           combA += 0.45f * fminf(a2, a1 * 1.25f) + 0.25f * fminf(a3, a1 * 1.25f);
@@ -645,7 +678,8 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
         // Gentle perceptual prior centered at 104 BPM (wide sigma = 0.72 octaves).
         const float octDiff = log2f(bpm / 104.f);
         const float prior = expf(-0.5f * (octDiff / 0.72f) * (octDiff / 0.72f));
-        scanHybrid[idx] = sqrtf(fmaxf(0.f, fourier * combA)) * prior;
+        // Linear product preserves crisp peak-to-floor SNR without sqrt compression.
+        scanHybrid[idx] = fourier * combA * prior;
       }
     } else {
       for (int idx = startBin; idx < endBin; ++idx) {
@@ -803,6 +837,7 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   }
   noveltyCount = 0;
   scanPhase = 0;
+  for (float& s : bandScale) s = 0.f;
   for (float& l : prevLog) l = 0.f;
   for (float& l : prevLog2) l = 0.f;
   clockPhase = 0.f;
