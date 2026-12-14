@@ -385,24 +385,27 @@
         <section class="card">
           <div class="card-head">
             <h2>Microphone Signal &amp; Calibration</h2>
-            <span class="badge" id="snrBadge">— dB</span>
+            <div style="display:flex;gap:.45rem;align-items:center;">
+              <span class="badge ok" id="autoGainBadge">Auto Gain</span>
+              <span class="badge" id="snrBadge">— dB</span>
+            </div>
           </div>
           <div class="rms-track" aria-label="Logarithmic microphone RMS against noise floor and reference">
             <div class="rms-fill" id="rmsBar"></div>
-            <div class="rms-marker floor" id="floorMark" title="Saved noise floor"></div>
-            <div class="rms-marker ref" id="refMark" title="Saved music reference"></div>
+            <div class="rms-marker floor" id="floorMark" title="Active noise floor"></div>
+            <div class="rms-marker ref" id="refMark" title="Active music reference"></div>
             <div class="rms-smooth" id="smoothMark" title="Smoothed RMS"></div>
           </div>
           <div class="legend">
-            <span><i class="dot" style="background:#f28b79"></i>Noise floor</span>
-            <span><i class="dot" style="background:#f4c978"></i>Music reference</span>
+            <span><i class="dot" style="background:#f28b79"></i>Active floor</span>
+            <span><i class="dot" style="background:#f4c978"></i>Active reference</span>
             <span><i class="dot" style="background:#ffffff"></i>Smoothed RMS</span>
           </div>
           <div class="cal-grid">
             <div class="stat-box"><div class="stat-label">Raw RMS</div><div class="stat-val mono" id="rawRmsVal">—</div></div>
             <div class="stat-box"><div class="stat-label">Smooth RMS</div><div class="stat-val mono" id="smoothRmsVal">—</div></div>
-            <div class="stat-box"><div class="stat-label">Noise Floor</div><div class="stat-val mono" id="minCfgVal">—</div></div>
-            <div class="stat-box"><div class="stat-label">Music Ref</div><div class="stat-val mono" id="maxCfgVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Active Floor</div><div class="stat-val mono" id="minCfgVal">—</div></div>
+            <div class="stat-box"><div class="stat-label">Active Ref</div><div class="stat-val mono" id="maxCfgVal">—</div></div>
             <div class="stat-box"><div class="stat-label">Smoothing</div><div class="stat-val mono" id="smoothCfgVal">—</div></div>
             <div class="stat-box"><div class="stat-label">Poll Rate</div><div class="stat-val mono" id="rateVal">— Hz</div></div>
           </div>
@@ -948,6 +951,13 @@
       byId('smoothMark').style.left = rmsToLogPct(smoothRms) + '%';
       byId('floorMark').style.left = rmsToLogPct(minCfg) + '%';
       byId('refMark').style.left = rmsToLogPct(maxCfg) + '%';
+
+      const autoGainBadge = byId('autoGainBadge');
+      if (autoGainBadge) {
+        const agOn = frame.ag !== false;
+        autoGainBadge.textContent = agOn ? 'Auto Gain' : 'Manual Gain';
+        autoGainBadge.className = 'badge' + (agOn ? ' ok' : '');
+      }
 
       snrBadge.className = 'badge';
       if (silent || rawRms <= minCfg) {

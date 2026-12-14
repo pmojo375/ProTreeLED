@@ -16,7 +16,7 @@ namespace RuntimeSettings {
 namespace {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Frame frameSettings{0, 30, 0, 255};
-Audio audioSettings{80.f, 1500.f, .7f};
+Audio audioSettings{80.f, 1500.f, .7f, true};
 int bound(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 float boundFloat(float v, float lo, float hi) { return fminf(hi, fmaxf(lo, v)); }
 
@@ -25,6 +25,19 @@ void persistAudioFloat(const char* key, float value) {
   Preferences prefs;
   if (prefs.begin("audio-cfg", false)) {
     prefs.putFloat(key, value);
+    prefs.end();
+  }
+#else
+  (void)key;
+  (void)value;
+#endif
+}
+
+void persistAudioBool(const char* key, bool value) {
+#ifndef TREE_SETTINGS_HOST_TEST
+  Preferences prefs;
+  if (prefs.begin("audio-cfg", false)) {
+    prefs.putBool(key, value);
     prefs.end();
   }
 #else
@@ -52,11 +65,13 @@ void loadAudioSettings() {
   const float minVal = boundFloat(prefs.getFloat("min", 80.f), 0.f, 1000000.f);
   const float maxVal = boundFloat(prefs.getFloat("max", 1500.f), 1.f, 8388607.f);
   const float smoothVal = boundFloat(prefs.getFloat("smooth", .7f), 0.f, 1.f);
+  const bool autoGainVal = prefs.getBool("autoGain", true);
   prefs.end();
   portENTER_CRITICAL(&lock);
   audioSettings.minimum = minVal;
   audioSettings.maximum = maxVal;
   audioSettings.smoothing = smoothVal;
+  audioSettings.autoGain = autoGainVal;
   portEXIT_CRITICAL(&lock);
 #endif
 }
@@ -96,5 +111,12 @@ void setAudioSmoothing(float value) {
   if (audioSettings.smoothing != next) { audioSettings.smoothing = next; changed = true; }
   portEXIT_CRITICAL(&lock);
   if (changed) persistAudioFloat("smooth", next);
+}
+void setAudioAutoGain(bool enabled) {
+  bool changed = false;
+  portENTER_CRITICAL(&lock);
+  if (audioSettings.autoGain != enabled) { audioSettings.autoGain = enabled; changed = true; }
+  portEXIT_CRITICAL(&lock);
+  if (changed) persistAudioBool("autoGain", enabled);
 }
 }

@@ -48,17 +48,35 @@ struct AudioFrame {
   float moodArousal = 0;           // 0..1 calm -> high energy
   float moodValence = 0;           // -1..+1 mellow/minor -> joyful/bright
   float silenceSeconds = 0;        // Seconds of continuous silence below noise floor
+  float activeFloor = 80.f;        // Active noise-floor RMS gate (auto or manual)
+  float activeReference = 1500.f;  // Active music reference RMS (auto or manual)
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool vocalActive = false;        // Hysteresis-gated singing indicator
   bool tempoLocked = false;        // True when BPM is manually locked or tapped
+  bool autoGainActive = true;      // True when automatic noise-floor & reference gain is enabled
   bool silent = true;              // True when gated below room noise floor / silent
   uint16_t hits = 0;               // Latched AudioHit bitmask for this render frame
+};
+
+struct RawAudioStats {
+  float rms = 0;                   // Raw AC RMS in signed 24-bit microphone units
+  float peakAbs = 0;               // Max absolute AC sample in signed 24-bit units
 };
 
 struct PreparedPcm {
   float rms = 0;                   // Raw AC RMS in signed 24-bit microphone units
   bool silent = true;              // True when count == 0 or rms <= floor
 };
+
+struct AutoGainResult {
+  float floor = 80.f;              // Effective noise floor RMS gate
+  float reference = 1500.f;        // Effective music reference RMS
+  bool silent = true;              // Hysteresis-gated silence flag
+  bool autoActive = true;          // True when automatic tracking is active
+};
+
+// Measure DC-removed AC RMS and peak absolute sample of signed left-aligned 24-bit I2S words.
+RawAudioStats measureRawAudioStats(const int32_t* words, unsigned count);
 
 // DC-remove, noise-floor gate, and scale signed left-aligned 24-bit I2S words
 // into int16 PCM with headroom for FastLED's audio::Processor.
@@ -67,6 +85,34 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 
 // Fold double-time / half-time BPM harmonics into the natural musical range [60, 160].
 float normalizeTempoBpm(float bpm);
+
+// Adaptive noise-floor & program-loudness reference tracker.
+// Uses minimum-statistics + modulation gating so steady room noise (AC/fan) is learned
+// without creeping up during continuous loud music, while fast-attack / music-only-release
+// reference tracking prevents int16 clipping at any speaker volume.
+class AudioAutoGain {
+ public:
+  AutoGainResult update(float rms, float peakAbs, float dtSeconds,
+                        bool enabled, float manualFloor, float manualRef);
+  void reset();
+
+ private:
+  static constexpr int kSubWindows = 4;  // 4 x 1.5s = 6.0s sliding window
+
+  bool initialized = false;
+  bool gateOpen = false;
+  float warmupSec = 0.f;
+  float floorEst = 50.f;
+  float refEst = 1500.f;
+
+  float subMin[kSubWindows] = {};
+  float subMax[kSubWindows] = {};
+  int subFilled = 0;
+  int subIdx = 0;
+  float curSubMin = 0.f;
+  float curSubMax = 0.f;
+  float subElapsed = 0.f;
+};
 
 struct TempoUpdateResult {
   bool beatTick = false;
@@ -118,6 +164,7 @@ class AudioFrameTracker {
   float scanHybrid[kTempoBins] = {};
   float tempoBelief[kTempoBins] = {};
   int scanPhase = 0;
+  float avgHopDt = 0.032f;
   float scanHopRate = 31.25f;
   float smoothBpm = 0;
   float tempoConfidence = 0;
@@ -126,6 +173,8 @@ class AudioFrameTracker {
   bool tempoLocked = false;
   uint32_t tapTimes[6] = {};
   int tapCount = 0;
+  bool tapBeatPending = false;
+  bool tapDownbeatPending = false;
 
   // Strictly monotonic 1-2-3-4 circular-vector PLL beat clock
   float clockPhase = 0;

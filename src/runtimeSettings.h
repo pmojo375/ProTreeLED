@@ -12,6 +12,7 @@ struct Audio {
   float minimum;
   float maximum;
   float smoothing;
+  bool autoGain;
 };
 
 Frame frame();
@@ -24,4 +25,5 @@ void setBrightness(int value);
 void setAudioMinimum(float value);
 void setAudioMaximum(float value);
 void setAudioSmoothing(float value);
+void setAudioAutoGain(bool enabled);
 }
