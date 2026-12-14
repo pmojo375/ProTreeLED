@@ -129,7 +129,27 @@ int main() {
   assert(last.section == SectionBuildup);
   assert(last.baseDuck < 0.70f);
 
-  // Downbeat after buildup triggers Drop climax -> full base release & expanding drop wave.
+  // Sustained multi-bar buildup across downbeats must NOT fire a premature drop!
+  for (int bar = 0; bar < 2; ++bar) {
+    AudioFrame audio{};
+    audio.silent = false;
+    audio.bpm = 124.f;
+    audio.beatConfidence = 0.90f;
+    audio.level = 0.75f;
+    audio.moodArousal = 0.78f;
+    audio.buildupProgress = 0.85f;
+    audio.hits = AudioHitDownbeat | AudioHitBeatClock;
+    last = choreo.update(audio, dt, params);
+    assert(!last.dropCue);
+    assert(last.section == SectionBuildup);
+    assert(last.baseDuck < 0.70f);
+    for (int hop = 0; hop < 60; ++hop) {
+      audio.hits = 0;
+      last = choreo.update(audio, dt, params);
+    }
+  }
+
+  // Downbeat when buildup actually releases triggers Drop climax -> full base release & expanding drop wave.
   {
     AudioFrame audio{};
     audio.silent = false;
@@ -142,6 +162,7 @@ int main() {
     last = choreo.update(audio, dt, params);
     assert(last.dropCue && last.section == SectionDrop && last.baseDuck >= 0.99f);
     assert(last.dropWave < 0.05f);
+    assert(last.buildupEnv < 0.01f);
   }
 
   // 4. Spin direction flips cleanly on 2-bar boundaries (never mid-bar).

@@ -487,7 +487,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
 
   const int configuredStyle = reactor ? reactorMix[ReactorStyle].value.load() : StyleStageShow;
   const float contrast = reactorMix[ReactorContrast].value.load() * 0.01f;
-  const float bpmSync = reactor ? (reactorMix[ReactorBpmSync].value.load() * 0.01f) : 0.25f;
+  const float bpmSync = selected == 35 ? 0.25f : (reactorMix[ReactorBpmSync].value.load() * 0.01f);
   const float colorJump = reactorMix[ReactorColorJump].value.load() * 0.01f;
   const float dropImpact = reactorMix[ReactorDropImpact].value.load() * 0.01f;
   const float strobeLevel = reactorMix[ReactorStrobe].value.load() * 0.01f;

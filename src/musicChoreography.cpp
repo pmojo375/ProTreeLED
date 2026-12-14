@@ -123,6 +123,7 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
   sectionEnergy = Animation::approach(sectionEnergy, energyTarget,
                                       Animation::smoothingTimeConstant(dt, energyTau));
 
+  const float prevBuildupEnv = buildupEnv;
   const float buildupTarget = audio.silent ? 0.f : Animation::clamp01(audio.buildupProgress);
   buildupEnv = Animation::approach(
       buildupEnv, buildupTarget,
@@ -194,9 +195,12 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
       glintCue = true;
     }
 
-    // Drop climax cue (from DropDetector OR a strong buildup releasing right on Beat 1).
+    // Drop climax cue (from DropDetector OR a strong buildup actually releasing on Beat 1).
+    const bool buildupReleased = prevBuildupEnv > 0.42f &&
+                                 buildupTarget <= 0.35f &&
+                                 (prevBuildupEnv - buildupTarget) >= 0.25f;
     const bool rawDrop = (audio.hits & AudioHitDrop) != 0 ||
-                         (downbeatCue && buildupEnv > 0.42f);
+                         (downbeatCue && buildupReleased);
     if (rawDrop && sinceDrop >= 2.2f) {
       dropCue = true;
     }
@@ -261,6 +265,7 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
     sinceDrop = 0.f;
     dropFlash = 1.f;
     dropWave = 0.f;
+    buildupEnv = 0.f;
     strobeEnv = 1.f;
     paletteTarget += 112.f;
     sectionEnergy = fmaxf(sectionEnergy, 0.85f);
