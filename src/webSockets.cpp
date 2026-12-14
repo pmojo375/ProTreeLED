@@ -780,6 +780,9 @@ void setupWebSockets() {
         report["bph"] = lroundf(frame.beatPhase * 1000.f);
         report["mph"] = lroundf(frame.measurePhase * 1000.f);
         report["conf"] = lroundf(frame.beatConfidence * 100.f);
+        report["tpr"] = lroundf(frame.tempoPeakRatio * 10.f) / 10.f;
+        report["tacf"] = lroundf(frame.tempoAcf * 100.f);
+        report["tfou"] = lroundf(frame.tempoFourier * 100.f);
         report["locked"] = frame.tempoLocked;
         report["bass"] = lroundf(frame.bass * 100.f);
         report["mid"] = lroundf(frame.mid * 100.f);

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 static int32_t samples[SAMPLES];
 static int16_t pcm[SAMPLES];
@@ -458,4 +460,264 @@ int main() {
   assert(frame.silenceSeconds > 4.9f);
   tracker.update(frame, 1200.f, 0.7f, false, 0.7f, 0.016f);
   assert(frame.silenceSeconds == 0.f);
+
+  // End-to-end 16 kHz time-domain 24-bit I2S pipeline tests using TempoSpectrumAnalyzer,
+  // AudioAutoGain, and AudioFrameTracker with 50%-overlapped Hann SuperFlux.
+  {
+    static TempoSpectrumAnalyzer tdSpec;
+    static AudioAutoGain tdAg;
+    static AudioFrameTracker tdTracker;
+    constexpr float kTwoPi = 6.28318530718f;
+    uint32_t rng = 77u;
+    auto rand01 = [&]() -> float {
+      rng = rng * 1664525u + 1013904223u;
+      return float(rng >> 8) / 16777216.f;
+    };
+    auto randn = [&]() -> float {
+      const float u1 = std::max(1e-6f, rand01());
+      const float u2 = rand01();
+      return std::sqrt(-2.f * std::log(u1)) * std::cos(kTwoPi * u2);
+    };
+    auto addReverb = [&](const std::vector<float>& dry, float mix) -> std::vector<float> {
+      const int d[4] = {int(0.029f * SAMPLE_RATE), int(0.043f * SAMPLE_RATE),
+                        int(0.067f * SAMPLE_RATE), int(0.097f * SAMPLE_RATE)};
+      const float g[4] = {0.55f, 0.52f, 0.48f, 0.45f};
+      std::vector<float> rb[4];
+      int idx[4] = {0, 0, 0, 0};
+      for (int j = 0; j < 4; ++j) rb[j].assign(d[j], 0.f);
+      std::vector<float> out(dry.size());
+      for (size_t n = 0; n < dry.size(); ++n) {
+        const float x = dry[n];
+        const float wet = 0.25f * (rb[0][idx[0]] + rb[1][idx[1]] + rb[2][idx[2]] + rb[3][idx[3]]);
+        for (int j = 0; j < 4; ++j) {
+          rb[j][idx[j]] = x + rb[j][idx[j]] * g[j];
+          idx[j] = (idx[j] + 1) % d[j];
+        }
+        out[n] = (1.f - mix * 0.5f) * x + mix * wet;
+      }
+      return out;
+    };
+    auto hpf = [&](const std::vector<float>& in, float fc) -> std::vector<float> {
+      const float rc = 1.f / (kTwoPi * fc);
+      const float a = rc / (rc + 1.f / float(SAMPLE_RATE));
+      std::vector<float> out(in.size());
+      float px = 0.f;
+      float py = 0.f;
+      for (size_t n = 0; n < in.size(); ++n) {
+        const float y = a * (py + in[n] - px);
+        px = in[n];
+        py = y;
+        out[n] = y;
+      }
+      return out;
+    };
+
+    struct TdSummary {
+      AudioFrame frame;
+      float maxFloor = 0.f;
+      float finalFloor = 0.f;
+      float maxLateConf = 0.f;
+      bool silentAt29s = false;
+      bool finalSilent = false;
+    };
+    auto runStream = [&](const std::vector<float>& buf) -> TdSummary {
+      tdSpec.reset();
+      tdAg.reset();
+      tdTracker.reset();
+      TdSummary out{};
+      const int nhops = int(buf.size()) / SAMPLES;
+      int32_t words[SAMPLES];
+      for (int hop = 0; hop < nhops; ++hop) {
+        for (int i = 0; i < SAMPLES; ++i) {
+          words[i] = int32_t(std::round(buf[hop * SAMPLES + i])) * 256;
+        }
+        const RawAudioStats rs = measureRawAudioStats(words, SAMPLES);
+        const TempoSpectrumResult spec = tdSpec.analyze(words, SAMPLES, dt);
+        const bool musicActive = spec.valid && (spec.bandMod > 0.14f || out.frame.beatConfidence > 0.15f);
+        const AutoGainResult ag = tdAg.update(rs.rms, rs.peakAbs, dt, true, 80.f, 1500.f, musicActive);
+        out.maxFloor = std::max(out.maxFloor, ag.floor);
+        out.finalFloor = ag.floor;
+        out.finalSilent = ag.silent;
+        if (hop == int(29.f / dt)) out.silentAt29s = ag.silent;
+
+        tdTracker.update(out.frame, rs.rms, ag.silent ? 0.f : 0.6f, ag.silent, 0.7f, dt);
+        tdTracker.updateTempo(out.frame, false, ag.silent, dt,
+                              spec.valid ? spec.curBands : nullptr,
+                              spec.valid ? spec.prevHalfBands : nullptr);
+        if (hop > 250) {
+          out.maxLateConf = std::max(out.maxLateConf, out.frame.beatConfidence);
+        }
+      }
+      return out;
+    };
+
+    // 1. Pure 440 Hz tone + broadband coverage across all 16 bands (no dead bin 1).
+    {
+      tdSpec.reset();
+      int32_t toneWords[SAMPLES];
+      for (int i = 0; i < SAMPLES; ++i) {
+        toneWords[i] = int32_t(std::round(1200.f * std::sin(kTwoPi * 440.f * float(i) / SAMPLE_RATE))) * 256;
+      }
+      const TempoSpectrumResult tone = tdSpec.analyze(toneWords, SAMPLES, dt);
+      assert(tone.valid);
+      assert(std::abs(tone.dominantFreqHz - 440.f) < 8.f);
+
+      tdSpec.reset();
+      for (int i = 0; i < SAMPLES; ++i) {
+        toneWords[i] = int32_t(std::round(randn() * 1000.f)) * 256;
+      }
+      const TempoSpectrumResult broad = tdSpec.analyze(toneWords, SAMPLES, dt);
+      assert(broad.valid);
+      for (int b = 0; b < FFT_BANDS; ++b) {
+        assert(broad.curBands[b] > 0.f);
+      }
+    }
+
+    // 2. Brickwall-compressed reverb EDM (Levels-style 126 BPM, tanh(2.5x) + reverb + room noise).
+    {
+      rng = 77u;
+      const int ns = int(26.f * SAMPLE_RATE);
+      const float p = 60.f / 126.f;
+      const float riff[16] = {329.6f, 329.6f, 329.6f, 293.7f, 246.9f, 246.9f, 277.2f, 329.6f,
+                              329.6f, 329.6f, 440.f,  415.3f, 329.6f, 277.2f, 246.9f, 277.2f};
+      const float pf[3] = {164.8f, 207.7f, 246.9f};
+      float pp[3] = {0.f, 0.f, 0.f};
+      float sp = 0.f, sp2 = 0.f, bp = 0.f;
+      std::vector<float> dry(ns, 0.f);
+      for (int n = 0; n < ns; ++n) {
+        const float t = float(n) / SAMPLE_RATE;
+        const float bt = std::fmod(t, p);
+        const int bi = int(t / p) % 4;
+        const int s16 = int(t / (p * 0.25f)) % 16;
+        const float st = std::fmod(t, p * 0.25f);
+        const float kick = bt < 0.16f ? 1.15f * std::exp(-bt * 22.f) *
+                                            std::sin(kTwoPi * (55.f * bt + 2.75f * (1.f - std::exp(-bt * 40.f))))
+                                      : 0.f;
+        const float clap = ((bi == 1 || bi == 3) && bt < 0.12f)
+                               ? 0.55f * std::exp(-bt * 28.f) * (rand01() * 2.f - 1.f)
+                               : 0.f;
+        const float sc = 0.25f + 0.75f * std::min(1.f, bt / (p * 0.35f));
+        float pad = 0.f;
+        for (int j = 0; j < 3; ++j) {
+          pp[j] = std::fmod(pp[j] + pf[j] / SAMPLE_RATE, 1.f);
+          pad += (2.f * pp[j] - 1.f) * 0.16f;
+        }
+        bp = std::fmod(bp + 82.4f / SAMPLE_RATE, 1.f);
+        const float bass = (2.f * bp - 1.f) * 0.30f * sc;
+        const float fl = riff[s16];
+        sp = std::fmod(sp + fl / SAMPLE_RATE, 1.f);
+        sp2 = std::fmod(sp2 + fl * 1.006f / SAMPLE_RATE, 1.f);
+        const bool sa = (s16 == 0 || s16 == 2 || s16 == 3 || s16 == 5 || s16 == 6 ||
+                         s16 == 8 || s16 == 10 || s16 == 11 || s16 == 13 || s16 == 14);
+        const float lead = 0.38f * (sa ? std::exp(-st * 14.f) : 0.15f) *
+                           ((2.f * sp - 1.f) + (2.f * sp2 - 1.f)) * 0.5f;
+        const float ht = std::fmod(t + p * 0.5f, p);
+        const float hat = ht < 0.05f ? 0.24f * std::exp(-ht * 60.f) * (rand01() * 2.f - 1.f) : 0.f;
+        dry[n] = std::tanh((kick + clap + pad * sc + bass + lead + hat) * 2.5f);
+      }
+      std::vector<float> sig = addReverb(dry, 0.60f);
+      for (float& s : sig) s = s * 2000.f + randn() * 110.f;
+      const TdSummary res = runStream(sig);
+      assert(res.maxFloor < 220.f);
+      assert(std::abs(res.frame.bpm - 126.f) < 1.5f);
+      assert(res.frame.beatConfidence >= 0.80f);
+    }
+
+    // 3. Off-beat-heavy EDM (equal-loudness offbeat swell/hi-hat cancelling fundamental Fourier).
+    {
+      rng = 77u;
+      const int ns = int(26.f * SAMPLE_RATE);
+      const float p = 60.f / 126.f;
+      std::vector<float> dry(ns, 0.f);
+      for (int n = 0; n < ns; ++n) {
+        const float t = float(n) / SAMPLE_RATE;
+        const float bt = std::fmod(t, p);
+        const float ht = std::fmod(t + p * 0.5f, p);
+        const int bi = int(t / p) % 4;
+        const float kick = bt < 0.15f ? 0.85f * std::exp(-bt * 22.f) *
+                                            std::sin(kTwoPi * (60.f * bt + 2.5f * (1.f - std::exp(-bt * 40.f))))
+                                      : 0.f;
+        const float off = ht < 0.15f ? (0.75f * std::exp(-ht * 16.f) * std::sin(kTwoPi * 220.f * t) +
+                                        0.55f * std::exp(-ht * 35.f) * (rand01() * 2.f - 1.f))
+                                     : 0.f;
+        const float clap = ((bi == 1 || bi == 3) && bt < 0.10f)
+                               ? 0.45f * std::exp(-bt * 28.f) * (rand01() * 2.f - 1.f)
+                               : 0.f;
+        dry[n] = std::tanh((kick + off + clap) * 1.3f);
+      }
+      std::vector<float> sig = hpf(addReverb(dry, 0.50f), 150.f);
+      for (float& s : sig) s = s * 2000.f + randn() * 150.f;
+      const TdSummary res = runStream(sig);
+      assert(std::abs(res.frame.bpm - 126.f) < 1.5f);
+      assert(res.frame.beatConfidence >= 0.80f);
+    }
+
+    // 4. Sparse 3/4 waltz (92 BPM dipping below noise floor between beats).
+    {
+      rng = 77u;
+      const int ns = int(26.f * SAMPLE_RATE);
+      const float p = 60.f / 92.f;
+      std::vector<float> dry(ns, 0.f);
+      for (int n = 0; n < ns; ++n) {
+        const float t = float(n) / SAMPLE_RATE;
+        const float bt = std::fmod(t, p);
+        const int bi = int(t / p) % 3;
+        dry[n] = (bi == 0)
+                     ? 0.9f * std::exp(-bt * 14.f) * std::sin(kTwoPi * 98.f * t)
+                     : 0.55f * std::exp(-bt * 16.f) * 0.6f *
+                           (std::sin(kTwoPi * 293.7f * t) + std::sin(kTwoPi * 370.f * t));
+      }
+      std::vector<float> sig = addReverb(dry, 0.45f);
+      for (float& s : sig) s = s * 1600.f + randn() * 80.f;
+      const TdSummary res = runStream(sig);
+      assert(std::abs(res.frame.bpm - 92.f) < 1.5f);
+      assert(res.frame.beatConfidence >= 0.80f);
+    }
+
+    // 5. Steady pink HVAC fan turning on (45 -> ~230 RMS) and off (-> 45 RMS).
+    {
+      rng = 77u;
+      const int ns = int(36.f * SAMPLE_RATE);
+      std::vector<float> sig(ns, 0.f);
+      float y = 0.f;
+      for (int n = 0; n < ns; ++n) {
+        const float t = float(n) / SAMPLE_RATE;
+        y = 0.92f * y + randn();
+        sig[n] = (t >= 4.f && t < 30.f) ? (y * 90.f) : (randn() * 45.f);
+      }
+      const TdSummary res = runStream(sig);
+      assert(res.silentAt29s);
+      assert(res.finalSilent && res.finalFloor < 105.f);
+    }
+
+    // 6. Irregular time-domain speech (<25%) and random white noise (<15%) stay unlocked.
+    {
+      rng = 77u;
+      const int ns = int(26.f * SAMPLE_RATE);
+      std::vector<float> speech(ns, 0.f);
+      float nextT = 0.1f, syllEnd = 0.f, f0 = 150.f, ph = 0.f;
+      for (int n = 0; n < ns; ++n) {
+        const float t = float(n) / SAMPLE_RATE;
+        if (t >= nextT) {
+          syllEnd = t + 0.07f + 0.11f * rand01();
+          nextT = syllEnd + 0.05f + 0.40f * rand01();
+          f0 = 110.f + 130.f * rand01();
+        }
+        if (t < syllEnd) {
+          ph = std::fmod(ph + f0 / SAMPLE_RATE, 1.f);
+          const float env = std::sin(3.14159f * std::min(1.f, (syllEnd - t) / 0.18f));
+          speech[n] = env * ((2.f * ph - 1.f) * 0.4f +
+                             std::sin(kTwoPi * f0 * 3.2f * t) * 0.3f + randn() * 0.12f);
+        }
+        speech[n] = speech[n] * 1500.f + randn() * 80.f;
+      }
+      const TdSummary spRes = runStream(speech);
+      assert(spRes.maxLateConf < 0.25f);
+
+      std::vector<float> white(ns, 0.f);
+      for (float& s : white) s = randn() * 800.f;
+      const TdSummary wnRes = runStream(white);
+      assert(wnRes.frame.beatConfidence < 0.15f);
+    }
+  }
 }

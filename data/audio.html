@@ -186,6 +186,7 @@
               <div class="stat-box">
                 <div class="stat-label">Lock confidence</div>
                 <div class="stat-val mono" id="confValue">0%</div>
+                <div class="stat-label mono" id="confDetail" style="margin-top:2px;font-size:.66rem;letter-spacing:.02em;text-transform:none;opacity:.85">—</div>
               </div>
               <div class="stat-box">
                 <div class="stat-label">Beat period</div>
@@ -231,7 +232,7 @@
           <canvas class="plot" id="spectrumCanvas"></canvas>
         </div>
         <div class="legend">
-          <span><i class="dot" style="background:#f4c978"></i>Bass (55–220 Hz)</span>
+          <span><i class="dot" style="background:#f4c978"></i>Bass (65–220 Hz)</span>
           <span><i class="dot" style="background:#82dfad"></i>Mid (220–1.4 kHz)</span>
           <span><i class="dot" style="background:#6ed4e8"></i>Treble (1.4–6.4 kHz)</span>
           <span><i class="dot" style="background:#ffffff"></i>Peak hold</span>
@@ -418,7 +419,7 @@
       <a href="/chart">Simple spectrum</a>
       <a href="/preview" target="_blank" rel="noopener">3D Preview</a>
       <a href="/logs">Live logs</a>
-      <span>FastLED 3.10.10 INMP441 DSP + Raw-FFT SuperFlux &amp; 8.2s Hybrid 1-BPM Tempogram</span>
+      <span>FastLED 3.10.10 INMP441 DSP + 50%-Overlap Hann SuperFlux &amp; 8.2s Hybrid 1-BPM Tempogram</span>
     </footer>
   </main>
 
@@ -430,6 +431,7 @@
     const lockBadge = byId('lockBadge');
     const bpmValue = byId('bpmValue');
     const confValue = byId('confValue');
+    const confDetail = byId('confDetail');
     const periodValue = byId('periodValue');
     const measurePhaseVal = byId('measurePhaseVal');
     const gateStateVal = byId('gateStateVal');
@@ -824,6 +826,13 @@
       const conf = Math.max(0, Math.min(100, Number(frame.conf || 0)));
       bpmValue.textContent = ((!silent || locked) && bpm > 0) ? bpm.toFixed(1) : '--';
       confValue.textContent = conf + '%';
+      if (silent) {
+        confDetail.textContent = '—';
+      } else if (Number.isFinite(frame.tpr)) {
+        confDetail.textContent = `SNR ${Number(frame.tpr).toFixed(1)}× · ACF ${Math.round(frame.tacf || 0)}% · FFT ${Math.round(frame.tfou || 0)}%`;
+      } else {
+        confDetail.textContent = '—';
+      }
       periodValue.textContent = ((!silent || locked) && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
       measurePhaseVal.textContent = silent ? '—' : Math.round((frame.mph || 0) / 10) + '%';
       gateStateVal.textContent = silent ? `Silent ${Number(frame.sil || 0).toFixed(1)}s` : 'Active';
