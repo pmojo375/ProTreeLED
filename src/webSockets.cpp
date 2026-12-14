@@ -773,6 +773,8 @@ void setupWebSockets() {
         report["max"] = lroundf(frame.activeReference);
         report["ag"] = frame.autoGainActive;
         report["sm"] = lroundf(audioCfg.smoothing * 100.f);
+        report["hop"] = lroundf(frame.audioHopHz * 10.f) / 10.f;
+        report["cpu"] = lroundf(frame.audioCpuMs * 10.f) / 10.f;
         report["bpm"] = lroundf(frame.bpm * 10.f) / 10.f;
         report["beat"] = frame.beatNumber;
         report["bph"] = lroundf(frame.beatPhase * 1000.f);

@@ -50,6 +50,8 @@ struct AudioFrame {
   float silenceSeconds = 0;        // Seconds of continuous silence below noise floor
   float activeFloor = 80.f;        // Active noise-floor RMS gate (auto or manual)
   float activeReference = 1500.f;  // Active music reference RMS (auto or manual)
+  float audioHopHz = 0;            // Actual audio capture loop rate (nominal 31.25 Hz)
+  float audioCpuMs = 0;            // Smoothed per-hop DSP processing time (ms)
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool vocalActive = false;        // Hysteresis-gated singing indicator
   bool tempoLocked = false;        // True when BPM is manually locked or tapped
@@ -150,6 +152,7 @@ class AudioFrameTracker {
 
   // Raw-FFT SuperFlux onset state (decoupled from visual EQ smoothing)
   float rawScale = 1.f;
+  float bandScale[FFT_BANDS] = {};
   float prevLog[FFT_BANDS] = {};
   float prevLog2[FFT_BANDS] = {};
   float novelty[kNoveltyLen] = {};
@@ -173,6 +176,7 @@ class AudioFrameTracker {
   bool tempoLocked = false;
   uint32_t tapTimes[6] = {};
   int tapCount = 0;
+  uint8_t tapBeat = 1;
   bool tapBeatPending = false;
   bool tapDownbeatPending = false;
 
