@@ -228,8 +228,9 @@ void captureAudio() {
     const TempoUpdateResult tempo = tracker.updateTempo(
         workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
         silent, dtSeconds, rawPtr);
-    if (!silent && tempo.downbeatTick) {
-      recordHit(AudioHitDownbeat);
+    if (!silent) {
+      if (tempo.beatTick) recordHit(AudioHitBeatClock);
+      if (tempo.downbeatTick) recordHit(AudioHitDownbeat);
     }
   } else {
     latchedHits.store(0);

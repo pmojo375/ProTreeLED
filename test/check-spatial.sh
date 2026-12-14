@@ -41,3 +41,6 @@ c++ -std=c++11 -O2 -Isrc test/audio_response.cpp src/audioAnalysis.cpp -o "$tmp/
 
 c++ -std=c++11 -O2 -Isrc test/liquid-slosh.cpp src/liquidSlosh.cpp -o "$tmp/slosh"
 "$tmp/slosh"
+
+c++ -std=c++11 -O2 -Isrc test/music-choreography.cpp src/musicChoreography.cpp -o "$tmp/choreo"
+"$tmp/choreo"
