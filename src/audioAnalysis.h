@@ -52,6 +52,9 @@ struct AudioFrame {
   float activeReference = 1500.f;  // Active music reference RMS (auto or manual)
   float audioHopHz = 0;            // Actual audio capture loop rate (nominal 31.25 Hz)
   float audioCpuMs = 0;            // Smoothed per-hop DSP processing time (ms)
+  float tempoPeakRatio = 0;        // Non-harmonic tempogram peak SNR
+  float tempoAcf = 0;              // Winning periodic autocorrelation strength (0..1)
+  float tempoFourier = 0;          // Winning harmonic Fourier coherence (0..1)
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool vocalActive = false;        // Hysteresis-gated singing indicator
   bool tempoLocked = false;        // True when BPM is manually locked or tapped
@@ -77,6 +80,14 @@ struct AutoGainResult {
   bool autoActive = true;          // True when automatic tracking is active
 };
 
+struct TempoSpectrumResult {
+  float prevHalfBands[FFT_BANDS] = {};
+  float curBands[FFT_BANDS] = {};
+  float bandMod = 0.f;
+  float dominantFreqHz = 0.f;
+  bool valid = false;
+};
+
 // Measure DC-removed AC RMS and peak absolute sample of signed left-aligned 24-bit I2S words.
 RawAudioStats measureRawAudioStats(const int32_t* words, unsigned count);
 
@@ -88,14 +99,46 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 // Fold double-time / half-time BPM harmonics into the natural musical range [60, 160].
 float normalizeTempoBpm(float bpm);
 
+// Unconditional 50%-overlapped Hann 512-point FFT analyzer fed directly from
+// DC-removed raw signed 24-bit I2S samples (zero AGC/gate distortion, zero
+// empty log bands across 65..6400 Hz).
+class TempoSpectrumAnalyzer {
+ public:
+  TempoSpectrumAnalyzer();
+  void reset();
+  TempoSpectrumResult analyze(const int32_t* words, unsigned count, float dtSeconds);
+
+ private:
+  void initTables();
+  void extractOne(const float* firstHalf, const float* secondHalf,
+                  float* outBands, float* outDomHz);
+
+  float curSamples[SAMPLES] = {};
+  float prevHalf[SAMPLES / 2] = {};
+  float re[SAMPLES] = {};
+  float im[SAMPLES] = {};
+  float hann[SAMPLES] = {};
+  uint8_t lut[SAMPLES / 2 + 1] = {};
+  int kStart = 1;
+  int kEnd = SAMPLES / 2 + 1;
+  float invBandScale[FFT_BANDS] = {};
+  float bandFast[FFT_BANDS] = {};
+  float bandSlow[FFT_BANDS] = {};
+  float bandModEma = 0.f;
+  bool tablesReady = false;
+  bool havePrevHalf = false;
+  bool haveBands = false;
+};
+
 // Adaptive noise-floor & program-loudness reference tracker.
-// Uses minimum-statistics + modulation gating so steady room noise (AC/fan) is learned
-// without creeping up during continuous loud music, while fast-attack / music-only-release
-// reference tracking prevents int16 clipping at any speaker volume.
+// Uses minimum-statistics + spectral/envelope modulation gating so steady room noise
+// (AC/fan) is learned without creeping up during continuous brickwall-mastered music,
+// while fast-attack / music-only-release reference tracking prevents int16 clipping.
 class AudioAutoGain {
  public:
   AutoGainResult update(float rms, float peakAbs, float dtSeconds,
-                        bool enabled, float manualFloor, float manualRef);
+                        bool enabled, float manualFloor, float manualRef,
+                        bool musicActive = false);
   void reset();
 
  private:
@@ -106,6 +149,7 @@ class AudioAutoGain {
   float warmupSec = 0.f;
   float floorEst = 50.f;
   float refEst = 1500.f;
+  float envRms = 50.f;
 
   float subMin[kSubWindows] = {};
   float subMax[kSubWindows] = {};
@@ -130,7 +174,8 @@ class AudioFrameTracker {
               float smoothing, float dtSeconds);
   TempoUpdateResult updateTempo(AudioFrame& frame, bool beatOrKickHit,
                                 bool silent, float dtSeconds,
-                                const float* rawBands = nullptr);
+                                const float* rawBands = nullptr,
+                                const float* prevHalfBands = nullptr);
   void tapTempo(uint32_t nowMs);
   void scaleTempo(float factor);
   void setTempoLocked(bool locked);
@@ -145,12 +190,17 @@ class AudioFrameTracker {
   static constexpr int kTempoBins = kMaxBpm - kMinBpm + 1;  // 101 exact 1-BPM bins
   static constexpr int kMaxAcfLag = 98;     // Covers 3x lag at 60 BPM (~19 BPM)
 
+  float interpAcf(float lag) const;
+  void stepSpectralFlux(const float* bands, float stepDt,
+                        float& outFlux, float& outBassFlux);
+  void runTempogramStep(float hopRate, float dt);
   void finishTempogramScan(float dtScan);
 
   float levelHold = 0;
   float bandHold[FFT_BANDS] = {};
 
   // Raw-FFT SuperFlux onset state (decoupled from visual EQ smoothing)
+  bool fluxReady = false;
   float rawScale = 1.f;
   float bandScale[FFT_BANDS] = {};
   float prevLog[FFT_BANDS] = {};
@@ -164,6 +214,7 @@ class AudioFrameTracker {
   // 1-BPM Hybrid Fourier-Autocorrelation Tempogram + leaky belief histogram
   float acfBuf[kMaxAcfLag + 1] = {};
   float scanFourier[kTempoBins] = {};
+  float scanFourier2[kTempoBins] = {};
   float scanHybrid[kTempoBins] = {};
   float tempoBelief[kTempoBins] = {};
   int scanPhase = 0;
@@ -171,6 +222,9 @@ class AudioFrameTracker {
   float scanHopRate = 31.25f;
   float smoothBpm = 0;
   float tempoConfidence = 0;
+  float lastPeakRatio = 0;
+  float lastAcf = 0;
+  float lastFourier = 0;
 
   // Manual Tap Tempo / Lock controls
   bool tempoLocked = false;

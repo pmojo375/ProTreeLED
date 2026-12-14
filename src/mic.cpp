@@ -11,6 +11,7 @@
 
 namespace {
 fl::shared_ptr<fl::audio::Processor> processor;
+TempoSpectrumAnalyzer tempoSpectrum;
 AudioFrameTracker tracker;
 AudioAutoGain autoGain;
 AudioFrame workFrame;
@@ -43,9 +44,9 @@ void recordHit(uint16_t bit) {
 void configureEqualizer(float smoothing) {
   if (!processor) return;
   fl::audio::detector::EqualizerConfig cfg;
-  // At 16 kHz / 512 samples (31.25 Hz per FFT bin), 55..6400 Hz covers sub-bass
-  // kicks through crisp treble well below the 8 kHz Nyquist limit.
-  cfg.minFreq = 55.f;
+  // At 16 kHz / 512 samples (31.25 Hz per FFT bin), 65..6400 Hz covers bass
+  // kicks through crisp treble with every log band populated (no empty Band 1 gap).
+  cfg.minFreq = 65.f;
   cfg.maxFreq = 6400.f;
   cfg.normAttack = 0.002f;
   cfg.normDecay = 3.0f;
@@ -71,7 +72,7 @@ void setupFastLedProcessor() {
 
   processor->onBeat([]() { recordHit(AudioHitBeat); });
   // Tempo and 1-2-3-4 measure downbeat tracking are handled by AudioFrameTracker's
-  // Raw-FFT SuperFlux + 8.2s Hybrid Tempogram & circular-vector PLL beat clock.
+  // 50%-overlap Hann SuperFlux + 8.2s Hybrid Tempogram & circular-vector PLL beat clock.
   processor->onBackbeat([](fl::u8, float, float) { recordHit(AudioHitBackbeat); });
   processor->onKick([]() { recordHit(AudioHitKick); });
   processor->onSnare([]() { recordHit(AudioHitSnare); });
@@ -189,9 +190,14 @@ void captureAudio() {
   const bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
 
   const RawAudioStats rawStats = measureRawAudioStats(words, count);
+  TempoSpectrumResult spec;
+  if (needEngine && count == SAMPLES) {
+    spec = tempoSpectrum.analyze(words, count, dtSeconds);
+  }
+  const bool musicActive = spec.valid && (spec.bandMod > 0.14f || workFrame.beatConfidence > 0.15f);
   const AutoGainResult ag = autoGain.update(
       rawStats.rms, rawStats.peakAbs, dtSeconds,
-      settings.autoGain, settings.minimum, settings.maximum);
+      settings.autoGain, settings.minimum, settings.maximum, musicActive);
   const float pcmFloor = ag.autoActive
                              ? (ag.silent ? ag.floor * 1.16f : ag.floor * 0.90f)
                              : ag.floor;
@@ -222,7 +228,11 @@ void captureAudio() {
     workFrame.vibeBass = processor->getVibeBass();
     workFrame.vibeMid = processor->getVibeMid();
     workFrame.vibeTreble = processor->getVibeTreb();
-    workFrame.dominantFreqHz = silent ? 0.f : processor->getEqDominantFreqHz();
+    workFrame.dominantFreqHz = silent
+                                   ? 0.f
+                                   : ((spec.valid && spec.dominantFreqHz > 0.f)
+                                          ? spec.dominantFreqHz
+                                          : processor->getEqDominantFreqHz());
     workFrame.buildupProgress = silent ? 0.f : processor->getBuildupProgress();
     workFrame.dropImpact = silent ? 0.f : latestDropImpact;
     latestDropImpact *= 0.90f;
@@ -241,38 +251,19 @@ void captureAudio() {
       hopHits = 0;
       latestVocalActive = false;
     }
-    // Pull raw unsmoothed FFT magnitudes (shared cache with EqualizerDetector)
-    // and undo per-frame AGC gain so AudioAutoGain never modulates onset flux.
-    float rawBands[FFT_BANDS] = {};
-    const float* rawPtr = nullptr;
-    if (!silent) {
-      auto ctx = processor->getContext();
-      if (ctx) {
-        auto bins = ctx->getFFT(FFT_BANDS, 55.f, 6400.f);
-        if (bins) {
-          const auto norm = bins->rawNormalized();
-          if (norm.size() >= FFT_BANDS) {
-            const float gate = (rawStats.rms > pcmFloor && rawStats.rms > 1e-3f)
-                                   ? (rawStats.rms - pcmFloor) / rawStats.rms
-                                   : 1.f;
-            const float invAgc = (gate > 0.05f) ? (ag.reference / (4096.f * gate))
-                                                : (ag.reference / 4096.f);
-            for (int b = 0; b < FFT_BANDS; ++b) rawBands[b] = norm[b] * invAgc;
-            rawPtr = rawBands;
-          }
-        }
-      }
-    }
     tracker.update(workFrame, rawStats.rms, processor->getEqVolume(),
                    silent, settings.smoothing, dtSeconds);
     const TempoUpdateResult tempo = tracker.updateTempo(
         workFrame, (hopHits & (AudioHitBeat | AudioHitKick)) != 0,
-        silent, dtSeconds, rawPtr);
+        silent, dtSeconds,
+        spec.valid ? spec.curBands : nullptr,
+        spec.valid ? spec.prevHalfBands : nullptr);
     if (!silent) {
       if (tempo.beatTick) recordHit(AudioHitBeatClock);
       if (tempo.downbeatTick) recordHit(AudioHitDownbeat);
     }
   } else {
+    if (!needEngine) tempoSpectrum.reset();
     latchedHits.store(0);
     uiHits.store(0);
     monitorHits.store(0);
