@@ -19,6 +19,7 @@ enum AudioHit : uint16_t {
   AudioHitBackbeat  = 1 << 9,
   AudioHitTom       = 1 << 10,
   AudioHitTransient = 1 << 11,
+  AudioHitBeatClock = 1 << 12,
 };
 
 struct AudioFrame {
