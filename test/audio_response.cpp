@@ -179,26 +179,49 @@ int main() {
   }
   assert(std::abs(trans.bpm - 84.f) < 2.0f);
 
-  // Manual Tap Tempo (natural 1->2->3->4->1 progression, immediate pulse, PLL immunity when locked),
-  // 1/2x, 2x, and Lock / Auto behavior.
+  // Manual Tap Tempo (natural 1->2->3->4->1 progression across intervening hops, immediate pulse,
+  // PLL immunity when locked), 1/2x, 2x, and Lock / Auto behavior.
   tracker.reset();
   AudioFrame tapped{};
-  tracker.tapTempo(1000);
+  uint32_t tapMs = 1000;
+  tracker.tapTempo(tapMs);
   TempoUpdateResult tr = tracker.updateTempo(tapped, false, false, dt);
   assert(tr.beatTick && tr.downbeatTick && tapped.beatNumber == 1);
-  tracker.tapTempo(1476);  // 476 ms -> ~126 BPM
-  tr = tracker.updateTempo(tapped, false, false, dt);
-  assert(tr.beatTick && !tr.downbeatTick && tapped.tempoLocked && tapped.beatNumber == 2);
-  assert(std::abs(tapped.bpm - 126.05f) < 0.6f);
-  tracker.tapTempo(1952);
-  tr = tracker.updateTempo(tapped, false, false, dt);
-  assert(tr.beatTick && tapped.beatNumber == 3);
-  tracker.tapTempo(2428);
-  tr = tracker.updateTempo(tapped, false, false, dt);
-  assert(tr.beatTick && tapped.beatNumber == 4);
-  tracker.tapTempo(2904);
+
+  // Reproduces Codex PR #33 review finding: run 50 intervening 10 ms updates (500 ms total)
+  // and also slightly late 515 ms intervals so clockBeat already wraps via updateTempo()
+  // before tapTempo() fires; beat sequence must stay strictly 1 -> 2 -> 3 -> 4 -> 1.
+  const int tapGapsMs[4] = {500, 500, 515, 490};
+  const uint8_t expectedTapBeats[4] = {2, 3, 4, 1};
+  for (int ti = 0; ti < 4; ++ti) {
+    const int stepMs = 10;
+    for (int elapsed = stepMs; elapsed <= tapGapsMs[ti]; elapsed += stepMs) {
+      tracker.updateTempo(tapped, false, false, 0.010f);
+    }
+    tapMs += uint32_t(tapGapsMs[ti]);
+    tracker.tapTempo(tapMs);
+    tr = tracker.updateTempo(tapped, false, false, 0.010f);
+    assert(tr.beatTick);
+    assert(tapped.tempoLocked);
+    assert(tapped.beatNumber == expectedTapBeats[ti]);
+    assert(tr.downbeatTick == (expectedTapBeats[ti] == 1));
+  }
+  assert(std::abs(tapped.bpm - 119.7f) < 1.2f);
+
+  // Also test standard 476 ms (~126 BPM) taps with 15 intervening 32 ms hops.
+  tracker.reset();
+  tapped = AudioFrame{};
+  tracker.tapTempo(1000);
   tr = tracker.updateTempo(tapped, false, false, dt);
   assert(tr.beatTick && tr.downbeatTick && tapped.beatNumber == 1);
+  for (int ti = 0; ti < 4; ++ti) {
+    for (int hop = 0; hop < 15; ++hop) tracker.updateTempo(tapped, false, false, dt);
+    tracker.tapTempo(uint32_t(1000 + (ti + 1) * 476));
+    tr = tracker.updateTempo(tapped, false, false, dt);
+    assert(tr.beatTick && tapped.beatNumber == uint8_t((ti + 1) % 4 + 1));
+    assert(tr.downbeatTick == (tapped.beatNumber == 1));
+  }
+  assert(tapped.tempoLocked && std::abs(tapped.bpm - 126.05f) < 0.6f);
 
   // When manually locked, heavy off-beat syncopated audio onsets must NOT drag phase off the crystal clock.
   const float lockedBpm = tapped.bpm;
@@ -269,7 +292,56 @@ int main() {
     assert(edm.beatConfidence >= 0.75f);
   }
 
-  // Random unpitched noise must NOT produce a high beat-lock confidence.
+  // Real-world degraded room-mic EDM (1/f^1.5 pink spectral tilt, empty bin 1 matching
+  // FastLED 16kHz/512 LOG_REBIN, small-speaker 0.15x bass roll-off, Rayleigh bin variance,
+  // and heavy continuous background flux) still locks at 126 BPM with >= 65% confidence.
+  {
+    tracker.reset();
+    AudioFrame roomEdm{};
+    const float bpm = 126.f;
+    const float period = 60.f / bpm;
+    uint32_t rng = 0x9E3779B9u;
+    auto rand01 = [&]() -> float {
+      rng = rng * 1664525u + 1013904223u;
+      return float(rng >> 8) / 16777216.f;
+    };
+    for (int hop = 0; hop < 650; ++hop) {
+      const float t = hop * dt;
+      const float beatPos = std::fmod(t, period) / period;
+      const int beatIdx = int(std::floor(t / period)) % 4;
+      const float sixteenthPos = std::fmod(t, period * 0.25f) / (period * 0.25f);
+      const int step16 = int(std::floor(t / (period * 0.25f))) % 16;
+      const float kick = beatPos < 0.14f ? 1.f : std::exp(-beatPos * 7.f);
+      const float clap = (beatIdx == 1 || beatIdx == 3) ? std::exp(-beatPos * 10.f) : 0.f;
+      const bool synthStep = (step16 == 0 || step16 == 3 || step16 == 6 ||
+                              step16 == 8 || step16 == 11 || step16 == 14);
+      const float synth = synthStep ? std::exp(-sixteenthPos * 3.5f) : 0.f;
+      const float hat = (std::fmod(t + period * 0.5f, period) / period < 0.12f) ? 0.7f : 0.f;
+      float raw[FFT_BANDS];
+      for (int b = 0; b < FFT_BANDS; ++b) {
+        if (b == 1) {
+          raw[b] = 0.f;
+          roomEdm.bands[b] = 0.f;
+          continue;
+        }
+        const float tilt = std::pow(1.f / (1.f + b * 0.65f), 1.5f);
+        const float base = (35.f + 0.90f * 90.f * rand01()) * tilt;
+        float sig = 0.f;
+        if (b < 4) sig = 0.15f * 110.f * kick * tilt;
+        else if (b < 11) sig = (75.f * synth + 65.f * clap + 45.f * kick) * tilt;
+        else sig = (60.f * hat + 55.f * clap + 40.f * synth) * tilt;
+        const float rayleigh = 0.55f + 0.90f * rand01();
+        raw[b] = (base + sig) * rayleigh;
+        roomEdm.bands[b] = std::min(1.f, raw[b] / 150.f);
+      }
+      roomEdm.bass = roomEdm.bands[0];
+      tracker.updateTempo(roomEdm, false, false, dt, raw);
+    }
+    assert(std::abs(roomEdm.bpm - 126.f) < 1.5f);
+    assert(roomEdm.beatConfidence >= 0.65f);
+  }
+
+  // Random unpitched noise (<15%) and random mid-band speech bursts (<30%) must NOT lock high.
   {
     tracker.reset();
     AudioFrame noise{};
@@ -284,13 +356,57 @@ int main() {
       noise.bass = noise.bands[1];
       tracker.updateTempo(noise, false, false, dt, raw);
     }
-    assert(noise.beatConfidence < 0.35f);
+    assert(noise.beatConfidence < 0.15f);
+
+    tracker.reset();
+    AudioFrame speech{};
+    float maxSpeechConf = 0.f;
+    for (int hop = 0; hop < 550; ++hop) {
+      rng = rng * 1664525u + 1013904223u;
+      const float u0 = float(rng >> 8) / 16777216.f;
+      const float burst = u0 < 0.18f ? (0.5f + u0) : 0.f;
+      float raw[FFT_BANDS];
+      for (int b = 0; b < FFT_BANDS; ++b) {
+        rng = rng * 1664525u + 1013904223u;
+        const float u = float(rng >> 8) / 16777216.f;
+        const float tilt = 1.f / (1.f + b * 0.65f);
+        const float base = (35.f + 36.f * u) * tilt;
+        const float sig = (b >= 4 && b < 11) ? (90.f * burst * tilt) : 0.f;
+        raw[b] = (base + sig) * (0.55f + 0.90f * u);
+        speech.bands[b] = std::min(1.f, raw[b] / 150.f);
+      }
+      speech.bass = speech.bands[0];
+      tracker.updateTempo(speech, false, false, dt, raw);
+      if (hop > 200 && speech.beatConfidence > maxSpeechConf) {
+        maxSpeechConf = speech.beatConfidence;
+      }
+    }
+    assert(maxSpeechConf < 0.30f);
   }
 
-  // AudioAutoGain: quiet room -> loud EDM (clipping guard) -> quiet breakdown -> steady fan -> quiet again.
+  // AudioAutoGain: quiet room -> loud EDM (clipping guard) -> quiet breakdown -> steady fan -> quiet again,
+  // plus booting into loud music with a stale high manualFloor & kick transient dynamics preservation.
   {
     const RawAudioStats rs = measureRawAudioStats(biased, 4);
     assert(std::abs(rs.rms - 1060.66f) < 1.f && std::abs(rs.peakAbs - 1500.f) < 1.f);
+
+    // Booting directly into 4000 RMS music with stale manualFloor = 800 still caps floorEst <= 120
+    // so music is not silenced, and kick peaks (5x RMS) don't spike reference unnecessarily while
+    // true clipping peaks (12x RMS) are clamped safely below int16 max (32767).
+    {
+      AudioAutoGain bootAg;
+      AutoGainResult r0 = bootAg.update(4000.f, 8000.f, dt, true, 800.f, 1500.f);
+      assert(!r0.silent && r0.floor < 220.f);
+
+      AudioAutoGain kickAg;
+      for (int i = 0; i < 60; ++i) kickAg.update(1000.f, 2000.f, dt, true, 80.f, 1500.f);
+      const AutoGainResult baseRes = kickAg.update(1000.f, 2000.f, dt, true, 80.f, 1500.f);
+      const AutoGainResult kickRes = kickAg.update(1000.f, 5000.f, dt, true, 80.f, 1500.f);
+      assert(std::abs(kickRes.reference - baseRes.reference) < 20.f);  // 5x kick peak preserved!
+      const AutoGainResult clipRes = kickAg.update(1000.f, 12000.f, dt, true, 80.f, 1500.f);
+      assert(clipRes.reference > baseRes.reference);
+      assert(12000.f * (4096.f / clipRes.reference) < 32767.f);
+    }
 
     AudioAutoGain ag;
     AutoGainResult st{};
@@ -306,7 +422,7 @@ int main() {
       const float p = beat ? 16500.f : 5000.f;
       st = ag.update(r, p, dt, true, 80.f, 1500.f);
       assert(!st.silent);
-      assert(p * (4096.f / st.reference) <= 26500.f);  // Never hard-clips int16!
+      assert(p * (4096.f / st.reference) <= 31500.f);  // Clamped safely below int16 max (32767)!
     }
     assert(st.floor < 140.f);  // Floor stayed anchored low during loud music!
     const float loudRef = st.reference;

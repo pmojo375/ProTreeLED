@@ -24,6 +24,8 @@ std::atomic<uint32_t> pendingTapMs{0};
 std::atomic<int> pendingScale{0};       // -1 = half, +1 = double
 std::atomic<int> pendingLockState{-1};  // -1 = none, 0 = unlock, 1 = lock
 uint64_t lastCaptureUs = 0;
+float avgLoopDt = float(SAMPLES) / float(SAMPLE_RATE);
+float avgCpuMs = 0.f;
 uint16_t hopHits = 0;
 float latestDropImpact = 0.f;
 float latestTransient = 0.f;
@@ -91,6 +93,8 @@ void setupFastLedProcessor() {
   });
   // Activate BuildupDetector so getBuildupProgress() tracks rising tension.
   processor->onBuildupStart([]() {});
+  // Re-propagate 16 kHz after all detectors are registered so none retain 44.1 kHz defaults.
+  processor->setSampleRate(SAMPLE_RATE);
 }
 
 void applyPendingTempoCommands() {
@@ -166,6 +170,7 @@ void captureAudio() {
   // Measure real wall-clock elapsed time so tapped/locked BPM stays crystal-accurate
   // and never drifts if Wi-Fi or OS scheduling slightly delays a hop.
   const uint64_t nowUs = uint64_t(esp_timer_get_time());
+  const uint64_t procStartUs = nowUs;
   const float nominalDt = count > 0 ? float(count) / float(SAMPLE_RATE)
                                     : float(SAMPLES) / float(SAMPLE_RATE);
   float dtSeconds = nominalDt;
@@ -173,6 +178,7 @@ void captureAudio() {
     dtSeconds = float(nowUs - lastCaptureUs) * 1e-6f;
     if (dtSeconds < 0.008f) dtSeconds = 0.008f;
     if (dtSeconds > 0.12f) dtSeconds = 0.12f;
+    avgLoopDt += (dtSeconds - avgLoopDt) * 0.08f;
   }
   lastCaptureUs = nowUs;
 
@@ -236,7 +242,7 @@ void captureAudio() {
       latestVocalActive = false;
     }
     // Pull raw unsmoothed FFT magnitudes (shared cache with EqualizerDetector)
-    // so tempo onset detection is immune to visual smoothing and per-band AGC.
+    // and undo per-frame AGC gain so AudioAutoGain never modulates onset flux.
     float rawBands[FFT_BANDS] = {};
     const float* rawPtr = nullptr;
     if (!silent) {
@@ -246,7 +252,12 @@ void captureAudio() {
         if (bins) {
           const auto norm = bins->rawNormalized();
           if (norm.size() >= FFT_BANDS) {
-            for (int b = 0; b < FFT_BANDS; ++b) rawBands[b] = norm[b];
+            const float gate = (rawStats.rms > pcmFloor && rawStats.rms > 1e-3f)
+                                   ? (rawStats.rms - pcmFloor) / rawStats.rms
+                                   : 1.f;
+            const float invAgc = (gate > 0.05f) ? (ag.reference / (4096.f * gate))
+                                                : (ag.reference / 4096.f);
+            for (int b = 0; b < FFT_BANDS; ++b) rawBands[b] = norm[b] * invAgc;
             rawPtr = rawBands;
           }
         }
@@ -271,6 +282,11 @@ void captureAudio() {
     latestVocalActive = false;
     tracker.decayIdle(workFrame, rawStats.rms, dtSeconds);
   }
+
+  const float cpuMs = float(uint64_t(esp_timer_get_time()) - procStartUs) * 0.001f;
+  avgCpuMs += (cpuMs - avgCpuMs) * 0.10f;
+  workFrame.audioHopHz = 1.f / fmaxf(0.004f, avgLoopDt);
+  workFrame.audioCpuMs = avgCpuMs;
 
   portENTER_CRITICAL(&audioLock);
   published = workFrame;
