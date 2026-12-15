@@ -1,6 +1,7 @@
 #include "frameMetrics.h"
 #include "spatialMap.h"
 #include "audioLab.h"
+#include "audioRecorder.h"
 #include "reactorMix.h"
 #include "spatialRotation.h"
 #include "ringCalibration.h"
@@ -825,6 +826,10 @@ void setupWebSockets() {
     }
   });
   server.addHandler(&ws_chart);
+  setupAudioRecorder(server);
+  server.on("/record", HTTP_GET, [](AsyncWebServerRequest* request) {
+    request->send(LittleFS, "/record.html", "text/html");
+  });
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(LittleFS, "/index.html", "text/html");

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132720">
+  <title>Record audio · ProTreeLED</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 100%/1.5 system-ui, sans-serif;
+      color: #e8f3ec;
+      background: #0e1411;
+    }
+    * { box-sizing: border-box; }
+    body, p, h1 { margin: 0; }
+    header { background: #132720; border-bottom: 4px solid #d4aa5d; }
+    main, nav { width: min(100% - 2rem, 42rem); margin-inline: auto; }
+    nav, .row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+    nav { padding-block: 1rem; }
+    strong { font-size: 1.2rem; }
+    a, strong span { color: #82dfad; }
+    main { padding-block: 2rem; display: grid; gap: 1rem; }
+    h1 { font-size: 1.65rem; }
+    p, small { color: #aec2b8; }
+    section { background: #19231e; border: 1px solid #374c42; border-radius: .85rem; padding: 1.2rem; display: grid; gap: 1rem; }
+    #clock { font: 2rem ui-monospace, monospace; }
+    #status { color: #82dfad; font-weight: 650; }
+    #status.live { color: #ff9a88; }
+    #status.live::before { content: '● '; }
+    canvas { width: 100%; height: 6rem; background: #101a14; border-radius: .45rem; }
+    button, #save { font: inherit; font-weight: 650; border: 0; border-radius: .5rem; padding: .68rem 1.1rem; background: #82dfad; color: #101a14; cursor: pointer; text-decoration: none; }
+    #stop { background: #ff9a88; }
+    button:disabled { opacity: .55; cursor: wait; }
+    #notice { color: #f4c978; }
+    #notice:empty { display: none; }
+    audio { width: 100%; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header><nav><strong>ProTree<span>LED</span></strong><a href="/audio">← Audio monitor</a></nav></header>
+  <main>
+    <div>
+      <h1>Record the tree microphone</h1>
+      <p>16 kHz · 24-bit mono WAV · before gain and noise filtering</p>
+    </div>
+    <section>
+      <div class="row"><span id="status" role="status">Ready</span><span id="clock">00:00.0</span></div>
+      <canvas id="meter" width="960" height="144" aria-label="Recent microphone peaks"></canvas>
+      <div class="row">
+        <button id="start">Record</button>
+        <button id="stop" hidden>Stop</button>
+        <small id="details">Up to 10 minutes per take</small>
+      </div>
+      <p id="notice" role="alert"></p>
+      <audio id="playback" controls hidden></audio>
+      <a id="save" hidden>Download WAV</a>
+    </section>
+    <p>Keep this tab in front and your screen awake. Download each take before leaving. Raw recordings may sound quiet.</p>
+    <p>Use only on trusted Wi-Fi. Anyone with access to the tree can record. Let people nearby know before recording.</p>
+  </main>
+  <script>
+    'use strict';
+    const el = id => document.getElementById(id);
+    const rate = 16000, blockBytes = 512 * 3;
+    const start = el('start'), stop = el('stop'), save = el('save');
+    const statusLabel = el('status'), playback = el('playback');
+    const canvas = el('meter'), ctx = canvas.getContext('2d');
+    let socket, timer, watchdog, stopping, chunks, size, peaks, bufferMs;
+
+    function wavHeader(bytes) {
+      // RIFF chunks have a pad byte for odd sizes. Each 512-sample block is even.
+      const view = new DataView(new ArrayBuffer(44));
+      const tag = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+      tag(0, 'RIFF');
+      view.setUint32(4, 36 + bytes, true);
+      tag(8, 'WAVE');
+      tag(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true);
+      view.setUint32(28, rate * 3, true);
+      view.setUint16(32, 3, true);
+      view.setUint16(34, 24, true);
+      tag(36, 'data');
+      view.setUint32(40, bytes, true);
+      return view.buffer;
+    }
+
+    function display(packet) {
+      if (packet) {
+        const bytes = new Uint8Array(packet);
+        for (let block = 0; block < bytes.length; block += blockBytes) {
+          let peak = 0;
+          for (let i = block; i < block + blockBytes; i += 3) {
+            const sample = (bytes[i] << 8 | bytes[i + 1] << 16 | bytes[i + 2] << 24) >> 8;
+            peak = Math.max(peak, Math.abs(sample));
+          }
+          peaks.push(Math.max(0, 1 + 20 * Math.log10((peak || 1) / 8388608) / 90));
+          if (peaks.length > 160) peaks.shift();
+        }
+      }
+      ctx.clearRect(0, 0, 960, 144);
+      for (let i = 0; i < 160; ++i) {
+        const h = Math.max(1, 68 * (peaks[i - 160 + peaks.length] || 0));
+        ctx.fillStyle = h > 66 ? '#ff9a88' : '#82dfad';
+        ctx.fillRect(i * 6, 72 - h, 4, h * 2);
+      }
+      const seconds = size / (rate * 3);
+      el('clock').textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' +
+        (Math.floor(seconds * 10) % 600 / 10).toFixed(1).padStart(4, '0');
+      el('details').textContent = (size / 1e6).toFixed(2) + ' MB' +
+        (socket && bufferMs ? ' · ' + (bufferMs / 1000).toFixed(2) + ' s buffer' : '');
+    }
+
+    function finish(error = '') {
+      clearTimeout(timer);
+      clearTimeout(watchdog);
+      const ws = socket;
+      socket = null;
+      ws.close();
+      if (!size && !error) error = 'No audio received. Check the microphone and try again.';
+      statusLabel.classList.remove('live');
+      statusLabel.textContent = error ? (size ? 'Partial recording' : 'Recording stopped') : 'Ready to download';
+      el('notice').textContent = error;
+      start.hidden = false;
+      stop.hidden = true;
+      if (size) {
+        const file = new Blob([wavHeader(size), ...chunks], {type: 'audio/wav'});
+        save.href = URL.createObjectURL(file);
+        save.download = 'ProTreeLED-' + new Date().toISOString().replace(/[:.]/g, '-') +
+          (error ? '-partial' : '') + '.wav';
+        save.textContent = error ? 'Download partial WAV' : 'Download WAV';
+        playback.src = save.href;
+        playback.hidden = save.hidden = false;
+      }
+      chunks = [];
+      display();
+    }
+
+    function watch() {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => finish('No audio for four seconds. Check Wi-Fi and the microphone.'), 4000);
+    }
+
+    function pull() {
+      timer = null;
+      if (socket.readyState === WebSocket.OPEN) socket.send(stopping ? 's' : 'r');
+    }
+
+    start.onclick = () => {
+      if (socket) return;
+      if (!save.hidden) {
+        if (!confirm('Replace the current recording? Download it first if you want to keep it.')) return;
+        playback.pause();
+        playback.removeAttribute('src');
+        playback.load();
+        URL.revokeObjectURL(save.href);
+        save.removeAttribute('href');
+        playback.hidden = save.hidden = true;
+      }
+      size = bufferMs = 0;
+      chunks = [];
+      peaks = [];
+      stopping = false;
+      start.hidden = true;
+      stop.hidden = stop.disabled = false;
+      el('notice').textContent = '';
+      statusLabel.textContent = 'Connecting…';
+      display();
+      const url = new URL('/ws_record', location.href);
+      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = socket = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      watch();
+      ws.onclose = event => {
+        if (socket === ws) finish(event.reason || 'Connection lost. Only received audio is available.');
+      };
+      ws.onmessage = ({data}) => {
+        if (socket !== ws) return;
+        // Keep one pull outstanding. Catch up immediately after slow Wi-Fi.
+        if (data instanceof ArrayBuffer) {
+          if (!data.byteLength || data.byteLength % blockBytes) return finish('Invalid audio block.');
+          watch();
+          chunks.push(data);
+          size += data.byteLength;
+          display(data);
+        } else if (/^ready (8|64)$/.test(data)) {
+          bufferMs = Number(data.split(' ')[1]) * 32;
+          statusLabel.textContent = 'Recording';
+          statusLabel.classList.add('live');
+        } else if (data !== 'wait') {
+          const [result, count] = data.split(' ');
+          if (Number(count) * blockBytes !== size) return finish('Audio transfer incomplete.');
+          if (result === 'done' || result === 'limit') return finish();
+          return finish(result === 'overrun' ? 'Wi-Fi fell behind. Recording stopped before losing samples.'
+                                             : 'Microphone input interrupted. Check the I2S connection.');
+        }
+        timer = setTimeout(pull, stopping || data.byteLength >= 3 * blockBytes ? 0 : 60);
+      };
+    };
+
+    stop.onclick = () => {
+      stopping = true;
+      stop.disabled = true;
+      statusLabel.textContent = 'Finishing…';
+      if (timer != null) {
+        clearTimeout(timer);
+        pull();
+      }
+    };
+    window.addEventListener('beforeunload', event => {
+      if (socket) { event.preventDefault(); event.returnValue = ''; }
+    });
+    window.addEventListener('pagehide', () => {
+      if (socket) finish('Recording interrupted.');
+    });
+  </script>
+</body>
+</html>
