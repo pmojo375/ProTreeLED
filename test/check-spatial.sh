@@ -28,7 +28,7 @@ c++ -std=c++11 -O2 -Isrc test/animation-primitives.cpp -o "$tmp/primitives"
 c++ -std=c++11 -O2 -Isrc test/frame-metrics.cpp -o "$tmp/metrics"
 "$tmp/metrics"
 
-node --test test/slider-gestures.test.cjs
+node --test test/slider-gestures.test.cjs test/recording.test.cjs
 
 c++ -std=c++11 -O2 -Isrc test/effect-motion.cpp -o "$tmp/motion"
 "$tmp/motion"
@@ -38,6 +38,9 @@ c++ -std=c++11 -O2 -Isrc test/volumetric-effects.cpp src/volumetricEffects.cpp -
 
 c++ -std=c++11 -O2 -Isrc test/audio_response.cpp src/audioAnalysis.cpp -o "$tmp/audio"
 "$tmp/audio"
+
+c++ -std=c++11 -O2 -pthread -Isrc test/record-buffer.cpp -o "$tmp/record-buffer"
+"$tmp/record-buffer"
 
 c++ -std=c++11 -O2 -Isrc test/liquid-slosh.cpp src/liquidSlosh.cpp -o "$tmp/slosh"
 "$tmp/slosh"

@@ -1,4 +1,5 @@
 #include "mic.h"
+#include "audioRecorder.h"
 #include "effectModes.h"
 #include "ledFunctions.h"
 #include <atomic>
@@ -14,6 +15,7 @@ fl::shared_ptr<fl::audio::Processor> processor;
 TempoSpectrumAnalyzer tempoSpectrum;
 AudioFrameTracker tracker;
 AudioAutoGain autoGain;
+QueueHandle_t i2sEvents = nullptr;
 AudioFrame workFrame;
 AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
@@ -153,6 +155,7 @@ void requestTempoLock(bool locked) {
 
 void captureAudio() {
   if (!ready) {
+    recordMicBlock(nullptr, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
     return;
   }
@@ -172,6 +175,14 @@ void captureAudio() {
   // and never drifts if Wi-Fi or OS scheduling slightly delays a hop.
   const uint64_t nowUs = uint64_t(esp_timer_get_time());
   const uint64_t procStartUs = nowUs;
+  // Preserve the raw signal. Never splice across a reported DMA gap.
+  i2s_event_t event;
+  bool gap = false;
+  while (i2sEvents && xQueueReceive(i2sEvents, &event, 0) == pdTRUE) {
+    if (event.type == I2S_EVENT_RX_Q_OVF || event.type == I2S_EVENT_DMA_ERROR) gap = true;
+  }
+  recordMicBlock(words, gap ? 0 : count);
+
   const float nominalDt = count > 0 ? float(count) / float(SAMPLE_RATE)
                                     : float(SAMPLES) / float(SAMPLE_RATE);
   float dtSeconds = nominalDt;
@@ -302,7 +313,7 @@ void setupI2S() {
   pins.ws_io_num = 15;
   pins.data_out_num = I2S_PIN_NO_CHANGE;
   pins.data_in_num = 34;
-  esp_err_t err = i2s_driver_install(I2S_NUM_0, &config, 0, nullptr);
+  esp_err_t err = i2s_driver_install(I2S_NUM_0, &config, 16, &i2sEvents);
   if (err == ESP_OK) err = i2s_set_pin(I2S_NUM_0, &pins);
   if (err == ESP_OK) err = i2s_set_clk(I2S_NUM_0, SAMPLE_RATE, I2S_BITS_PER_SAMPLE_32BIT, I2S_CHANNEL_MONO);
   ready = err == ESP_OK;
