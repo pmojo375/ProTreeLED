@@ -251,6 +251,8 @@
           <h3>Rhythm &amp; Structure</h3>
           <div class="det-grid">
             <div class="det-pill" data-bit="1"><span class="det-name">BEAT</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill cyan" data-bit="4096" title="Trusted beat clock"><span class="det-name">CLOCK</span><span class="det-cnt mono">0</span></div>
+            <div class="det-pill gold" data-bit="0" title="Primary cues from the active Audio Lab show"><span class="det-name">SHOW</span><span class="det-cnt mono">0</span></div>
             <div class="det-pill gold" data-bit="128"><span class="det-name">DOWNBEAT</span><span class="det-cnt mono">0</span></div>
             <div class="det-pill cyan" data-bit="512"><span class="det-name">BACKBEAT</span><span class="det-cnt mono">0</span></div>
             <div class="det-pill gold" data-bit="256"><span class="det-name">DROP</span><span class="det-cnt mono">0</span></div>
@@ -503,6 +505,7 @@
       paused = !paused;
       pauseBtn.textContent = paused ? 'Resume' : 'Pause';
       statusBadge.classList.toggle('paused', paused);
+      previousCues = undefined;
       if (paused) statusBadge.textContent = 'Paused';
     });
 
@@ -550,10 +553,10 @@
         ctx.stroke();
       }
 
-      if (frame && !frame.silent) {
+      if (frame && frame.clock) {
         const mph = Math.max(0, Math.min(1, (frame.mph || 0) / 1000));
         const bph = Math.max(0, Math.min(1, (frame.bph || 0) / 1000));
-        const isBeat1 = frame.beat === 1;
+        const isBeat1 = frame.aligned && frame.beat === 1;
 
         // Measure progress arc
         ctx.beginPath();
@@ -802,6 +805,7 @@
       }
     }
 
+    let previousCues;
     function updateUi(frame) {
       lastFrame = frame;
       const now = performance.now();
@@ -824,7 +828,7 @@
       const locked = !!frame.locked;
       const bpm = Number(frame.bpm || 0);
       const conf = Math.max(0, Math.min(100, Number(frame.conf || 0)));
-      bpmValue.textContent = ((!silent || locked) && bpm > 0) ? bpm.toFixed(1) : '--';
+      bpmValue.textContent = ((!silent || locked || frame.clock) && bpm > 0) ? bpm.toFixed(1) : '--';
       confValue.textContent = conf + '%';
       if (silent) {
         confDetail.textContent = '—';
@@ -833,23 +837,25 @@
       } else {
         confDetail.textContent = '—';
       }
-      periodValue.textContent = ((!silent || locked) && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
-      measurePhaseVal.textContent = silent ? '—' : Math.round((frame.mph || 0) / 10) + '%';
+      periodValue.textContent = ((!silent || locked || frame.clock) && bpm > 0) ? Math.round(60000 / bpm) + ' ms' : '—';
+      measurePhaseVal.textContent = !frame.clock ? '—' : Math.round((frame.mph || 0) / 10) + '%';
       gateStateVal.textContent = silent ? `Silent ${Number(frame.sil || 0).toFixed(1)}s` : 'Active';
 
       const lockBtn = byId('lockTempoBtn');
+      lockBtn.disabled = !locked && !bpm;
+      byId('halfTempoBtn').disabled = byId('doubleTempoBtn').disabled = !bpm;
       lockBtn.setAttribute('aria-pressed', String(locked));
-      lockBtn.textContent = locked ? 'Locked · Auto' : 'Lock BPM';
+      lockBtn.textContent = locked ? 'Return to Auto' : 'Lock BPM';
       lockBtn.classList.toggle('primary', locked);
 
       lockBadge.className = 'badge';
       if (locked) {
         lockBadge.textContent = 'Manual Lock';
         lockBadge.classList.add('hot');
-      } else if (silent) {
+      } else if (silent && !frame.clock) {
         lockBadge.textContent = 'Silent';
-      } else if (bpm > 0 && conf >= 55) {
-        lockBadge.textContent = 'Tempo Locked';
+      } else if (frame.clock) {
+        lockBadge.textContent = frame.aligned ? 'Bar aligned' : 'Tempo locked';
         lockBadge.classList.add('ok');
       } else if (bpm > 0) {
         lockBadge.textContent = 'Tracking';
@@ -859,19 +865,24 @@
       }
 
       beatPads.forEach((pad, idx) => {
-        pad.classList.toggle('active', !silent && frame.beat === idx + 1);
+        pad.classList.toggle('active', !!frame.clock && frame.beat === idx + 1);
+        pad.querySelector('.tag').textContent = frame.aligned
+          ? ['Downbeat', 'Backbeat', 'Beat', 'Backbeat'][idx] : 'Count';
       });
 
       // Dominant frequency
       const freq = Number(frame.freq || 0);
       domFreqBadge.textContent = (!silent && freq > 0) ? `${freq} Hz${freqToNote(freq)}` : '— Hz';
 
-      // 12 Event Detectors + Counters
+      // SHOW uses the renderer's cumulative counter. A poll can span several cues.
+      const showDelta = frame.cues > previousCues ? frame.cues - previousCues : 0;
+      previousCues = frame.cues;
       const hits = Number(frame.hits || 0);
       const firedNames = [];
       for (const d of detPills) {
-        if (!silent && (hits & d.bit)) {
-          d.count += 1;
+        const count = d.bit === 0 ? showDelta : Number(!!(hits & d.bit));
+        if (count) {
+          d.count += count;
           d.cntEl.textContent = String(d.count);
           d.until = now + 220;
           firedNames.push(d.name);
@@ -986,7 +997,7 @@
         mid: Number(frame.mid || 0),
         treb: Number(frame.treb || 0),
         lvl,
-        hits: silent ? 0 : hits,
+        hits,
       });
       if (timeline.length > maxTimeline) timeline.shift();
 
@@ -1001,6 +1012,7 @@
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(url);
       socket.onopen = () => {
+        previousCues = undefined;
         statusBadge.classList.add('live');
         if (!paused) statusBadge.textContent = 'Live';
         clearInterval(pollTimer);

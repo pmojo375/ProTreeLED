@@ -474,10 +474,15 @@
               <input type="range" id="audioPunch" data-key="Audio Punch" min="0" max="100" value="70">
               <p class="hint">Higher values deepen dark gaps between beats so 3D shapes pop dramatically.</p>
             </div>
-            <div>
+            <div data-modes="36,37" hidden>
               <div class="setting-line"><label for="bpmSync">BPM Sync (%)</label><span class="setting-value" id="bpmSyncValue">85</span></div>
               <input type="range" id="bpmSync" data-key="BPM Sync" min="0" max="100" value="85">
-              <p class="hint">45–100% locks sweeps, rings, orbitals, and beat cues directly to musical beat &amp; measure phase; lower values use direct audio-reactive hits.</p>
+              <p class="hint">At 45% and above, a steady beat drives sweeps and launches. Below 45%, hits trigger them directly. Kicks always light the base.</p>
+            </div>
+            <div data-modes="36,37" hidden>
+              <div class="setting-line"><label for="showLead">Show lead (ms)</label><span class="setting-value" id="showLeadValue">50</span></div>
+              <input type="range" id="showLead" data-key="Show Lead ms" min="0" max="120" value="50">
+              <p class="hint">If the lights feel late, increase the lead. If early, lower it. Applies to synced movement only and stays saved across presets.</p>
             </div>
             <div>
               <div class="setting-line"><label for="colorJump">Color jump on beat (%)</label><span class="setting-value" id="colorJumpValue">55</span></div>
@@ -565,6 +570,8 @@
                 <span class="hud-bpm" id="hudBpm">Listening…</span>
                 <div class="hud-pills">
                   <span class="hit-pill" id="pillBeat">BEAT</span>
+                  <span class="hit-pill" id="pillClock" title="Trusted tempo tick">CLOCK</span>
+                  <span class="hit-pill" id="pillShow" data-modes="35,36,37" hidden title="Primary beat cue used by the light show">SHOW</span>
                   <span class="hit-pill" id="pillKick">KICK</span>
                   <span class="hit-pill" id="pillSnare">SNARE</span>
                   <span class="hit-pill" id="pillHat">HAT</span>
@@ -573,6 +580,7 @@
                   <span class="hit-pill drop" id="pillDrop">DROP</span>
                 </div>
               </div>
+              <p class="hint" data-modes="35,36,37" hidden>BEAT follows the mic. CLOCK follows the tempo. SHOW marks a primary animation cue. Tap on beat 1 to line up a bar, or keep tapping to set the tempo.</p>
               <div class="hud-meters">
                 <div><div class="meter-label"><span>Bass</span><span id="hudBassVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudBassBar"></div></div></div>
                 <div><div class="meter-label"><span>Mid</span><span id="hudMidVal">0</span></div><div class="meter-track"><div class="meter-fill" id="hudMidBar"></div></div></div>
@@ -583,7 +591,7 @@
                 <button type="button" class="chip" id="hudTapBtn">Tap Tempo</button>
                 <button type="button" class="chip" id="hudHalfBtn">½×</button>
                 <button type="button" class="chip" id="hudDoubleBtn">2×</button>
-                <button type="button" class="chip" id="hudLockBtn" aria-pressed="false">Auto BPM</button>
+                <button type="button" class="chip" id="hudLockBtn" aria-pressed="false">Lock BPM</button>
               </div>
             </div>
             <div data-modes="29" hidden>
@@ -952,6 +960,7 @@
     function connect() {
       const url = new URL('/ws_control', location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      let previousCues;
       socket = new WebSocket(url);
       socket.onopen = () => {
         markConnected();
@@ -994,15 +1003,20 @@
           const moodLabel = arousal < 34 ? (valence >= 0 ? 'Calm · Warm' : 'Calm · Soft')
             : (arousal < 62 ? (valence >= 0 ? 'Upbeat' : 'Groove') : 'High Energy');
           const lockTag = locked ? ' (Locked)' : '';
-          byId('hudBpm').textContent = message.silent && !locked
+          byId('hudBpm').textContent = message.silent && !locked && !message.clock
             ? 'Quiet / below floor'
-            : (bpm >= 50 ? `${bpm} BPM${lockTag} · Beat ${beat}/4 · ${moodLabel}` : `Listening… · ${moodLabel}`);
+            : (bpm >= 50 ? `${bpm} BPM${lockTag} · ${message.clock ? (message.aligned ? 'Beat ' : 'Count ') + beat + '/4' : 'Tracking'} · ${moodLabel}` : `Listening… · ${moodLabel}`);
           const hudLockBtn = byId('hudLockBtn');
+          hudLockBtn.disabled = !locked && !bpm;
+          for (const id of ['hudHalfBtn', 'hudDoubleBtn']) byId(id).disabled = !bpm;
           hudLockBtn.setAttribute('aria-pressed', String(locked));
-          hudLockBtn.textContent = locked ? 'Locked (Auto)' : 'Auto BPM';
+          hudLockBtn.textContent = locked ? 'Return to Auto' : 'Lock BPM';
           const hits = Number(message.hits) || 0;
           const setPill = (id, on) => byId(id).classList.toggle('hot', on);
-          setPill('pillBeat', (hits & (1 | 128 | 4096)) !== 0);
+          setPill('pillBeat', (hits & 1) !== 0);
+          setPill('pillClock', (hits & 4096) !== 0);
+          setPill('pillShow', message.cues > previousCues);
+          previousCues = message.cues;
           setPill('pillKick', (hits & (2 | 16)) !== 0);
           setPill('pillSnare', (hits & (4 | 32 | 512 | 1024)) !== 0);
           setPill('pillHat', (hits & (8 | 64)) !== 0);

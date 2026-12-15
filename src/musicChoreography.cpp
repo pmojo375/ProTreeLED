@@ -33,6 +33,10 @@ void MusicChoreographer::reset() {
   spinDir = 1.f;
   barCount = 0;
 
+  predicted = false;
+  directSlot = 0;
+  kickPulse = 0.f;
+  sinceKick = 2.f;
   sinceBeat = 2.f;
   sinceSnare = 2.f;
   sinceBackbeat = 2.f;
@@ -71,50 +75,40 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
   sinceDrop = fminf(10.f, sinceDrop + dt);
 
   // 1. Determine tempo lock & choreographed vs direct reactive regime.
-  const bool validBpm = !audio.silent && audio.bpm >= 50.f && audio.bpm <= 220.f;
-  const bool bpmLocked = validBpm && (audio.tempoLocked || audio.beatConfidence >= 0.28f);
+  const bool bpmLocked = audio.clockActive && audio.bpm >= 50.f && audio.bpm <= 220.f;
   const bool choreographed = !params.directMode && bpmLocked && bpmSync >= 0.45f;
 
   const float freeBps = clampf(params.speed * 1.15f, 0.45f, 3.0f);
-  const float detectedBps = validBpm ? (audio.bpm / 60.f) : freeBps;
+  const float detectedBps = bpmLocked ? (audio.bpm / 60.f) : freeBps;
   const float beatsPerSec = choreographed
                                 ? detectedBps
                                 : (freeBps * (1.f - bpmSync) + detectedBps * bpmSync);
   const float beatPeriod = clampf(1.f / fmaxf(0.4f, beatsPerSec), 0.27f, 1.35f);
 
-  // 2. Phase-lock beatPhase, measurePhase, and orbitAngle directly to the musical clock.
-  //    Bass energy NEVER warps animation speed when BPM-synced.
-  if (bpmLocked && bpmSync > 0.10f) {
-    if (!phaseInitialized) {
-      beatPhase = Animation::clamp01(audio.beatPhase);
-      measurePhase = Animation::clamp01(audio.measurePhase);
-      orbitAngle = measurePhase * kTwoPi;
-      phaseInitialized = true;
-    } else {
-      // Advance nominally at exact tempo, then smoothly pull onto audio.beatPhase / measurePhase.
-      // On a sudden Beat-1 phase jump (e.g. manual Tap Tempo), snap immediately.
-      const bool phaseJump = (audio.hits & AudioHitDownbeat) != 0 &&
-                             fabsf(circleDelta(audio.measurePhase, measurePhase)) > 0.14f;
-      if (phaseJump) {
-        beatPhase = Animation::clamp01(audio.beatPhase);
-        measurePhase = Animation::clamp01(audio.measurePhase);
-      } else {
-        beatPhase = wrapUnit(beatPhase + dt * beatsPerSec);
-        measurePhase = wrapUnit(measurePhase + dt * beatsPerSec * 0.25f);
-        const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync) * bpmSync;
-        beatPhase = wrapUnit(beatPhase + circleDelta(audio.beatPhase, beatPhase) * pull);
-        measurePhase = wrapUnit(measurePhase + circleDelta(audio.measurePhase, measurePhase) * pull);
-      }
+  // Lead only the trusted visual grid. Consume the following real tick
+  // once so a predicted launch cannot be replayed on the audio boundary.
+  const bool tick = (audio.hits & AudioHitBeatClock) != 0;
+  const bool alreadyShown = predicted;
+  if (!choreographed || tick) predicted = false;
+  const float lead = choreographed ? clampf(params.leadSeconds / beatPeriod, 0.f, 0.40f) : 0.f;
+  const bool anticipate = choreographed && !predicted && lead > 0.f &&
+                          audio.beatPhase + lead >= 1.f;
+  if (anticipate) predicted = true;
+  const uint8_t slot = predicted ? audio.nextBeat : audio.beatNumber;
+  const bool gridCue = anticipate || (tick && !alreadyShown);
+  const bool gridDownbeat = anticipate ? (audio.barAligned && slot == 1)
+                                      : (!alreadyShown && (audio.hits & AudioHitDownbeat));
 
-      // Orbit angle tracks measurePhase cleanly (respecting spinDir reversals on phrase boundaries).
-      const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync) * bpmSync;
-      const float targetOrbit = wrapUnit(spinDir > 0.f ? measurePhase : (1.f - measurePhase));
-      const float curOrbitNorm = wrapUnit(orbitAngle / kTwoPi);
-      const float nextOrbitNorm = wrapUnit(
-          curOrbitNorm + dt * beatsPerSec * 0.25f * spinDir +
-          circleDelta(targetOrbit, curOrbitNorm) * pull * 0.65f);
-      orbitAngle = nextOrbitNorm * kTwoPi;
-    }
+  if (choreographed) {
+    // Use the same phase for the sweep, beat pulse and quadrant selection.
+    beatPhase = wrapUnit(audio.beatPhase + lead);
+    measurePhase = (slot - 1 + beatPhase) * 0.25f;
+    const float target = wrapUnit(spinDir * measurePhase);
+    const float orbit = wrapUnit(orbitAngle / kTwoPi + dt * beatsPerSec * 0.25f * spinDir);
+    const float pull = Animation::smoothingTimeConstant(dt, 0.14f - 0.08f * bpmSync);
+    orbitAngle = kTwoPi * (phaseInitialized ? wrapUnit(orbit + circleDelta(target, orbit) * pull)
+                                            : target);
+    phaseInitialized = true;
   } else {
     phaseInitialized = false;
     beatPhase = wrapUnit(beatPhase + dt * beatsPerSec);
@@ -140,7 +134,17 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
 
   // 4. Quantized, tempo-rate-limited musical cues.
   const bool activeMusic = !audio.silent && influence > 0.01f;
-  const bool hasSignal = audio.level > 0.05f || audio.bass > 0.07f || audio.mid > 0.08f;
+  // A detected kick still gets an immediate, localized response between
+  // predicted beats. Do not launch another ring or move the quadrant.
+  sinceKick = fminf(2.f, sinceKick + dt);
+  const bool kick = (audio.hits & AudioHitKick) ||
+                    ((audio.hits & AudioHitBassSpike) && audio.bass > 0.32f);
+  if (activeMusic && kick && sinceKick >= 0.115f) {
+    sinceKick = 0.f;
+    kickPulse = influence * (0.65f + 0.35f * Animation::clamp01(audio.bass));
+  } else {
+    kickPulse *= Animation::decayFactor(dt, 11.f + 6.f * decayCtrl);
+  }
 
   bool beatCue = false;
   bool downbeatCue = false;
@@ -150,28 +154,25 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
   bool glintCue = false;
   bool dropCue = false;
 
-  if (activeMusic) {
-    if (choreographed) {
-      // Strictly 1x per locked musical beat (no mid-beat double triggers).
-      if ((audio.hits & AudioHitBeatClock) && hasSignal && sinceBeat >= beatPeriod * 0.55f) {
-        beatCue = true;
-      }
-      downbeatCue = (audio.hits & AudioHitDownbeat) != 0 && hasSignal;
-    } else {
-      // Direct audio-reactive mode (or unlocked tempo): onset-driven with sensible spacing.
-      const float directGap = params.directMode ? 0.15f : clampf(0.38f - 0.18f * influence, 0.18f, 0.40f);
-      if ((audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike | AudioHitBeatClock)) &&
-          sinceBeat >= directGap) {
-        beatCue = true;
-      }
-      downbeatCue = (audio.hits & AudioHitDownbeat) != 0 && hasSignal;
-    }
+  if (choreographed && influence > 0.01f) {
+    // Brief microphone gate closures are covered by the tracker's hold.
+    beatCue = gridCue && sinceBeat >= beatPeriod * 0.55f;
+    downbeatCue = gridDownbeat && beatCue;
+  } else if (activeMusic) {
+    const float gap = params.directMode ? 0.15f : 0.28f - 0.10f * influence;
+    beatCue = (audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike)) &&
+              sinceBeat >= gap;
+    if (beatCue) directSlot = directSlot % 4 + 1;
+  }
+  const bool barCue = choreographed ? (beatCue && slot == 1)
+                                    : (beatCue && directSlot == 1);
 
+  if (activeMusic) {
     // Backbeat cue (Beats 2 & 4 accent): separated cleanly from Beat 1/3 primary sweeps.
     const float backbeatMinGap = choreographed ? (beatPeriod * 0.72f) : 0.24f;
-    const bool isBackbeatSlot = (audio.beatNumber == 2 || audio.beatNumber == 4);
+    const bool isBackbeatSlot = (slot == 2 || slot == 4);
     const bool rawBackbeat = (audio.hits & AudioHitBackbeat) != 0;
-    const bool slotBackbeat = choreographed && beatCue && isBackbeatSlot &&
+    const bool slotBackbeat = choreographed && audio.barAligned && beatCue && isBackbeatSlot &&
                               (audio.mid > 0.22f || (audio.hits & AudioHitSnare) != 0);
     if ((rawBackbeat || slotBackbeat) && sinceBackbeat >= backbeatMinGap) {
       backbeatCue = true;
@@ -229,8 +230,8 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
     beatPulse *= Animation::decayFactor(dt, (2.2f / beatPeriod) / tailMul);
   }
 
+  if (barCue) ++barCount;
   if (downbeatCue) {
-    ++barCount;
     downbeatSweep = 1.f;
     strobeEnv = fmaxf(strobeEnv, 0.78f * (0.45f + 0.55f * sectionEnergy));
     paletteTarget += colorJump * (choreographed ? 42.f : 56.f);
@@ -339,6 +340,9 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
   out.orbitAngle = orbitAngle;
   out.spinDir = spinDir;
   out.barCount = barCount;
+  out.beatNumber = choreographed ? slot : (directSlot ? directSlot : 1);
+  out.kickPulse = kickPulse;
+  out.barCue = barCue;
   out.beatCue = beatCue;
   out.downbeatCue = downbeatCue;
   out.backbeatCue = backbeatCue;
@@ -357,6 +361,9 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
   out.dropFlash = dropFlash;
   out.dropWave = dropWave;
   out.sectionEnergy = sectionEnergy;
+  out.showLevel = audio.silent
+      ? Animation::clamp01(1.f - (audio.silenceSeconds - kBeatHoldSeconds) / 0.32f)
+      : 1.f;
   out.baseDuck = buildupDuck;
   out.accentBudget = accentBudget;
   out.palettePos = fmodf(fmodf(palettePos, 256.f) + 256.f, 256.f);

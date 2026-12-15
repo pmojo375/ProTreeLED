@@ -423,6 +423,8 @@ void AudioFrameTracker::reset() {
   lastAcf = 0;
   lastFourier = 0;
   tempoLocked = false;
+  tracking = tapped = heardSignal = false;
+  resetMeter();
   tapCount = 0;
   tapBeat = 1;
   tapBeatPending = false;
@@ -463,6 +465,8 @@ void AudioFrameTracker::tapTempo(uint32_t nowMs) {
     tapBeat = uint8_t((tapBeat % 4) + 1);
     clockBeat = tapBeat;
   }
+  resetMeter();
+  tapped = true;
   // Align beat phase immediately onto the tap & queue an instant beat pulse on the tree.
   clockPhase = 0.f;
   phaseCos = 0.f;
@@ -482,10 +486,11 @@ void AudioFrameTracker::tapTempo(uint32_t nowMs) {
 }
 
 void AudioFrameTracker::scaleTempo(float factor) {
-  if (!(factor > 0.f)) return;
-  const float base = smoothBpm > 0.f ? smoothBpm : 104.f;
-  const float scaled = fmaxf(50.f, fminf(200.f, base * factor));
+  if (!(factor > 0.f) || smoothBpm <= 0.f) return;
+  const float scaled = fmaxf(50.f, fminf(200.f, smoothBpm * factor));
   smoothBpm = scaled;
+  resetMeter();
+  tapped = false;
   tempoLocked = true;
   if (tempoConfidence < 0.75f) tempoConfidence = 0.75f;
   // Seed belief histogram around the scaled tempo so unlocking later stays smooth.
@@ -496,11 +501,11 @@ void AudioFrameTracker::scaleTempo(float factor) {
 }
 
 void AudioFrameTracker::setTempoLocked(bool locked) {
+  // Do not turn the internal acquisition rate into a user-visible tempo.
+  if (locked && smoothBpm <= 0.f) return;
   tempoLocked = locked;
-  if (locked && smoothBpm <= 0.f) {
-    smoothBpm = 104.f;
-  }
   if (!locked) {
+    tapped = false;
     tapCount = 0;
     tapBeat = 1;
   }
@@ -865,6 +870,72 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
   }
 }
 
+void AudioFrameTracker::resetMeter() {
+  for (float& peak : accents) peak = 0.f;
+  lastSlot = candidate = -1;
+  repeats = pendingOrigin = origin = 0;
+  aligned = false;
+}
+
+void AudioFrameTracker::trackMeter(const float* bands, float phase) {
+  // Use raw bass peaks, before EQ normalization/decay. Group early and late
+  // attacks around the nearest quarter note and ignore the offbeat.
+  const int slot = (clockBeat - 1 + (phase >= 0.5f ? 1 : 0)) % 4;
+  if (slot == 0 && lastSlot == 3) {
+    int best = 0;
+    float runnerUp = 0.f;
+    int populated = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (accents[i] > accents[best]) best = i;
+      if (accents[i] > 0.f) ++populated;
+    }
+    for (int i = 0; i < 4; ++i) {
+      if (i != best) runnerUp = fmaxf(runnerUp, accents[i]);
+    }
+    // Flat four-on-the-floor and alternating equal kicks are ambiguous.
+    if (populated == 4 && accents[best] > 1.10f * runnerUp) {
+      repeats = best == candidate ? repeats + 1 : 1;
+      candidate = best;
+      if (repeats >= (aligned ? 4 : 2)) {
+        pendingOrigin = best;
+        aligned = true;
+      }
+    } else {
+      repeats = 0;
+    }
+    for (float& peak : accents) peak = 0.f;
+  }
+  lastSlot = slot;
+  if (bands && (phase < 0.20f || phase > 0.80f)) {
+    const float bass = bands[0] + bands[1] + bands[2] + bands[3];
+    accents[slot] = fmaxf(accents[slot], bass);
+  }
+}
+
+void AudioFrameTracker::publishClock(AudioFrame& frame, TempoUpdateResult& result,
+                                     bool wrapped, bool silent) {
+  if (!silent) heardSignal = true;
+  if (silent && frame.silenceSeconds > kBeatHoldSeconds) heardSignal = false;
+  // Separate signal gating from musical time. Acquire conservatively and
+  // ride through weaker passages without switching modes every few frames.
+  tracking = smoothBpm > 0.f && (tempoLocked || tempoConfidence >= (tracking ? 0.35f : 0.55f));
+  const bool extendedRest = silent && frame.silenceSeconds > 1.2f;
+  if (!tracking || extendedRest) resetMeter();
+  if (!tempoLocked && extendedRest) tapped = false;
+  if (wrapped) origin = pendingOrigin;
+  frame.clockActive = tracking && heardSignal;
+  frame.barAligned = aligned || tapped;
+  frame.beatPhase = clockPhase;
+  frame.beatNumber = uint8_t((clockBeat - 1 + 4 - origin) % 4 + 1);
+  frame.nextBeat = uint8_t((clockBeat + 4 - pendingOrigin) % 4 + 1);
+  frame.measurePhase = (frame.beatNumber - 1 + clockPhase) * 0.25f;
+  frame.tempoLocked = tempoLocked;
+  if (wrapped && frame.clockActive) {
+    result.beatTick = true;
+    result.downbeatTick = frame.barAligned && frame.beatNumber == 1;
+  }
+}
+
 TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrKickHit,
                                                  bool silent, float dtSeconds,
                                                  const float* rawBands,
@@ -876,6 +947,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
   avgHopDt = Animation::approach(avgHopDt, dt, Animation::smoothingTimeConstant(dt, 1.0f));
   const float hopRate = 1.f / fmaxf(0.010f, avgHopDt);
 
+  bool wrapped = false;
   if (tapBeatPending) {
     tapBeatPending = false;
     result.beatTick = true;
@@ -899,6 +971,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
       if (clockPhase >= 1.f) {
         clockPhase = fmodf(clockPhase, 1.f);
         clockBeat = uint8_t((clockBeat % 4) + 1);
+        wrapped = true;
       }
     }
     if (frame.silenceSeconds > 3.5f) {
@@ -937,10 +1010,8 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     frame.tempoPeakRatio = tempoLocked ? 0.f : lastPeakRatio;
     frame.tempoAcf = tempoLocked ? 0.f : lastAcf;
     frame.tempoFourier = tempoLocked ? 0.f : lastFourier;
-    frame.beatPhase = clockPhase;
-    frame.beatNumber = clockBeat;
-    frame.measurePhase = ((clockBeat - 1) + clockPhase) * 0.25f;
-    frame.tempoLocked = tempoLocked;
+    if (tracking && !tapped) trackMeter(nullptr, clockPhase);
+    publishClock(frame, result, wrapped, true);
     return result;
   }
 
@@ -975,7 +1046,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     runTempogramStep(hopRate, dt);
   }
 
-  // 3. Strictly monotonic 1 -> 2 -> 3 -> 4 circular-vector PLL beat clock.
+  // 3. Keep the internal PLL moving while acquiring tempo. publishClock gates its output.
   constexpr float kTwoPi = 6.283185307f;
   const float activeBpm = smoothBpm > 0.f ? smoothBpm : 104.f;
   const float beatPeriod = 60.f / activeBpm;
@@ -1013,8 +1084,12 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
       phaseSin = nextSin;
     }
   } else {
-    // Manual Tap / Lock stays strictly crystal-clocked so off-beat synths or sidechain swells
-    // can never drag a tapped beat out of phase.
+    // Lock BPM holds the rate but can trim slow drift from close drum hits.
+    // Explicit taps own phase absolutely. Ignore syncopation on either side.
+    const float error = clockPhase > 0.5f ? clockPhase - 1.f : clockPhase;
+    if (!tapped && beatOrKickHit && fabsf(error) < 0.14f) {
+      phaseCorr = -error * 0.12f;
+    }
     phaseCos = 0.f;
     phaseSin = 0.f;
   }
@@ -1024,8 +1099,7 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     clockPhase -= 1.f;
     if (clockPhase >= 1.f) clockPhase = fmodf(clockPhase, 1.f);
     clockBeat = uint8_t((clockBeat % 4) + 1);
-    result.beatTick = true;
-    if (clockBeat == 1) result.downbeatTick = true;
+    wrapped = true;
   } else if (clockPhase < 0.f) {
     clockPhase = 0.f;
   }
@@ -1035,10 +1109,11 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
   frame.tempoPeakRatio = lastPeakRatio;
   frame.tempoAcf = lastAcf;
   frame.tempoFourier = lastFourier;
-  frame.beatPhase = clockPhase;
-  frame.beatNumber = clockBeat;
-  frame.measurePhase = ((clockBeat - 1) + clockPhase) * 0.25f;
-  frame.tempoLocked = tempoLocked;
+  if (tracking && !tapped) {
+    if (prevHalfBands) trackMeter(prevHalfBands, clockPhase);
+    trackMeter(src, clockPhase);
+  }
+  publishClock(frame, result, wrapped, false);
   return result;
 }
 
@@ -1105,6 +1180,9 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   frame.buildupProgress *= decay;
   frame.dropImpact *= decay;
   frame.beatConfidence *= decay;
+  frame.clockActive = frame.barAligned = false;
+  tracking = heardSignal = false;
+  resetMeter();
   frame.tempoPeakRatio = 0.f;
   frame.tempoAcf = 0.f;
   frame.tempoFourier = 0.f;

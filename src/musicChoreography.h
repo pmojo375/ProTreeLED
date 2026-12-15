@@ -16,6 +16,7 @@ struct ChoreographyParams {
   float colorJump;       // 0..1 palette step boldness on beats/bars
   float influence;       // 0..1 (0 = ambient, 1 = full music dynamics)
   float decayControl;    // 0..1 (higher = tighter decay, lower = longer deliberate trails)
+  float leadSeconds = 0.f;  // Advance trusted visual cues only
   bool directMode;       // True for Mode 35 Audio Playground (always prefers direct hits)
 };
 
@@ -34,6 +35,9 @@ struct ChoreographyFrame {
   uint32_t barCount;     // Monotonic measure counter
 
   // Clean, tempo-gated musical cues (true for 1 render frame when triggered)
+  uint8_t beatNumber;    // Visual slot, including prediction
+  bool barCue;           // Four-beat boundary for pacing, even with ambiguous accents
+  float kickPulse;       // Fast bottom punch, independent of the tempo grid
   bool beatCue;          // Primary musical beat (locked BeatClock when choreographed)
   bool downbeatCue;      // Measure Beat 1 cue
   bool backbeatCue;      // Beats 2 & 4 accent cue
@@ -54,6 +58,7 @@ struct ChoreographyFrame {
   float dropFlash;       // 0..1 drop climax bloom
   float dropWave;        // 0..2.0 expanding 3D drop shell radius
   float sectionEnergy;   // 0..1 slow musical energy (separates calm verses from loud choruses)
+  float showLevel;        // Fade to black after a sustained pause, before idle
   float baseDuck;        // 0.38..1.0 ducks competing base layers during buildups
   float accentBudget;    // 0.25..1.0 restrains secondary accents in calm passages
   float palettePos;      // 0..256 smoothly interpolated palette base
@@ -74,6 +79,10 @@ class MusicChoreographer {
   float spinDir;
   uint32_t barCount;
 
+  bool predicted;
+  uint8_t directSlot;
+  float kickPulse;
+  float sinceKick;
   float sinceBeat;
   float sinceSnare;
   float sinceBackbeat;

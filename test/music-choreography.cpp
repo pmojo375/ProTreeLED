@@ -9,7 +9,108 @@ static float circleErr(float a, float b) {
   return std::fabs(d);
 }
 
+// Run both the tempo tracker and the show, including the overlapping half
+// window used on the device. Offset the start by eighth notes, not whole bars.
+static void checkRhythm(int offset, bool steady, float sync) {
+  AudioFrameTracker tracker;
+  MusicChoreographer show;
+  AudioFrame audio{};
+  audio.silent = false;
+  audio.level = 0.65f;
+  audio.moodArousal = 0.6f;
+  ChoreographyParams params{};
+  params.speed = 1.275f;
+  params.bpmSync = sync;
+  params.influence = 0.85f;
+  params.leadSeconds = 0.05f;
+  int cues = 0, downbeats = 0;
+  for (int ms = 0; ms < 24000; ms += 32) {
+    const int time = 2000 + ms + offset;
+    const bool kick = !steady && time % 500 < 32;
+    auto pulse = [steady](int t) {
+      return steady ? 0.f : std::exp(-(t % 500) / 65.f) * (t % 2000 < 500 ? 1.f : 0.7f);
+    };
+    float bands[FFT_BANDS], half[FFT_BANDS];
+    for (int i = 0; i < FFT_BANDS; ++i) {
+      const float scale = i < 4 ? 180.f : 65.f;
+      bands[i] = 6.f + scale * pulse(time);
+      half[i] = 6.f + scale * pulse(time - 16);
+    }
+    audio.bass = 0.2f + 0.7f * pulse(time);
+    const auto clock = tracker.updateTempo(audio, kick, false, 0.032f, bands, half);
+    audio.hits = (kick ? AudioHitKick : 0) | (clock.beatTick ? AudioHitBeatClock : 0) |
+                 (clock.downbeatTick ? AudioHitDownbeat : 0);
+    const auto c = show.update(audio, 0.032f, params);
+    if (steady) {
+      assert(!clock.beatTick && !c.beatCue && !c.downbeatCue);
+      continue;
+    }
+    if (kick) assert(c.kickPulse > 0.5f);
+    if (ms < 4000) assert(c.beatCue == kick);
+    if (ms < 16000) continue;
+    assert(c.choreographed);
+    if (c.beatCue) {
+      ++cues;
+      assert(std::abs((time + 250) % 500 - 250) <= 64);
+    }
+    if (c.downbeatCue) {
+      ++downbeats;
+      assert(c.beatNumber == 1 && c.beatCue);
+      assert(std::abs((time + 1000) % 2000 - 1000) <= 64);
+    }
+  }
+  if (!steady) assert(cues == 16 && downbeats == 4);
+}
+
+static void checkPrediction() {
+  MusicChoreographer show;
+  ChoreographyParams params{};
+  params.bpmSync = params.influence = 1.f;
+  params.leadSeconds = 0.05f;
+  AudioFrame audio{};
+  audio.clockActive = audio.barAligned = true;
+  audio.silent = false;
+  audio.bpm = 120.f;
+  audio.beatNumber = 4;
+  audio.nextBeat = 1;
+  audio.beatPhase = 0.88f;
+  assert(!show.update(audio, 0.02f, params).beatCue);
+  audio.beatPhase = 0.92f;
+  auto cue = show.update(audio, 0.02f, params);
+  assert(cue.beatCue && cue.downbeatCue && cue.beatNumber == 1);
+  assert(!show.update(audio, 0.02f, params).beatCue); // repeated snapshot
+  audio.beatPhase = 0.f;
+  audio.beatNumber = 1;
+  audio.nextBeat = 2;
+  audio.hits = AudioHitDownbeat | AudioHitBeatClock | AudioHitKick;
+  cue = show.update(audio, 0.02f, params);
+  assert(!cue.beatCue && !cue.downbeatCue && cue.kickPulse > 0.6f);
+  audio.hits = 0;
+  for (int i = 0; i < 10; ++i) cue = show.update(audio, 0.032f, params);
+  assert(cue.kickPulse < 0.03f);
+  audio.silent = true;
+  audio.silenceSeconds = 0.064f;
+  audio.hits = AudioHitBeatClock;
+  cue = show.update(audio, 0.032f, params);
+  assert(cue.beatCue && cue.showLevel == 1.f); // short gate closure
+  audio.clockActive = false;
+  audio.silenceSeconds = 0.55f;
+  cue = show.update(audio, 0.032f, params);
+  assert(!cue.beatCue && cue.showLevel == 0.f);
+  audio.silent = false;
+  audio.silenceSeconds = 0.f;
+  audio.clockActive = true;
+  params.bpmSync = 0.2f;
+  show.reset();
+  assert(!show.update(audio, 0.032f, params).beatCue); // Direct ignores grid
+}
+
 int main() {
+  checkRhythm(0, true, 0.85f);
+  checkRhythm(0, true, 0.20f);
+  for (int offset = 0; offset < 2000; offset += 250) checkRhythm(offset, false, 0.85f);
+  checkPrediction();
+
   MusicChoreographer choreo;
   ChoreographyParams params;
   params.speed = 1.0f;
@@ -41,6 +142,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = bpm;
+    audio.clockActive = true;
     audio.beatConfidence = 0.92f;
     audio.beatNumber = beatNum;
     audio.beatPhase = beatPhase;
@@ -89,6 +191,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 120.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.90f;
     audio.level = 0.6f;
     audio.bass = 0.7f;
@@ -107,6 +210,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 100.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.85f;
     audio.level = 0.15f;
     audio.moodArousal = 0.15f;
@@ -120,6 +224,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 124.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.90f;
     audio.level = 0.65f;
     audio.moodArousal = 0.70f;
@@ -134,6 +239,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 124.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.90f;
     audio.level = 0.75f;
     audio.moodArousal = 0.78f;
@@ -154,6 +260,7 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 124.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.90f;
     audio.level = 0.90f;
     audio.moodArousal = 0.90f;
@@ -174,10 +281,13 @@ int main() {
     AudioFrame audio{};
     audio.silent = false;
     audio.bpm = 120.f;
+    audio.clockActive = true;
     audio.beatConfidence = 0.90f;
     audio.level = 0.6f;
     audio.hits = AudioHitDownbeat | AudioHitBeatClock;
     const ChoreographyFrame f = choreo.update(audio, dt, params);
+    audio.hits = 0;
+    for (int i = 0; i < 60; ++i) choreo.update(audio, dt, params);
     if (bar == 1) dirAfterBar1 = f.spinDir;
     if (bar == 2) dirAfterBar2 = f.spinDir;
   }
