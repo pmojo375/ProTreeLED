@@ -57,6 +57,9 @@ struct AudioFrame {
   float tempoFourier = 0;          // Winning harmonic Fourier coherence (0..1)
   uint8_t beatNumber = 1;          // 1..4 current beat in measure
   bool vocalActive = false;        // Hysteresis-gated singing indicator
+  bool clockActive = false;        // Trusted grid, including short gaps between hits
+  bool barAligned = false;         // Repeated accent pattern or explicit tap
+  uint8_t nextBeat = 2;            // Upcoming slot, including a pending bar realignment
   bool tempoLocked = false;        // True when BPM is manually locked or tapped
   bool autoGainActive = true;      // True when automatic noise-floor & reference gain is enabled
   bool silent = true;              // True when gated below room noise floor / silent
@@ -160,6 +163,9 @@ class AudioAutoGain {
   float subElapsed = 0.f;
 };
 
+// A microphone can briefly go below the room floor in the valley before a kick.
+constexpr float kBeatHoldSeconds = 0.18f;
+
 struct TempoUpdateResult {
   bool beatTick = false;
   bool downbeatTick = false;
@@ -234,7 +240,23 @@ class AudioFrameTracker {
   bool tapBeatPending = false;
   bool tapDownbeatPending = false;
 
-  // Strictly monotonic 1-2-3-4 circular-vector PLL beat clock
+  // Observe the strongest low-band attack around each beat. Commit a new
+  // bar origin only at a beat boundary, never halfway through a sweep.
+  void resetMeter();
+  void trackMeter(const float* bands, float phase);
+  void publishClock(AudioFrame& frame, TempoUpdateResult& result, bool wrapped, bool silent);
+  float accents[4] = {};
+  int lastSlot = -1;
+  int candidate = -1;
+  int repeats = 0;
+  int origin = 0;
+  int pendingOrigin = 0;
+  bool aligned = false;
+  bool tapped = false;
+  bool tracking = false;
+  bool heardSignal = false;
+
+  // Circular-vector PLL beat clock
   float clockPhase = 0;
   float phaseCos = 0;
   float phaseSin = 0;

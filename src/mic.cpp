@@ -17,9 +17,9 @@ AudioAutoGain autoGain;
 AudioFrame workFrame;
 AudioFrame published;
 portMUX_TYPE audioLock = portMUX_INITIALIZER_UNLOCKED;
-std::atomic<uint16_t> latchedHits{0};
-std::atomic<uint16_t> uiHits{0};
-std::atomic<uint16_t> monitorHits{0};
+uint16_t latchedHits{0};
+uint16_t uiHits{0};
+uint16_t monitorHits{0};
 std::atomic<uint32_t> lastChartPollMs{0};
 std::atomic<uint32_t> pendingTapMs{0};
 std::atomic<int> pendingScale{0};       // -1 = half, +1 = double
@@ -35,9 +35,6 @@ float appliedSmoothing = -1.f;
 bool ready = false;
 
 void recordHit(uint16_t bit) {
-  latchedHits.fetch_or(bit);
-  uiHits.fetch_or(bit);
-  monitorHits.fetch_or(bit);
   hopHits |= bit;
 }
 
@@ -112,24 +109,27 @@ void applyPendingTempoCommands() {
 AudioFrame latestAudio() {
   portENTER_CRITICAL(&audioLock);
   AudioFrame snapshot = published;
+  snapshot.hits = latchedHits;
+  latchedHits = 0;
   portEXIT_CRITICAL(&audioLock);
-  snapshot.hits = latchedHits.exchange(0);
   return snapshot;
 }
 
 AudioFrame latestTelemetry() {
   portENTER_CRITICAL(&audioLock);
   AudioFrame snapshot = published;
+  snapshot.hits = uiHits;
+  uiHits = 0;
   portEXIT_CRITICAL(&audioLock);
-  snapshot.hits = uiHits.exchange(0);
   return snapshot;
 }
 
 AudioFrame latestAudioMonitor() {
   portENTER_CRITICAL(&audioLock);
   AudioFrame snapshot = published;
+  snapshot.hits = monitorHits;
+  monitorHits = 0;
   portEXIT_CRITICAL(&audioLock);
-  snapshot.hits = monitorHits.exchange(0);
   return snapshot;
 }
 
@@ -245,9 +245,6 @@ void captureAudio() {
     workFrame.moodValence = silent ? 0.f : processor->getMoodValence();
     workFrame.silent = silent;
     if (silent) {
-      latchedHits.store(0);
-      uiHits.store(0);
-      monitorHits.store(0);
       hopHits = 0;
       latestVocalActive = false;
     }
@@ -258,15 +255,12 @@ void captureAudio() {
         silent, dtSeconds,
         spec.valid ? spec.curBands : nullptr,
         spec.valid ? spec.prevHalfBands : nullptr);
-    if (!silent) {
+    if (workFrame.clockActive || !silent) {
       if (tempo.beatTick) recordHit(AudioHitBeatClock);
       if (tempo.downbeatTick) recordHit(AudioHitDownbeat);
     }
   } else {
     if (!needEngine) tempoSpectrum.reset();
-    latchedHits.store(0);
-    uiHits.store(0);
-    monitorHits.store(0);
     hopHits = 0;
     latestDropImpact = 0.f;
     latestTransient = 0.f;
@@ -280,6 +274,14 @@ void captureAudio() {
   workFrame.audioCpuMs = avgCpuMs;
 
   portENTER_CRITICAL(&audioLock);
+  // Consumers must see the same beat number/phase as the hit, even if
+  // rendering interleaves with capture. Preserve short-gap ticks until read.
+  if (workFrame.silent && !workFrame.clockActive) {
+    latchedHits = uiHits = monitorHits = 0;
+  }
+  latchedHits |= hopHits;
+  uiHits |= hopHits;
+  monitorHits |= hopHits;
   published = workFrame;
   portEXIT_CRITICAL(&audioLock);
 }

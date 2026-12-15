@@ -30,6 +30,7 @@ ReactorSetting reactorMix[ReactorControlCount] = {
   {"Crescendo Lift", 100, {70}},
   {"Backbeat Snap", 100, {65}},
   {"Auto Idle Sec", 30, {6}},
+  {"Show Lead ms", 120, {50}},
 };
 
 void saveReactorSetting(ReactorControl index, int value) {
@@ -131,6 +132,7 @@ struct ShowState {
   uint8_t lastBeatNum;
 };
 ShowState show;
+std::atomic<uint32_t> cueCount{0};
 
 void resetShow() {
   show = ShowState{};
@@ -279,6 +281,16 @@ void addChoreographedOverlays(CRGB& color, int index, float x, float y, float z,
                               float dropImpact, float strobeLevel,
                               float vocalLevel, float glintLevel,
                               float backbeatLevel, bool allowBackbeat) {
+  // Leave the canopy clear for the snare. A kick lights the foot of
+  // the tree immediately, even while a slower ring is still climbing.
+  if (c.kickPulse > 0.015f && y < 0.32f) {
+    const float foot = Animation::smoothPulse(y - 0.075f, 0.24f);
+    const float impact = Animation::clamp01(foot * c.kickPulse * gain);
+    CRGB punch = blend(ColorFromPalette(currentPalette, basePalette, 255, LINEARBLEND),
+                       CRGB(255, 212, 150), 64);
+    color += punch.nscale8(uint8_t(255.f * impact));
+  }
+
   // 1. Warm golden / palette Vocal Aura blooming across the canopy (shines in calm/vocal verses).
   if (show.vocalGlow > 0.03f && vocalLevel > 0.01f) {
     const float calmBoost = c.section == SectionCalm ? 1.15f : 0.80f;
@@ -297,7 +309,7 @@ void addChoreographedOverlays(CRGB& color, int index, float x, float y, float z,
   // 2. Unified Upper-Canopy Twinkle (Hi-Hat + Bell/Piano): smooth breathing glints, zero white static.
   if (c.glintEnv > 0.04f && glintLevel > 0.01f && y > 0.36f) {
     const uint8_t rank = Animation::sparkleRank(index, show.glintSeed);
-    const uint8_t countCut = uint8_t(10 + 18 * c.glintEnv * c.accentBudget);
+    const uint8_t countCut = uint8_t(5 + 14 * c.glintEnv * c.accentBudget);
     if (rank < countCut) {
       const float local = (1.f - float(rank) / float(countCut)) * c.glintEnv;
       const float breathe = 0.60f + 0.40f * Animation::sineWave(c.beatPhase * kTwoPi + rank * 0.6f);
@@ -395,7 +407,9 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
   params.influence = 0.85f;
   params.decayControl = labDecay.load() * 0.01f;
   params.directMode = false;
+  params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
   const ChoreographyFrame c = show.choreo.update(audio, dt, params);
+  if (c.beatCue) ++cueCount;
   updateExpressiveState(audio, c, dt, idleDelaySec);
 
   const float crescendoMul = 1.f + show.smoothTrend * crescendoLevel * 0.42f;
@@ -460,6 +474,7 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
 
     addChoreographedOverlays(color, i, x, y, z, turn, c, paletteBase, effGain,
                              dropImpact, strobeLevel, vocalLevel, sparkleLevel, backbeatLevel, true);
+    if (c.showLevel < 1.f) color.nscale8(uint8_t(255.f * c.showLevel));
     if (show.idleMix > 0.005f) {
       color = blend(color, sampleCozyIdle(i, x, y, z, paletteBase), uint8_t(255.f * show.idleMix));
     }
@@ -467,6 +482,8 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
   }
 }
 }  // namespace
+
+uint32_t showCueCount() { return cueCount.load(); }
 
 void loadAudioLabSettings() {
   Preferences prefs;
@@ -522,14 +539,16 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   params.influence = influence;
   params.decayControl = labDecay.load() * 0.01f;
   params.directMode = (selected == 35);
+  params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
   const ChoreographyFrame c = show.choreo.update(audio, dt, params);
+  if (c.beatCue) ++cueCount;
   updateExpressiveState(audio, c, dt, idleDelaySec);
 
   // Bar-synchronized Mood-Adaptive Style Director (switches cleanly on Beat 1, min 4 bars).
   int style = configuredStyle;
   float effectiveContrast = contrast;
   if (configuredStyle == StyleAutoMood) {
-    const bool barBoundary = c.downbeatCue || c.dropCue;
+    const bool barBoundary = c.barCue || c.dropCue;
     if (!audio.silent && barBoundary && (c.dropCue || (c.barCount - show.lastStyleBar) >= 4u)) {
       int desired = show.autoStyle;
       if (c.section == SectionCalm) {
@@ -571,7 +590,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   for (BeatRing& ring : show.rings) {
     if (ring.strength > 0.f) {
       // Exact 2-beat climb bottom -> top (1.5 beats during peak/drop).
-      const float climbRate = (1.16f / (c.beatPeriod * 2.0f)) * ring.speedMul;
+      const float climbRate = (1.f / (c.beatPeriod * 2.0f)) * ring.speedMul;
       ring.height += dt * climbRate;
       if (ring.height > 1.22f) ring.strength = 0.f;
     }
@@ -610,24 +629,24 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   }
 
   // Primary Beat Cue -> Rings, Club Quadrants, and Choreographed Firework Launches.
-  const bool calmSkipOddBeat = c.choreographed && c.section == SectionCalm &&
-                               (audio.beatNumber == 2 || audio.beatNumber == 4);
-  if (c.beatCue && !entering) {
-    const uint8_t beatIdx = (audio.beatNumber > 0 ? (audio.beatNumber - 1) : 0) & 3;
-    show.lastBeatNum = audio.beatNumber > 0 ? audio.beatNumber : 1;
+  const bool calmSkipBackbeat = c.choreographed && audio.barAligned && c.section == SectionCalm &&
+                               (c.beatNumber == 2 || c.beatNumber == 4);
+  if (c.beatCue) {
+    const uint8_t beatIdx = c.beatNumber - 1;
+    show.lastBeatNum = c.beatNumber;
     show.quadrantAngle = beatIdx * 0.25f;
     show.quadrantEnergy = 1.f;
 
-    if (!calmSkipOddBeat) {
+    if (!calmSkipBackbeat) {
       // Launch a bold, wide 3D beat ring (stronger & wider on Downbeat Beat 1).
       const bool spawnRing = (style == StyleStageShow) ||
                              (style == StyleSpectralFountain && c.downbeatCue) ||
                              (style == StyleBpmOrbitals && c.downbeatCue);
       if (spawnRing) {
         BeatRing& ring = show.rings[show.nextRing];
-        ring.height = -0.06f;
+        ring.height = 0.f;
         ring.strength = Animation::clamp01((c.downbeatCue ? 0.90f : 0.68f) + 0.32f * bassRaw);
-        ring.width = c.downbeatCue ? 0.17f : 0.13f;
+        ring.width = c.downbeatCue ? 0.15f : 0.10f;
         ring.speedMul = (c.section == SectionPeak || c.section == SectionDrop) ? 1.30f : 1.0f;
         ring.colorIndex = uint8_t(int(c.palettePos) + (c.downbeatCue ? 0 : 40));
         show.nextRing = (show.nextRing + 1) % 3;
@@ -635,7 +654,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
 
       if (style == StyleFireworks) {
         // Launch cleanly on Beat 1 & 3 (or every beat in Peak/Drop) -> bursts right on Beat 2 & 4!
-        const bool launchNow = !c.choreographed || c.downbeatCue || audio.beatNumber == 3 ||
+        const bool launchNow = !c.choreographed || c.barCue || c.beatNumber == 3 ||
                                c.section == SectionPeak || c.section == SectionDrop;
         if (launchNow) {
           const float launchAngle = c.orbitAngle + (beatIdx * 1.5707963f);
@@ -671,7 +690,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     b.y = sy;
     b.z = sr * sinf(a);
     b.age = 0.f;
-    b.duration = fmaxf(0.32f, c.beatPeriod * 0.92f);
+    b.duration = fmaxf(0.18f, c.beatPeriod * 0.55f);
     b.strength = Animation::clamp01(0.75f + 0.35f * midRaw) * c.accentBudget;
     b.colorIndex = uint8_t(int(c.palettePos) + 128);
     show.nextBurst = (show.nextBurst + 1) % 2;
@@ -688,9 +707,12 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   }
 
   const float ambient = reactor ? (1.f - influence) * (1.f - influence) * 0.34f : 0.f;
-  const float lowWash = ambient + show.smoothBass;
-  const float midWash = ambient + show.smoothMid;
-  const float highWash = ambient + show.smoothHigh;
+  // Pull the continuous wash back on attacks and in verses. Preserve
+  // negative space between hits without dimming rings or snare bursts.
+  const float wash = (0.50f + 0.50f * c.sectionEnergy) * (1.f - 0.55f * c.kickPulse);
+  const float lowWash = ambient + wash * show.smoothBass;
+  const float midWash = ambient + wash * show.smoothMid;
+  const float highWash = ambient + wash * show.smoothHigh;
   const uint8_t basePalette = uint8_t(int(c.palettePos + show.smoothValence * 16.f));
   const float angle = c.orbitAngle;
   const float beamTurn = c.orbitAngle / kTwoPi;
@@ -931,7 +953,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     } else if (style == StyleClubBeatSync) {
       // Bold, unmistakable 4-beat architectural 3D wedges stepping cleanly around the tree.
       const float activeAngle = c.choreographed
-          ? (((audio.beatNumber > 0 ? (audio.beatNumber - 1) : 0) & 3) * 0.25f)
+          ? (c.beatNumber - 1) * 0.25f
           : show.quadrantAngle;
       const float wedgeEnergy = c.choreographed
           ? fmaxf(show.quadrantEnergy, c.beatBreath * 0.85f)
@@ -1000,6 +1022,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
                              dropImpact, strobeLevel, vocalLevel, unifiedGlint,
                              backbeatLevel, allowOverlayBackbeat);
 
+    if (c.showLevel < 1.f) color.nscale8(uint8_t(255.f * c.showLevel));
     if (show.idleMix > 0.005f) {
       color = blend(color, sampleCozyIdle(i, x, y, z, basePalette), uint8_t(255.f * show.idleMix));
     }

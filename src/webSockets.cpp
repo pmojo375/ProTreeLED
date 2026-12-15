@@ -284,6 +284,9 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       doc["arousal"] = lroundf(frame.moodArousal * 100.f);
       doc["valence"] = lroundf(frame.moodValence * 100.f);
       doc["hits"] = frame.hits;
+      doc["clock"] = frame.clockActive;
+      doc["aligned"] = frame.barAligned;
+      doc["cues"] = showCueCount();
       doc["silent"] = frame.silent;
       doc["locked"] = frame.tempoLocked;
       doc["floor"] = lroundf(frame.activeFloor);
@@ -801,6 +804,9 @@ void setupWebSockets() {
         report["val"] = lroundf(frame.moodValence * 100.f);
         report["sil"] = lroundf(frame.silenceSeconds * 10.f) / 10.f;
         report["hits"] = frame.hits;
+        report["clock"] = frame.clockActive;
+        report["aligned"] = frame.barAligned;
+        report["cues"] = showCueCount();
         report["silent"] = frame.silent;
         JsonArray bands = report["b"].to<JsonArray>();
         JsonArray peaks = report["p"].to<JsonArray>();

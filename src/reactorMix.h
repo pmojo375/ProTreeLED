@@ -21,6 +21,7 @@ enum ReactorControl {
   ReactorCrescendo,
   ReactorBackbeat,
   ReactorIdleDelay,
+  ReactorShowLead,
   ReactorControlCount
 };
 struct ReactorSetting {

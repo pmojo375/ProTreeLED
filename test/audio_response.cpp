@@ -103,9 +103,10 @@ int main() {
     tracker.reset();
     AudioFrame song{};
     const float period = 60.f / c.bpm;
-    uint8_t prevBeat = 1;
+    uint8_t expectedBeat = 2;
     int beatTransitions = 0;
-    int downbeats = 0;
+    float previousPhase = 0;
+    int trustedBeats = 0;
     int alignedKicks = 0;
     int lateKicks = 0;
     for (int hop = 0; hop < 460; ++hop) {
@@ -137,14 +138,25 @@ int main() {
       song.bass = song.bands[1];
       const bool kickHit = !inBreak && !c.acousticMid && beatPos < 0.06f;
       const TempoUpdateResult res = tracker.updateTempo(song, kickHit, false, dt, raw);
-      if (res.beatTick) {
+      // The internal phase keeps running during acquisition. Only an
+      // established clock should expose ticks to the show.
+      if (song.beatPhase < previousPhase) {
         ++beatTransitions;
-        assert(song.beatNumber == uint8_t((prevBeat % 4) + 1));
-        prevBeat = song.beatNumber;
+        assert(song.beatNumber == expectedBeat);
+        assert(res.beatTick == song.clockActive);
+      } else {
+        assert(!res.beatTick);
       }
+      previousPhase = song.beatPhase;
+      expectedBeat = song.nextBeat;
+      if (!song.barAligned) {
+        assert(song.nextBeat == song.beatNumber % 4 + 1);
+        assert(!res.downbeatTick);
+      }
+      if (res.beatTick) ++trustedBeats;
       if (res.downbeatTick) {
         assert(song.beatNumber == 1);
-        ++downbeats;
+        assert(song.barAligned && res.beatTick);
       }
       if (hop > 350 && !inBreak && beatPos < 0.06f) {
         ++lateKicks;
@@ -155,7 +167,7 @@ int main() {
       assert(song.beatPhase >= 0.f && song.beatPhase < 1.f);
     }
     assert(beatTransitions >= 14);
-    assert(downbeats >= 3);
+    assert(trustedBeats >= 4);
     assert(lateKicks > 0 && alignedKicks * 2 >= lateKicks);
     assert(song.beatConfidence > 0.50f);
     assert(std::abs(song.bpm - c.bpm) < 1.5f);
@@ -258,6 +270,31 @@ int main() {
   tracker.setTempoLocked(false);
   tracker.updateTempo(tapped, false, false, dt);
   assert(!tapped.tempoLocked);
+
+  // No fallback BPM can be locked, even by a stale UI command.
+  tracker.reset();
+  tracker.setTempoLocked(true);
+  tracker.scaleTempo(2.f);
+  assert(!tracker.isTempoLocked());
+
+  // An explicit grid outlives the noise gate, but must stop emitting cues
+  // once the rest exceeds the hold. A steady bass level has no bar origin.
+  tracker.tapTempo(1000);
+  tracker.tapTempo(1500);
+  tracker.scaleTempo(1.f);
+  AudioFrame rests{};
+  for (int hop = 0; hop < 500; ++hop) {
+    for (float& band : rests.bands) band = 0.5f;
+    tracker.updateTempo(rests, false, false, dt);
+    assert(!rests.barAligned);
+  }
+  for (int hop = 0; hop < 100; ++hop) {
+    tracker.update(rests, 0.f, 0.f, true, 0.7f, dt);
+    const auto clock = tracker.updateTempo(rests, false, true, dt);
+    assert(rests.tempoLocked && rests.bpm == 120.f);
+    assert(rests.clockActive == (rests.silenceSeconds <= kBeatHoldSeconds));
+    if (!rests.clockActive) assert(!clock.beatTick && !clock.downbeatTick);
+  }
 
   // Dense four-on-the-floor EDM (Levels-style: 126 BPM kick + 2&4 claps + off-beat sidechain +
   // syncopated dotted-eighth synth riff + loud floor) locks accurately at 126 BPM with high confidence.
@@ -514,6 +551,8 @@ int main() {
 
     struct TdSummary {
       AudioFrame frame;
+      int ticks = 0;
+      int gapTicks = 0;
       float maxFloor = 0.f;
       float finalFloor = 0.f;
       float maxLateConf = 0.f;
@@ -541,9 +580,13 @@ int main() {
         if (hop == int(29.f / dt)) out.silentAt29s = ag.silent;
 
         tdTracker.update(out.frame, rs.rms, ag.silent ? 0.f : 0.6f, ag.silent, 0.7f, dt);
-        tdTracker.updateTempo(out.frame, false, ag.silent, dt,
-                              spec.valid ? spec.curBands : nullptr,
-                              spec.valid ? spec.prevHalfBands : nullptr);
+        const auto clock = tdTracker.updateTempo(
+            out.frame, false, ag.silent, dt, spec.valid ? spec.curBands : nullptr,
+            spec.valid ? spec.prevHalfBands : nullptr);
+        if (hop > 375 && clock.beatTick) {
+          ++out.ticks;
+          if (ag.silent) ++out.gapTicks;
+        }
         if (hop > 250) {
           out.maxLateConf = std::max(out.maxLateConf, out.frame.beatConfidence);
         }
@@ -620,6 +663,8 @@ int main() {
       const TdSummary res = runStream(sig);
       assert(res.maxFloor < 220.f);
       assert(std::abs(res.frame.bpm - 126.f) < 1.5f);
+      // 12..26 s contains 29 beats, including beats crossing the noise gate.
+      assert(res.ticks == 29);
       assert(res.frame.beatConfidence >= 0.80f);
     }
 
@@ -649,6 +694,9 @@ int main() {
       for (float& s : sig) s = s * 2000.f + randn() * 150.f;
       const TdSummary res = runStream(sig);
       assert(std::abs(res.frame.bpm - 126.f) < 1.5f);
+      // 12..26 s contains 29 beats, including beats crossing the noise gate.
+      assert(res.gapTicks > 0);
+      assert(res.ticks == 29);
       assert(res.frame.beatConfidence >= 0.80f);
     }
 
