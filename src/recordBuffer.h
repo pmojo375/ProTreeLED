@@ -9,7 +9,7 @@ class RecordBuffer {
  public:
   static constexpr unsigned blockBytes = SAMPLES * 3;
   static constexpr unsigned maxBlocks = 600 * SAMPLE_RATE / SAMPLES;
-  enum State { Stopped, Recording, Full, InputError, Limit };
+  enum State { Stopped, Recording, Full, InputError, TimedOut, Limit };
 
   // Called by the reader only, after the previous session has stopped.
   // Never wait on the audio core, even when disconnect races a write.
@@ -25,6 +25,7 @@ class RecordBuffer {
 
   State state() const { return status.load(); }
   void stop() { finish(Stopped); }
+  void timeout() { finish(TimedOut); }
 
   // Raw INMP441 words are signed 24-bit samples in the top 24 bits of
   // each I2S slot. Pack little-endian WAV bytes before any gain or gating.
@@ -64,6 +65,7 @@ class RecordBuffer {
   }
 
   void release(unsigned blocks) { read += blocks; }
+  unsigned pending() const { return written.load() - read.load(); }
   unsigned delivered() const { return read.load(); }
 
  private:

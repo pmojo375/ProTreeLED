@@ -1,5 +1,6 @@
 #include "audioRecorder.h"
-#include "recordBuffer.h"
+#include "recordPacket.h"
+#include <WiFi.h>
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
 #include <esp_heap_caps.h>
@@ -9,21 +10,30 @@ AsyncWebSocket recorder("/ws_record");
 RecordBuffer ring;
 uint8_t* storage = nullptr;
 unsigned blocks = 0;
-// Ownership and network operations stay on the AsyncTCP event task.
-uint32_t owner = 0;
-uint32_t lastPull = 0;
+// AsyncTCP owns the session. The main loop observes it to manage modem sleep.
+std::atomic<uint32_t> owner{0};
+std::atomic<uint32_t> lastPull{0};
+constexpr unsigned timeoutMs = 4000;
+uint8_t* packet = nullptr;
 
 bool allocateBuffer() {
   if (storage) return true;
   // Keep the allocation across takes. Never allocate or send from I2S.
-  blocks = 64; // 2.048 seconds, 96 KiB on the ProS3
-  storage = static_cast<uint8_t*>(heap_caps_malloc(
-      blocks * RecordBuffer::blockBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!storage) {
-    blocks = 8;
-    storage = static_cast<uint8_t*>(heap_caps_malloc(
-        blocks * RecordBuffer::blockBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (!packet) packet = static_cast<uint8_t*>(malloc(RecordPacket::capacity));
+  if (!packet) return false;
+  // Absorb bursts without starving other PSRAM users. Try a smaller
+  // allocation on boards with less external RAM or fragmented heaps.
+  const auto caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  const size_t freeBytes = heap_caps_get_free_size(caps);
+  for (blocks = 2048; blocks >= 64; blocks /= 2) {
+    const size_t size = blocks * RecordBuffer::blockBytes;
+    if (size > freeBytes / 2) continue;
+    storage = static_cast<uint8_t*>(heap_caps_malloc(size, caps));
+    if (storage) return true;
   }
+  blocks = 8;
+  storage = static_cast<uint8_t*>(heap_caps_malloc(
+      blocks * RecordBuffer::blockBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   return storage != nullptr;
 }
 
@@ -36,19 +46,19 @@ void handleRecorder(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType 
       client->close(1008, "Open the recorder on the tree");
       return;
     }
-    if (owner && uint32_t(millis() - lastPull) < 4000) {
+    if (owner && uint32_t(millis() - lastPull.load()) < timeoutMs) {
       client->close(1008, "Another recording is active");
       return;
     }
     ring.stop();
     owner = 0;
+    lastPull = millis();
     if (!allocateBuffer() || !ring.start(storage, blocks)) {
       client->close(1011, "Recorder buffer unavailable");
       return;
     }
     owner = id;
-    lastPull = millis();
-    client->text(String("ready ") + blocks);
+    client->text(String("ready ") + blocks + " packed");
     return;
   }
 
@@ -70,19 +80,18 @@ void handleRecorder(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType 
   lastPull = millis();
   if (data[0] == 's') ring.stop();
 
-  // One reply per browser pull. TCP preserves order. The basic binary()
-  // overload copies into its message before returning, so release is safe.
+  // The browser can have multiple pulls in flight. AsyncTCP handles them
+  // in order and binary() copies the staging packet before it returns.
   const auto state = ring.state();
-  const uint8_t* payload = nullptr;
-  const unsigned n = ring.peek(payload, 4);
-  if (n) {
-    client->binary(reinterpret_cast<const char*>(payload), n * RecordBuffer::blockBytes);
-    ring.release(n);
+  const unsigned size = RecordPacket::encode(ring, packet);
+  if (size) {
+    client->binary(packet, size);
   } else if (state == RecordBuffer::Recording) {
     client->text("wait");
   } else {
     const char* result = state == RecordBuffer::Full ? "overrun" :
                          state == RecordBuffer::InputError ? "input" :
+                         state == RecordBuffer::TimedOut ? "timeout" :
                          state == RecordBuffer::Limit ? "limit" : "done";
     client->text(String(result) + " " + ring.delivered());
     owner = 0;
@@ -96,5 +105,29 @@ void setupAudioRecorder(AsyncWebServer& server) {
 }
 
 void recordMicBlock(const int32_t* words, unsigned count) {
+  if (ring.state() != RecordBuffer::Recording) return;
+  const uint32_t last = lastPull.load();
+  if (uint32_t(millis() - last) >= timeoutMs) {
+    ring.timeout();
+    return;
+  }
   ring.capture(words, count);
+}
+
+// Run on the Arduino loop, outside the I2S and AsyncTCP callbacks. Modem
+// sleep can delay both incoming pulls and TCP acknowledgements by a beacon.
+void serviceRecorderWiFi() {
+  static bool awake = false;
+  static wifi_ps_type_t previous = WIFI_PS_NONE;
+  // Keep the radio awake through the last buffered reply after Stop.
+  const uint32_t last = lastPull.load();
+  const bool streaming = owner.load() && uint32_t(millis() - last) < timeoutMs;
+  if (streaming == awake) return;
+  if (streaming) {
+    previous = WiFi.getSleep();
+    WiFi.setSleep(false);
+  } else {
+    WiFi.setSleep(previous);
+  }
+  awake = streaming;
 }
