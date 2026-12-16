@@ -1,4 +1,4 @@
-#include "recordBuffer.h"
+#include "recordPacket.h"
 #include <cassert>
 #include <cstring>
 #include <thread>
@@ -56,6 +56,32 @@ int main() {
   buffer.capture(words, SAMPLES - 1);
   buffer.capture(words, SAMPLES);
   assert(buffer.state() == RecordBuffer::InputError && buffer.peek(data, 4) == 1);
+
+  // A block is compact only if sign-extension recreates every sample.
+  // Cross a ring wrap and mix compact blocks with full-scale audio.
+  uint8_t large[6 * bytes], packet[RecordPacket::capacity];
+  int32_t quiet[SAMPLES] = {-32768 * 256, -256, 0, 32767 * 256};
+  assert(buffer.start(large, 6));
+  for (int i = 0; i < 4; ++i) buffer.capture(quiet, SAMPLES);
+  buffer.release(4);
+  for (int i = 0; i < 4; ++i) buffer.capture(quiet, SAMPLES);
+  words[0] = INT32_MIN;
+  buffer.capture(words, SAMPLES);
+  buffer.capture(words, SAMPLES);
+  buffer.stop();
+  assert(RecordPacket::encode(buffer, packet) == 2 + 4 * 1025 + 1537);
+  const uint8_t compact[] = {6, 0, 2, 0,128, 255,255, 0,0, 255,127};
+  assert(!memcmp(packet, compact, sizeof(compact)));
+  assert(packet[2 + 4 * 1025] == 3);
+  assert(!memcmp(packet + 3 + 4 * 1025, expected, sizeof(expected)));
+  assert(buffer.pending() == 1);
+  assert(RecordPacket::encode(buffer, packet) == 2 + 1537);
+  assert(RecordPacket::encode(buffer, packet) == 0);
+  assert(buffer.start(large, 6));
+  for (int i = 0; i < 6; ++i) buffer.capture(words, SAMPLES);
+  assert(RecordPacket::encode(buffer, packet) == 2 + 3 * 1537);
+  assert(buffer.pending() == 3);
+  buffer.stop();
 
   // Run a complete 10-minute take without waiting in real time. Keep the
   // producer at most two blocks ahead while exercising concurrent wrap.

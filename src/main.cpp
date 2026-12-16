@@ -1,6 +1,7 @@
 #include "frameMetrics.h"
 #include "spatialMap.h"
 #include "audioLab.h"
+#include "audioRecorder.h"
 #include "ringCalibration.h"
 #include <esp_system.h>
 #include <math.h>
@@ -153,5 +154,6 @@ void setup() {
 
 void loop() {
   handleOTA();
+  serviceRecorderWiFi();
   delay(5);
 }

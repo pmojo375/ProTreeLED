@@ -7,7 +7,7 @@ const html = readFileSync('data/record.html', 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const block = 512 * 3;
 
-function recorder() {
+function recorder(hello = 'ready 64') {
   const elements = {};
   const byId = id => elements[id] ??= {hidden: true, classList: {add() {}, remove() {}}};
   byId('meter').getContext = () => ({clearRect() {}, fillRect() {}});
@@ -32,10 +32,10 @@ function recorder() {
   assert.equal(socket, undefined); // Opening the page must not record.
   elements.start.onclick();
   const receive = data => socket.onmessage({data});
-  receive('ready 64');
+  receive(hello);
   pull();
   assert.deepEqual(sent, ['r']);
-  return {elements, receive, socket, sent, file: () => file};
+  return {elements, receive, socket, sent, poll: () => pull(), file: () => file};
 }
 
 test('stop drains queued PCM into a mono 16 kHz 24-bit WAV', async () => {
@@ -63,7 +63,7 @@ test('stop drains queued PCM into a mono 16 kHz 24-bit WAV', async () => {
 });
 
 test('preserve complete blocks and flag partial recordings on failures', () => {
-  for (const reason of ['overrun 1', 'input 1', 'done 2', 'disconnect']) {
+  for (const reason of ['overrun 1', 'input 1', 'timeout 1', 'done 2', 'disconnect']) {
     const r = recorder();
     r.receive(new ArrayBuffer(block));
     if (reason === 'disconnect') r.socket.onclose({});
@@ -80,4 +80,40 @@ test('busy recorder has no empty download', () => {
   assert.equal(r.file(), undefined);
   assert.equal(r.elements.start.hidden, false);
   assert.equal(r.elements.notice.textContent, 'Another recording is active');
+});
+
+test('packed replies restore negative samples and retain all loud sample bits', async () => {
+  const r = recorder('ready 1024 packed');
+  const packet = new Uint8Array(2 + 1025 + 1537);
+  packet.set([2, 0, 2, 0,128, 255,255, 0,0, 255,127]);
+  packet.set([3, 0,0,128, 255,255,127, 86,52,18], 2 + 1025);
+  r.receive(packet.buffer);
+  r.elements.stop.onclick();
+  r.receive('done 2');
+  const wav = new Uint8Array(await r.file().arrayBuffer());
+  assert.equal(wav.length, 44 + block * 2);
+  assert.deepEqual([...wav.slice(44, 56)], [0,128,255, 255,255,255, 0,0,0, 255,127,0]);
+  assert.deepEqual([...wav.slice(44 + block, 53 + block)], [0,0,128, 255,255,127, 86,52,18]);
+});
+
+test('pipeline stays bounded and catches up after a slow response', () => {
+  const r = recorder('ready 512 packed');
+  for (let i = 0; i < 20; ++i) r.poll();
+  assert.equal(r.sent.length, 4);
+  const packet = new Uint8Array(2 + 5 * 1025);
+  packet[0] = 12;
+  for (let i = 0; i < 5; ++i) packet[2 + i * 1025] = 2;
+  r.receive(packet.buffer);
+  assert.equal(r.sent.length, 5);
+  assert.match(r.elements.details.textContent, /0.22 \/ 16.38 s/);
+  r.elements.stop.onclick();
+  r.receive(packet.buffer);
+  assert.equal(r.sent.at(-1), 's');
+});
+
+test('malformed packed blocks never enter the WAV', () => {
+  const r = recorder('ready 512 packed');
+  r.receive(new Uint8Array([1, 0, 2, 42]).buffer);
+  assert.equal(r.file(), undefined);
+  assert.match(r.elements.notice.textContent, /Invalid audio block/);
 });

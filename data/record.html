@@ -69,6 +69,33 @@
     const canvas = el('meter'), ctx = canvas.getContext('2d');
     let socket, timer, watchdog, stopping, chunks, size, peaks, bufferMs;
 
+    let packed, queuedMs, inFlight;
+    const windowSize = 4;
+
+    // Each block is either 24-bit PCM or a lossless 16-bit representation
+    // whose missing high bytes are all copies of the sign bit.
+    function unpack(packet) {
+      const src = new Uint8Array(packet);
+      const pending = src[0] | (src[1] << 8);
+      if (!pending || pending * 32 > bufferMs || src.length > 5640) return null;
+      const output = new Uint8Array(5 * blockBytes);
+      let pos = 2, end = 0;
+      while (pos < src.length) {
+        const width = src[pos++];
+        if ((width !== 2 && width !== 3) || pos + width * 512 > src.length ||
+            end + blockBytes > output.length) return null;
+        for (let i = 0; i < 512; ++i) {
+          output[end++] = src[pos++];
+          const mid = src[pos++];
+          output[end++] = mid;
+          output[end++] = width === 3 ? src[pos++] : (mid & 128 ? 255 : 0);
+        }
+      }
+      if (!end || end / blockBytes > pending) return null;
+      queuedMs = (pending - end / blockBytes) * 32;
+      return output.buffer.slice(0, end);
+    }
+
     function wavHeader(bytes) {
       // RIFF chunks have a pad byte for odd sizes. Each 512-sample block is even.
       const view = new DataView(new ArrayBuffer(44));
@@ -111,8 +138,13 @@
       const seconds = size / (rate * 3);
       el('clock').textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' +
         (Math.floor(seconds * 10) % 600 / 10).toFixed(1).padStart(4, '0');
+      const queue = packed ? (queuedMs / 1000).toFixed(2) + ' / ' : '';
       el('details').textContent = (size / 1e6).toFixed(2) + ' MB' +
-        (socket && bufferMs ? ' · ' + (bufferMs / 1000).toFixed(2) + ' s buffer' : '');
+        (socket && bufferMs ? ' · ' + queue + (bufferMs / 1000).toFixed(2) + ' s buffer' : '');
+      if (socket && packed) {
+        el('notice').textContent = queuedMs >= bufferMs * 0.65 && !stopping
+          ? 'Audio is backing up. Stop now to download the take before the buffer fills.' : '';
+      }
     }
 
     function finish(error = '') {
@@ -146,8 +178,15 @@
     }
 
     function pull() {
-      timer = null;
-      if (socket.readyState === WebSocket.OPEN) socket.send(stopping ? 's' : 'r');
+      clearTimeout(timer);
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      // Keep collecting during network round trips. Bound outstanding
+      // messages even if the tab wakes up after a long scheduling pause.
+      if (inFlight < windowSize) {
+        socket.send(stopping ? 's' : 'r');
+        ++inFlight;
+      }
+      timer = setTimeout(pull, 60);
     }
 
     start.onclick = () => {
@@ -161,7 +200,8 @@
         save.removeAttribute('href');
         playback.hidden = save.hidden = true;
       }
-      size = bufferMs = 0;
+      size = bufferMs = queuedMs = inFlight = 0;
+      packed = false;
       chunks = [];
       peaks = [];
       stopping = false;
@@ -180,25 +220,34 @@
       };
       ws.onmessage = ({data}) => {
         if (socket !== ws) return;
-        // Keep one pull outstanding. Catch up immediately after slow Wi-Fi.
-        if (data instanceof ArrayBuffer) {
-          if (!data.byteLength || data.byteLength % blockBytes) return finish('Invalid audio block.');
-          watch();
-          chunks.push(data);
-          size += data.byteLength;
-          display(data);
-        } else if (/^ready (8|64)$/.test(data)) {
-          bufferMs = Number(data.split(' ')[1]) * 32;
-          statusLabel.textContent = 'Recording';
+        if (!bufferMs) {
+          const ready = typeof data === 'string' && /^ready (\d+)( packed)?$/.exec(data);
+          if (!ready || !Number(ready[1])) return finish('Unexpected recorder handshake.');
+          bufferMs = Number(ready[1]) * 32;
+          packed = !!ready[2];
+          if (!stopping) statusLabel.textContent = 'Recording';
           statusLabel.classList.add('live');
+          display();
+          timer = setTimeout(pull, stopping ? 0 : 32);
+          return;
+        }
+        --inFlight;
+        if (data instanceof ArrayBuffer) {
+          const pcm = packed ? unpack(data) : data;
+          if (!pcm || !pcm.byteLength || pcm.byteLength % blockBytes) return finish('Invalid audio block.');
+          watch();
+          chunks.push(pcm);
+          size += pcm.byteLength;
+          display(pcm);
+          if (queuedMs || stopping || (!packed && pcm.byteLength >= 3 * blockBytes)) pull();
         } else if (data !== 'wait') {
           const [result, count] = data.split(' ');
           if (Number(count) * blockBytes !== size) return finish('Audio transfer incomplete.');
           if (result === 'done' || result === 'limit') return finish();
+          if (result === 'timeout') return finish('The browser stopped requesting audio for four seconds.');
           return finish(result === 'overrun' ? 'Wi-Fi fell behind. Recording stopped before losing samples.'
                                              : 'Microphone input interrupted. Check the I2S connection.');
         }
-        timer = setTimeout(pull, stopping || data.byteLength >= 3 * blockBytes ? 0 : 60);
       };
     };
 
@@ -206,10 +255,7 @@
       stopping = true;
       stop.disabled = true;
       statusLabel.textContent = 'Finishing…';
-      if (timer != null) {
-        clearTimeout(timer);
-        pull();
-      }
+      if (bufferMs) pull();
     };
     window.addEventListener('beforeunload', event => {
       if (socket) { event.preventDefault(); event.returnValue = ''; }
