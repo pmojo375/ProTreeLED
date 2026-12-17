@@ -25,6 +25,8 @@ Only the browser and the local Python process handle recordings. The server bind
 3. Turn on **Compare A/B**. B starts with **Custom**. Drag either tree to rotate both. Each view has its own colors, settings and frame rate.
 4. For a scanned tree, save `/xyz-file` from your controller on your LAN. Choose **Load tree map** to use it in both views. The player validates the 500 LED T3D1 file. Unmapped LEDs in a partial scan follow each mode's normal fallback. Spatial modes that require coordinates leave those pixels dark. Without a scan, the simulator supplies a spiral for spatial effects and preserves the audio renderer's built-in fallback.
 
+Hover over a **?** or Tab to it to see what the setting changes for the selected effect. Click, tap or press Space to keep the tip open. Press Escape or tap elsewhere to close it. Slider tips include the range and default from the renderer. For example, increasing **Lab Decay** makes beat pulses fade faster.
+
 ## Develop a new effect
 
 Select **Custom** and open [custom.cpp](custom.cpp) in your editor. Try changing `p.height() * 1.4f` to `p.height() * 3.f` to add turns to the spiral. Save the file. The watcher rebuilds changed C++ files, relinks and replays the current input. Your map, settings, loop and playback position stay in the browser. The last good preview stays available if compilation fails. Save a correction to try again.

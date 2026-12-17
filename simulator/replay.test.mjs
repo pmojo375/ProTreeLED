@@ -3,11 +3,23 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
+import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
 const exe = fileURLToPath(new URL('./build/replay', import.meta.url));
 const schema = JSON.parse(execFileSync(exe, ['--controls']));
 const prefix = 6000, stride = 1532;
+
+test('every native setting and preview control has help for its effect', () => {
+  schema.forEach(({name, fields}, mode) => {
+    for (const key of ['mode', 'palette', 'fps', ...fields.map(([key]) => key)]) {
+      assert.ok(settingHelp(mode, key)?.trim(), `Missing help for ${name} / ${key}`);
+    }
+  });
+  assert.match(settingHelp(25, 'Width'), /spiral/);
+  assert.match(settingHelp(27, 'Width'), /snowflake/);
+});
+
 function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}} = {}) {
   const fields = schema[mode].fields;
   const values = Buffer.alloc(4 * fields.length);

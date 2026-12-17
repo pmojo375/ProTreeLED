@@ -16,10 +16,10 @@
   <strong>ProTreeLED</strong><span class="title">Effect Studio</span>
   <div class="spacer"></div>
   <span id="build" role="status"></span>
-  <button id="export" disabled>Export CSV</button>
-  <button id="silent">Silent loop</button>
-  <button id="demo">Demo track</button>
-  <button id="open" class="accent">Open audio</button>
+  <button id="export" title="Download frame timing, audio measurements and cues for each rendered take." disabled>Export CSV</button>
+  <button id="silent" title="Replace the track with a silent 12-second loop and show LED colors by wire index.">Silent loop</button>
+  <button id="demo" title="Use the built-in music sample to test audio effects.">Demo track</button>
+  <button id="open" title="Load a recording from this computer. Audio is processed locally." class="accent">Open audio</button>
   <input type="file" hidden id="file" accept="audio/*,.wav">
 </header>
 <main>
@@ -32,30 +32,30 @@
         <div class="overlay"><span id="labelA"></span><span id="labelB" hidden></span></div>
         <div id="busy" role="status">Preparing preview…</div>
         <div class="viewbar">
-          <button id="rotate" aria-pressed="false">↻ Rotate</button>
-          <button id="center">Reset view</button>
+          <button id="rotate" title="Spin the camera around both previews. The light pattern stays the same." aria-pressed="false">↻ Rotate</button>
+          <button id="center" title="Restore the original viewing angle.">Reset view</button>
           <div class="spacer"></div>
-          <button id="map">Load tree map</button>
-          <button hidden id="clearMap">Clear map</button>
+          <button id="map" title="Use a 500 LED T3D1 scan from /xyz-file on your tree for both previews.">Load tree map</button>
+          <button hidden id="clearMap" title="Return both previews to the built-in tree geometry.">Clear map</button>
           <input type="file" id="mapFile" hidden>
         </div>
       </div>
       <div class="meters">
-        <div><small>Tempo</small><strong id="bpm">—</strong> <small>BPM</small></div>
-        <div><small>Confidence</small><strong id="confidence">—</strong></div>
-        <div><small>Beat clock</small><strong id="clock">—</strong></div>
-        <div><small>Mic / floor</small><strong id="level">—</strong></div>
-        <div class="eq"><small>16 bands</small><div id="bands"></div></div>
+        <div><small title="Estimated music tempo in beats per minute.">Tempo</small><strong id="bpm">—</strong> <small>BPM</small></div>
+        <div><small title="How consistently the rhythm supports the estimated tempo.">Confidence</small><strong id="confidence">—</strong></div>
+        <div><small title="Seeking means the clock is still looking for a steady beat. A number shows the current beat in the bar.">Beat clock</small><strong id="clock">—</strong></div>
+        <div><small title="Current microphone level alongside the estimated background noise level.">Mic / floor</small><strong id="level">—</strong></div>
+        <div class="eq"><small title="Audio energy from low bass on the left to high treble on the right.">16 bands</small><div id="bands"></div></div>
       </div>
     </div>
     <aside>
-      <div class="row"><h2>Show settings</h2><button id="compare" aria-pressed="false">Compare A/B</button></div>
+      <div class="row"><h2>Show settings</h2><button id="compare" title="View two effects or settings side by side at the same playback time." aria-pressed="false">Compare A/B</button></div>
       <div class="row" id="tabs" hidden>
-        <button id="editA">Edit A</button><button id="editB">Edit B</button>
-        <button id="copy">Copy A → B</button>
+        <button id="editA" title="Adjust the first tree without changing B.">Edit A</button><button id="editB" title="Adjust the second tree without changing A.">Edit B</button>
+        <button id="copy" title="Replace all B settings with a copy of A, then edit B.">Copy A → B</button>
       </div>
       <div id="options"></div>
-      <div class="row"><button id="reset">Defaults</button><button id="apply" class="accent" disabled>Render changes</button></div>
+      <div class="row"><button id="reset" title="Restore the current effect’s defaults, including palette and frame rate.">Defaults</button><button id="apply" title="Rebuild the preview with your latest settings. Clips up to 40 seconds update automatically." class="accent" disabled>Render changes</button></div>
     </aside>
   </section>
   <section class="transport">
@@ -72,7 +72,7 @@
         <button id="out" title="Set loop end at playhead">Set out</button>
         <button id="loop" title="Loop and zoom to the selected range" aria-pressed="false">Loop</button>
       </div>
-      <label class="volume">Vol<input type="range" min="0" max="100" value="55" id="volume"></label>
+      <div class="volume"><label for="volume">Vol</label><input type="range" min="0" max="100" value="55" id="volume"></div>
     </div>
     <div class="timeline">
       <div id="laneLEDs" hidden></div>

@@ -1,4 +1,6 @@
 import {demo, loadAudio, rate} from './audio.mjs';
+import {settingHelp} from './help.mjs';
+import {closeHelp, helpButton} from './tooltips.mjs';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
@@ -29,15 +31,33 @@ function dirty() {
   $('apply').disabled = busy || !track || runs.every((r,i) => JSON.stringify(r.settings) === JSON.stringify(settings[i]));
 }
 
+$('volume').before(...helpButton($('volume'), 'Playback volume',
+  'Adjusts what you hear through your speakers. The detector and the rendered lights use the original audio level.'));
+
 function options() {
   const s = settings[editing], root = $('options');
+  closeHelp();
   root.replaceChildren();
   root.scrollTop = 0;
   $('tabs').hidden = !compare;
   pressed('editA', !editing);
   pressed('editB', editing);
+  let index = 0;
+  function field(name, key, input, detail, value) {
+    const el = document.createElement('div'), heading = document.createElement('div');
+    el.className = 'field';
+    heading.className = 'heading';
+    const label = document.createElement('label');
+    label.htmlFor = input.id = 'setting-' + index++;
+    label.textContent = name;
+    heading.append(label, ...helpButton(input, name, settingHelp(s.mode, key), detail));
+    if (value) heading.append(value);
+    el.append(heading, input);
+    return el;
+  }
+  const initial = defaults(s.mode);
   function select(label, key, names, values = names.map((_,i) => i)) {
-    const el = document.createElement('label'), box = document.createElement('select');
+    const box = document.createElement('select');
     names.forEach((n,i) => box.add(new Option(n, values[i])));
     box.value = s[key];
     box.onchange = () => {
@@ -47,8 +67,8 @@ function options() {
       } else s[key] = +box.value;
       changed();
     };
-    el.append(label, box);
-    root.append(el);
+    const detail = key === 'mode' ? '' : 'Default ' + names[values.indexOf(initial[key])];
+    root.append(field(label, key, box, detail));
   }
   select('Effect', 'mode', modes.map(({name},i) => i + ' · ' + name));
   if (s.mode === modes.length - 1) {
@@ -68,7 +88,7 @@ function options() {
   const fields = [...modes[s.mode].fields].sort(([a],[b]) => order(a) - order(b));
   const colors = document.createElement('div');
   colors.className = 'colors';
-  for (const [key,min,max] of fields) {
+  for (const [key,min,max,start] of fields) {
     if (key === 'Reactor Style') continue;
     if (key === 'Liquid style') {
       select(key,key,['Ocean','Champagne','Neon','Lava','Custom']);
@@ -78,12 +98,12 @@ function options() {
       select(key, key, ['Off','On']);
       continue;
     }
-    const el = document.createElement('label'), input = document.createElement('input');
+    const input = document.createElement('input');
     if (max === 0xffffff) {
       input.type = 'color';
       input.value = '#' + s[key].toString(16).padStart(6,'0');
       input.oninput = () => { s[key] = parseInt(input.value.slice(1),16); dirty(); };
-      el.append(key,input);
+      const el = field(key, key, input, 'Default #' + start.toString(16).padStart(6,'0'));
       if (key.startsWith('Color ')) {
         if (!colors.childElementCount) root.append(colors);
         colors.append(el);
@@ -100,8 +120,7 @@ function options() {
         value.textContent = input.value;
         dirty();
       };
-      el.append(value,key,input);
-      root.append(el);
+      root.append(field(key, key, input, `Range ${min}–${max} · Default ${start}`, value));
     }
     input.onchange = changed;
   }
@@ -299,7 +318,7 @@ for (const id of ['in','out','loop']) $(id).onclick = () => {
   draw();
 };
 document.onkeydown = e => {
-  if (e.target.matches('input,select,summary') || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.target.matches('input,select,summary,.help') || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.code === 'Space') $('play').click();
   else if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
