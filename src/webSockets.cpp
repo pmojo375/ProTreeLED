@@ -7,7 +7,7 @@
 #include "ringCalibration.h"
 #include "mic.h"
 #include <webSockets.h>
-#include <bitset>
+#include "ledGroups.h"
 #include <atomic>
 #include <map>
 #include <vector>
@@ -21,7 +21,6 @@ AsyncWebSocket ws_logs("/ws_logs");        // WebSocket for logs
 AsyncWebSocket ws_chart("/ws_chart");      // WebSocket for mic chart
 AsyncWebSocket ws_control("/ws_control");  // WebSocket for your other page
 
-extern int rotatingSegmentCount;
 namespace {
 std::atomic<uint32_t> previewRequested{0};
 std::atomic<uint32_t> previewMuteRequested{0};
@@ -49,7 +48,6 @@ bool captureEffectPreview(uint8_t level, uint32_t now) {
   return previewLease(previewMuteRequested.load(), now);
 }
 namespace {
-using LedGroup = std::bitset<NUM_LEDS>;
 LedGroup groups[5];
 portMUX_TYPE groupLock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -81,18 +79,10 @@ bool readCommand(uint32_t id, const AwsFrameInfo& info, uint8_t* data, size_t le
 }
 }
 
-void drawGroups() {
-  LedGroup snapshot[5];
+void copyGroups(LedGroup* snapshot) {
   portENTER_CRITICAL(&groupLock);
   for (int g = 0; g < 5; ++g) snapshot[g] = groups[g];
   portEXIT_CRITICAL(&groupLock);
-  const CRGB colors[] = {CRGB::White, CRGB::Red, CRGB::Blue, CRGB::Green, CRGB::Yellow};
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  for (int g = 0; g < 5; ++g) {
-    for (int i = 0; i < NUM_LEDS; ++i) {
-      if (snapshot[g][i]) leds[i] = colors[g];
-    }
-  }
 }
 
 // Function to broadcast log messages (only called from async_tcp).
