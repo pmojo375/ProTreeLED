@@ -1,10 +1,12 @@
 import {demo, loadAudio, rate} from './audio.mjs';
+import {scanViews} from './geometry.mjs';
 import {settingHelp} from './help.mjs';
 import {closeHelp, helpButton} from './tooltips.mjs';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
 const leds = 500, prefix = leds * 12, stride = 32 + leds * 3;
+const allOffsets = Array.from({length:leds}, (_,i) => i * 3);
 const styles = ['Stage Show', 'BPM Orbitals', 'Fireworks', 'Spectral Fountain', 'Club Beat Sync', 'Auto Mood'];
 const palettes = ['Rainbow', 'Rainbow Stripe', 'Cloud', 'Lava', 'Ocean', 'Forest', 'Party', 'Heat',
   'Retro C9', 'Blue White', 'Fairy Light', 'Red Green White', 'Red White', 'Snow', 'Holly', 'Ice'];
@@ -71,6 +73,19 @@ function options() {
     root.append(field(label, key, box, detail));
   }
   select('Effect', 'mode', modes.map(({name},i) => i + ' · ' + name));
+  if (map && map.measured.length < leds) {
+    const box = document.createElement('select');
+    box.add(new Option('Placed (' + map.placed.length + ')', 'placed'));
+    if (map.measured.length < map.placed.length)
+      box.add(new Option('Measured only (' + map.measured.length + ')', 'measured'));
+    if (map.placed.length < leds) box.add(new Option('All (' + leds + ')', 'all'));
+    box.value = map.view;
+    box.onchange = () => {
+      map.view = box.value;
+      draw();
+    };
+    root.append(field('Map view', 'mapView', box, 'Default Placed'));
+  }
   if (s.mode === modes.length - 1) {
     const hint = document.createElement('p');
     hint.textContent = 'Edit simulator/custom.cpp and save to rebuild this effect.';
@@ -167,7 +182,7 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
   $('export').disabled = $('play').disabled = true;
   document.querySelector('aside').inert = true;
   const fresh = nextTrack !== track;
-  const showOptions = !runs.length || pair !== compare || force;
+  const showOptions = !runs.length || pair !== compare || nextMap !== map || force;
   try {
     const next = [];
     for (let i = 0; i < (pair ? 2 : 1); i++) {
@@ -201,7 +216,10 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
     $('track').textContent = track.name;
     $('format').textContent = track.format;
     $('clearMap').hidden = !map;
-    $('info').textContent = '500 LEDs · ' + (map?.name ?? 'Default spiral') + ' · ' +
+    const geometry = map ? map.name + ' · ' + map.measured.length + ' measured · ' +
+      (map.placed.length - map.measured.length) + ' estimated · ' + (leds - map.placed.length) + ' missing'
+      : '500 LEDs · Default spiral';
+    $('info').textContent = geometry + ' · ' +
       runs.map(r => r.settings.fps + ' FPS').join(' / ') +
       (track.silent ? ' · LED colors by index' : ' · 16 kHz mono');
     $('laneLEDs').hidden = !track.silent;
@@ -242,7 +260,9 @@ for (const id of ['file','mapFile']) $(id).onchange = async () => {
     if (id === 'file') await update(await loadAudio(file));
     else {
       if (file.size !== 12 + 8 * leds) throw Error('Choose a 500 LED map from /xyz-file.');
-      await update(track, {data:await file.arrayBuffer(), name:file.name});
+      const data = await file.arrayBuffer();
+      const views = scanViews(data, leds);
+      await update(track, {data, name:file.name, ...views, all:allOffsets, view:'placed'});
     }
   } catch (e) { error(e.message); }
 };
@@ -433,15 +453,24 @@ function scene(g, r, lane, index) {
   g.beginPath();
   g.rect(lane*w,0,w,h);
   g.clip();
-  g.strokeStyle = '#49617d55';
-  for (const k of [.24,.34,.44]) {
-    g.beginPath();
-    g.ellipse(cx,base+scale*.012,k*scale,k*scale*.13,0,0,Math.PI*2);
-    g.stroke();
+  if (!map) {
+    g.strokeStyle = '#49617d55';
+    for (const k of [.24,.34,.44]) {
+      g.beginPath();
+      g.ellipse(cx,base+scale*.012,k*scale,k*scale*.13,0,0,Math.PI*2);
+      g.stroke();
+    }
   }
   g.globalCompositeOperation = 'lighter';
   const rgb = r.bytes, p = r.xyz;
-  for (let i = 0; i < leds*3; i+=3) {
+  const offsets = map ? map[map.view] : allOffsets;
+  if (!offsets.length) {
+    g.fillStyle = '#b7c8db';
+    g.textAlign = 'center';
+    g.font = (14 * devicePixelRatio) + 'px system-ui';
+    g.fillText('No positions in this view', cx, h / 2, w * .9);
+  }
+  for (const i of offsets) {
     const z = p[i+2]*cos - p[i]*sin;
     const perspective = 1 + z*.29;
     const x = cx + scale * (p[i]*cos + p[i+2]*sin)*perspective;

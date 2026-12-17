@@ -1,6 +1,7 @@
 // Keys match the renderer's --controls output. Keep ranges and defaults in
 // the native schema so changing a setting also updates its help.
 const settings = {
+  mapView: 'Both trees use this view. Placed includes measured and estimated positions. Measured only hides estimates too. All adds missing LEDs on a regular spiral. The effect still computes all 500 lights.',
   mode: 'Choose what this tree renders. Switching effects loads its defaults and keeps the palette and frame rate.',
   fps: 'LED frames per second. Higher rates give smoother motion and finer frame stepping, but take more time and memory to render. Audio plays at the same speed.',
   palette: 'The set of colors this effect blends through. Try Party for strong contrasts or Ocean for closely related blues and greens.',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
+import {scanViews} from './geometry.mjs';
 import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
@@ -12,7 +13,7 @@ const prefix = 6000, stride = 1532;
 
 test('every native setting and preview control has help for its effect', () => {
   schema.forEach(({name, fields}, mode) => {
-    for (const key of ['mode', 'palette', 'fps', ...fields.map(([key]) => key)]) {
+    for (const key of ['mode', 'palette', 'fps', 'mapView', ...fields.map(([key]) => key)]) {
       assert.ok(settingHelp(mode, key)?.trim(), `Missing help for ${name} / ${key}`);
     }
   });
@@ -82,6 +83,18 @@ test('capture completes before the first reactive frame at both frame rates', ()
     }
     assert.ok(a.readFloatLE(prefix + stride*Math.ceil(fps*.032) + 8) > 0);
   }
+});
+
+test('partial scans hide fallback positions without renumbering lights or changing LED output', () => {
+  const points = Array.from({length:500}, () => ({x:null,y:null,z:null,status:'unmapped',c:0}));
+  points[1] = {x:.1,y:.25,z:null,status:'partial',c:.5};
+  points[2] = {x:.1,y:.25,z:0,status:'mapped',c:1};
+  points[499] = {x:.1,y:.7,z:.1,status:'estimated',c:.5};
+  const map = pack(points);
+  assert.deepEqual(scanViews(map.buffer,500), {measured:[6], placed:[6,1497]});
+  const words = new Int32Array(rate);
+  const opts = {mode:7, silent:true, changes:{'Start LED':0,'End (exclusive)':500}};
+  assert.ok(run(words,{...opts,map}).subarray(prefix).equals(run(words,opts).subarray(prefix)));
 });
 
 test('map coordinates affect the renderer and invalid checksums fail', () => {

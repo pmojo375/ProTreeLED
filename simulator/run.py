@@ -16,6 +16,8 @@ MAX_BYTES = 600 * 16000 * 4 + 8192
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
+    "/data/spatial-core.mjs": ("../data/spatial-core.mjs", "text/javascript"),
+    "/geometry.mjs": ("geometry.mjs", "text/javascript"),
     "/help.mjs": ("help.mjs", "text/javascript"),
     "/tooltips.mjs": ("tooltips.mjs", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
