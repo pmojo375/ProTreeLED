@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay Studio · ProTreeLED</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 27 18 4l14 23M11 29l7-12 7 12M18 28v4"/>
+  </svg>
+  <strong>ProTreeLED</strong><span class="title">Replay Studio</span>
+  <div class="spacer"></div>
+  <button id="export" disabled>Export CSV</button>
+  <button id="demo">Demo track</button>
+  <button id="open" class="accent">Open audio</button>
+  <input type="file" hidden id="file" accept="audio/*,.wav">
+</header>
+<main>
+  <div id="notice" role="alert" hidden></div>
+  <section class="workspace">
+    <div class="viewer">
+      <div id="stage">
+        <canvas id="tree" aria-label="3D tree preview. Drag to rotate."></canvas>
+        <div class="overlay"><span id="labelA"></span><span id="labelB" hidden></span></div>
+        <div id="busy" role="status">Preparing demo…</div>
+        <div class="viewbar">
+          <button id="rotate" aria-pressed="false">↻ Rotate</button>
+          <button id="center">Reset view</button>
+          <div class="spacer"></div>
+          <button id="map">Load tree map</button>
+          <button hidden id="clearMap">Clear map</button>
+          <input type="file" id="mapFile" hidden>
+        </div>
+      </div>
+      <div class="meters">
+        <div><small>Tempo</small><strong id="bpm">—</strong> <small>BPM</small></div>
+        <div><small>Confidence</small><strong id="confidence">—</strong></div>
+        <div><small>Beat clock</small><strong id="clock">—</strong></div>
+        <div><small>Mic / floor</small><strong id="level">—</strong></div>
+        <div class="eq"><small>16 bands</small><div id="bands"></div></div>
+      </div>
+    </div>
+    <aside>
+      <div class="row"><h2>Show settings</h2><button id="compare" aria-pressed="false">Compare A/B</button></div>
+      <div class="row" id="tabs" hidden>
+        <button id="editA">Edit A</button><button id="editB">Edit B</button>
+        <button id="copy">Copy A → B</button>
+      </div>
+      <div id="options"></div>
+      <div class="row"><button id="reset">Defaults</button><button id="apply" class="accent" disabled>Render changes</button></div>
+    </aside>
+  </section>
+  <section class="transport">
+    <div class="row playback">
+      <button id="start" title="Return to start" aria-label="Return to start"><i></i></button>
+      <button id="prev" title="Previous frame (←)" aria-label="Previous frame"><i></i></button>
+      <button id="play" class="accent" aria-label="Play" title="Play or pause (Space)" disabled><i></i></button>
+      <button id="next" title="Next frame (→)" aria-label="Next frame"><i></i></button>
+      <div class="track"><strong id="track"></strong><small id="format"></small></div>
+      <div class="spacer"></div>
+      <output id="time"></output>
+      <div class="row loop-controls">
+        <button id="in" title="Set loop start at playhead">Set in</button>
+        <button id="out" title="Set loop end at playhead">Set out</button>
+        <button id="loop" title="Loop and zoom to the selected range" aria-pressed="false">Loop</button>
+      </div>
+      <label class="volume">Vol<input type="range" min="0" max="100" value="55" id="volume"></label>
+    </div>
+    <div class="timeline">
+      <div class="lanes"><span>Audio</span><span>Clock</span><span>Cue A</span><span id="laneB" hidden>Cue B</span></div>
+      <canvas id="wave" aria-label="Click or drag to seek"></canvas>
+    </div>
+  </section>
+  <footer><span id="info"></span><span>Space to play · ← → step · Drag to rotate</span></footer>
+</main>
+</body>
+</html>
