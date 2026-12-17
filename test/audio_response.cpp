@@ -10,6 +10,16 @@ static int32_t samples[SAMPLES];
 static int16_t pcm[SAMPLES];
 
 int main() {
+  {
+    AudioTrend trend;
+    for (int i = 0; i < 200; ++i) assert(trend.update(100.f) == 0.f);
+    for (int i = 0; i < 42; ++i) trend.update(300.f);
+    assert(trend.update(300.f) > .9f);
+    for (int i = 0; i < 86; ++i) trend.update(300.f);
+    for (int i = 0; i < 42; ++i) trend.update(100.f);
+    assert(trend.update(100.f) < -.9f);
+  }
+
   // DC offset removal, headroom scaling, and int16 clamping.
   const int32_t biased[] = {10000 * 256, 11500 * 256, 10000 * 256, 8500 * 256};
   auto prep = prepareDetectorSamples(biased, pcm, 4, 0.f, 1500.f);

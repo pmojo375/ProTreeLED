@@ -247,7 +247,7 @@ void updateExpressiveState(const AudioFrame& audio, const ChoreographyFrame& c,
       show.vocalGlow, vocalTarget,
       Animation::smoothingTimeConstant(dt, vocalTarget > show.vocalGlow ? 0.16f : 0.45f));
 
-  // Smooth Crescendo / Diminuendo loudness trend from DynamicsAnalyzer.
+  // Smooth Crescendo / Diminuendo loudness trend from AudioTrend.
   show.smoothTrend = Animation::approach(
       show.smoothTrend, audio.silent ? 0.f : audio.dynamicTrend,
       Animation::smoothingTimeConstant(dt, 0.35f));

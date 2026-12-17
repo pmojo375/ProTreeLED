@@ -2,6 +2,25 @@
 #include "animationPrimitives.h"
 #include <math.h>
 
+float AudioTrend::update(float rms) {
+  history[next] = rms;
+  next = (next + 1) % capacity;
+  if (count < capacity) ++count;
+  if (count < 10) return 0.f;
+
+  // Compare equally sized halves, skipping the oldest sample for odd lengths.
+  const int half = count / 2;
+  float recent = 0.f, older = 0.f;
+  for (int i = 0; i < half; ++i) {
+    const int index = next + capacity - 2 * half + i;
+    older += history[index % capacity];
+    recent += history[(index + half) % capacity];
+  }
+  const float change = older > 1e-6f ? 5.f * (recent - older) / older : 0.f;
+  trend += .1f * (fmaxf(-1.f, fminf(1.f, change)) - trend);
+  return trend;
+}
+
 namespace {
 void fftRadix2(float* re, float* im, int n) {
   constexpr float kTwoPi = 6.28318530718f;
