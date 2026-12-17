@@ -66,6 +66,18 @@ struct AudioFrame {
   uint16_t hits = 0;               // Latched AudioHit bitmask for this render frame
 };
 
+// FastLED 3.10.10 DynamicsAnalyzer writes slot 86 of its 86-element
+// history on the first wrap. Keep the loudness trend locally until fixed.
+class AudioTrend {
+ public:
+  float update(float rms);
+ private:
+  static constexpr int capacity = 86;
+  float history[capacity]{};
+  int next = 0, count = 0;
+  float trend = 0.f;
+};
+
 struct RawAudioStats {
   float rms = 0;                   // Raw AC RMS in signed 24-bit microphone units
   float peakAbs = 0;               // Max absolute AC sample in signed 24-bit units

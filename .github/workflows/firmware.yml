@@ -18,3 +18,7 @@ jobs:
           pio run -e um_pros3
       - run: sh test/check-spatial.sh
       - run: pio run -e um_pros3 -t buildfs
+      - name: Replay synthetic audio through the desktop renderer
+        run: |
+          make -C simulator -j2
+          node --test simulator/replay.test.mjs

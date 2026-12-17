@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {demo, recorderWords, rate} from './audio.mjs';
+import {pack} from '../data/spatial-core.mjs';
+
+const exe = fileURLToPath(new URL('./build/replay', import.meta.url));
+const schema = JSON.parse(execFileSync(exe, ['--controls']));
+const prefix = 6000, stride = 1532;
+function run(words, {fps=30, mode=36, style=0, map} = {}) {
+  const values = schema.map(([name,,v]) => name === 'Reactor Style' ? style : v);
+  const input = Buffer.concat([
+    Buffer.from([mode, 0, fps, +!!map, ...values]),
+    Buffer.from(map ?? []),
+    Buffer.from(words.buffer, words.byteOffset, words.byteLength)
+  ]);
+  const data = execFileSync(exe, {input, maxBuffer: 8*1024*1024, stdio:['pipe','pipe','pipe']});
+  assert.equal(data.length, prefix + Math.ceil(words.length * fps / rate) * stride);
+  return data;
+}
+
+test('24-bit recorder samples restore exact signed I2S slots, including extremes', () => {
+  const expected = [0, 1, -1, 32768, -32769, 8388607, -8388608, -123456];
+  const wav = new ArrayBuffer(44 + expected.length * 3);
+  const data = Buffer.from(wav);
+  data.write('RIFF');
+  data.writeUInt32LE(wav.byteLength - 8, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(rate, 24);
+  data.writeUInt32LE(rate * 3, 28);
+  data.writeUInt16LE(3, 32);
+  data.writeUInt16LE(24, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(expected.length * 3, 40);
+  expected.forEach((v,i) => data.writeIntLE(v,44 + i*3,3));
+  assert.deepEqual([...recorderWords(wav)], expected.map(v => v * 256));
+  assert.throws(() => recorderWords(wav.slice(0,-1)), /Incomplete/);
+});
+
+test('deterministic native DSP and show cues through a full break and recovery', () => {
+  const {words} = demo();
+  const a = run(words);
+  assert.ok(a.equals(run(words)), 'two cold starts must produce identical output');
+  const b = run(words, {style:1});
+  assert.ok(!a.equals(b), 'different styles should change the LEDs');
+  let cues = 0, ticks = 0;
+  for (let i = prefix; i < a.length; i += stride) {
+    const bpm = a.readUInt16LE(i) / 100;
+    assert.equal(bpm, b.readUInt16LE(i)/100);
+    if (a[i+5]) cues++;
+    if (a.readUInt16LE(i+6) & 4096) ticks++;
+  }
+  assert.ok(cues > 35 && ticks > 30);
+  assert.ok(Math.abs(a.readUInt16LE(a.length-stride)/100 - 120) < 2);
+});
+
+test('capture completes before the first reactive frame at both frame rates', () => {
+  const {words} = demo();
+  for (const [mode, fps] of [[35,15],[37,60]]) {
+    const a = run(words.subarray(0,rate*4 + 1), {mode,fps});
+    for (let i = 0; i < Math.ceil(fps*.032); ++i) {
+      assert.equal(a.readFloatLE(prefix + stride*i + 8), 0);
+    }
+    assert.ok(a.readFloatLE(prefix + stride*Math.ceil(fps*.032) + 8) > 0);
+  }
+});
+
+test('map coordinates affect the renderer and invalid checksums fail', () => {
+  const map = pack(Array.from({length:500}, () => ({x:.25,y:.5,z:-.1,status:'mapped',c:1})));
+  const words = demo().words.subarray(0,rate*2);
+  const a = run(words,{map});
+  assert.ok(Math.abs(a.readFloatLE(0) - .25) < 1e-5);
+  assert.ok(!a.subarray(prefix).equals(run(words).subarray(prefix)));
+  new Uint8Array(map.buffer ?? map)[8] ^= 1;
+  assert.throws(() => run(words,{map}), e => e.status === 2);
+});

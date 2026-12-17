@@ -15,6 +15,7 @@ fl::shared_ptr<fl::audio::Processor> processor;
 TempoSpectrumAnalyzer tempoSpectrum;
 AudioFrameTracker tracker;
 AudioAutoGain autoGain;
+AudioTrend trend;
 QueueHandle_t i2sEvents = nullptr;
 AudioFrame workFrame;
 AudioFrame published;
@@ -85,7 +86,6 @@ void setupFastLedProcessor() {
     recordHit(AudioHitTransient);
   });
   processor->onVocal([](fl::u8 active) { latestVocalActive = active != 0; });
-  processor->onDynamicTrend([](float) {});
   processor->onValenceArousal([](float, float) {});
   processor->onDropImpact([](float impact) {
     latestDropImpact = impact;
@@ -223,7 +223,9 @@ void captureAudio() {
       configureEqualizer(settings.smoothing);
     }
     hopHits = 0;
-    processor->update(fl::audio::Sample(fl::span<const fl::i16>(pcm, SAMPLES), millis()));
+    fl::audio::Sample sample(fl::span<const fl::i16>(pcm, SAMPLES), millis());
+    processor->update(sample);
+    const float dynamicTrend = trend.update(sample.rms());
     const bool silent = ag.silent || prepared.silent || processor->getEqIsSilence();
     for (int b = 0; b < FFT_BANDS; ++b) {
       float v = processor->getEqBin(b);
@@ -249,7 +251,7 @@ void captureAudio() {
     latestDropImpact *= 0.90f;
     workFrame.vocalConfidence = silent ? 0.f : processor->getVocalConfidence();
     workFrame.vocalActive = !silent && latestVocalActive;
-    workFrame.dynamicTrend = silent ? 0.f : processor->getDynamicTrend();
+    workFrame.dynamicTrend = silent ? 0.f : dynamicTrend;
     workFrame.transientStrength = silent ? 0.f : fmaxf(latestTransient, processor->getTransientStrength());
     latestTransient *= 0.78f;
     workFrame.moodArousal = silent ? 0.f : processor->getMoodArousal();

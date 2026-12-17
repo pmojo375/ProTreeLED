@@ -25,3 +25,7 @@ Stop drains the queue. If the ring fills, I2S reports a gap, or requests pause f
 ## Device check
 
 Run Music Reactor while recording a known click track. Check the live audio monitor in another tab for the audio hop rate (nominally 31.25 Hz) and CPU time. Compare with recording off. Check the WAV for missing clicks, then repeat with conversation or footsteps. A desktop test cannot measure actual Wi-Fi contention, I2S gaps or the room acoustics.
+
+## Replay a take on desktop
+
+Open the downloaded WAV in [Replay Studio](../simulator/README.md) to compare lighting settings, loop sections and inspect the timing of beat detections and show cues. The simulator also includes a demo for testing before you record.
