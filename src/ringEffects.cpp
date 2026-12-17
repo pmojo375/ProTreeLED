@@ -1,4 +1,5 @@
 #include "ledFunctions.h"
+#include "ringCalibration.h"
 #include "effectInternals.h"
 #include "spatialMap.h"
 #include "spatialRotation.h"
@@ -447,4 +448,70 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
         }
         leds[i] = pixel;
     }
+}
+
+void drawSideEffect(bool zipper, uint32_t elapsedMs, bool entering) {
+  static uint16_t boundaries[2 * NUM_LEDS];
+  int n = copySideEnds(boundaries);
+  // Until calibrated, split each existing wrap at its midpoint.
+  if (!n) {
+    for (int r = 0; r < getRingCount(); ++r) {
+      int start = getFirstLEDInRing(r), length = getLEDsInRing(r);
+      boundaries[n++] = start + (length + 1) / 2;
+      boundaries[n++] = start + length;
+    }
+  }
+  if (!n) return;
+  static float phase = 0;
+  static SpatialRotation::RotationTracker rot;
+  const int modeId = zipper ? 24 : 23;
+  const EffectLook look = getEffectLook(modeId);
+  const float dir = look.direction < 0 ? -1.0f : 1.0f;
+  const float totalDeg = rot.advance(
+      elapsedMs, float(getModeBaseRotation(modeId)),
+      float(getModeRotationSpeed(modeId)) * dir, entering);
+  const float rad = totalDeg * SpatialRotation::kDegToRad;
+  const float cosR = cosf(rad), sinR = sinf(rad);
+  float span = zipper ? n : 1;
+  float step = elapsedMs * 0.001f * (zipper ? (1 + ringSpeed * 0.5f) : (0.15f + ringSpeed * 0.045f));
+  phase = fmodf(phase + dir * step, span);
+  if (phase < 0) phase += span;
+  uint8_t swap = sin8(uint8_t(phase * (zipper ? 1 : 255)));
+  const float trailLen = fmaxf(0.4f, 3.0f * (look.persistence / 45.0f));
+  int start = 0;
+  for (int h = 0; h < n; ++h) {
+    CRGB light;
+    if (zipper) {
+      float trail = fmodf(phase - h + n, span);
+      float glow = fmaxf(0, 1 - trail / trailLen);
+      light = h % 2 ? color2 : color1;
+      light.nscale8(uint8_t(ringIntensity * glow * glow));
+    } else {
+      light = blend(color1, color2, h % 2 ? 255 - swap : swap);
+      light.nscale8(ringIntensity);
+    }
+    if (boundaries[h] > start) fill_solid(&leds[start], boundaries[h] - start, light);
+    start = boundaries[h];
+  }
+  const int spatialRings = max(1, n / 2);
+  const float spatialSpan = float(spatialRings * 2);
+  const float spatialPhase = zipper ? fmodf(phase, spatialSpan) : 0.0f;
+  for (int i = 0; i < NUM_LEDS; ++i) {
+    SpatialPoint p{};
+    if (!spatialPoint(i, p)) continue;
+    const bool rightSide = (p.x * cosR - p.z * sinR) >= 0.0f;
+    CRGB light;
+    if (zipper) {
+      const int r = min(spatialRings - 1, max(0, int(constrain(p.height(), 0.0f, 1.0f) * spatialRings)));
+      const int h = r * 2 + (rightSide ? 1 : 0);
+      const float trail = fmodf(spatialPhase - h + spatialSpan, spatialSpan);
+      const float glow = fmaxf(0, 1 - trail / trailLen);
+      light = rightSide ? color2 : color1;
+      light.nscale8(uint8_t(ringIntensity * glow * glow));
+    } else {
+      light = blend(color1, color2, rightSide ? 255 - swap : swap);
+      light.nscale8(ringIntensity);
+    }
+    leds[i] = light;
+  }
 }

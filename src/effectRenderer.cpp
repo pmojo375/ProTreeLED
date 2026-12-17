@@ -2,7 +2,7 @@
 #include "audioLab.h"
 #include "spatialMap.h"
 #include "ringCalibration.h"
-#include "webSockets.h"
+#include "ledGroups.h"
 
 namespace {
 struct RenderFrame {
@@ -77,7 +77,15 @@ void renderRange(const RenderFrame& frame) {
 }
 
 void renderGroups(const RenderFrame& frame) {
-    drawGroups();
+  LedGroup snapshot[5];
+  copyGroups(snapshot);
+  const CRGB colors[] = {CRGB::White, CRGB::Red, CRGB::Blue, CRGB::Green, CRGB::Yellow};
+  fill_solid(leds, NUM_LEDS, CRGB::Black);
+  for (int g = 0; g < 5; ++g) {
+    for (int i = 0; i < NUM_LEDS; ++i) {
+      if (snapshot[g][i]) leds[i] = colors[g];
+    }
+  }
 }
 
 void renderAurora(const RenderFrame& frame) {

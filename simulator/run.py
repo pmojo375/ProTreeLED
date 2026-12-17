@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the host renderer and serve only the player on IPv4 loopback."""
 import argparse
+import json
+import time
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +19,36 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript"),
     "/audio.mjs": ("audio.mjs", "text/javascript"),
 }
+
+
+def source_times():
+    files = [ROOT / "Makefile"]
+    for directory in (ROOT, ROOT.parent / "src", ROOT / "host", ROOT / "host/driver"):
+        files.extend(p for p in directory.iterdir() if p.suffix in (".cpp", ".h"))
+    return {p: p.stat().st_mtime_ns for p in files if p.is_file()}
+
+
+def watch(server, built):
+    # Only local filesystem edits trigger builds. A browser request never
+    # supplies paths, compiler arguments or source code.
+    while True:
+        time.sleep(0.5)
+        try:
+            current = source_times()
+            if current == built:
+                continue
+            built = current
+            server.status = dict(server.status, building=True, error="")
+            result = subprocess.run(["make", "-s", "-j4"], capture_output=True, text=True)
+            if result.returncode:
+                print(result.stderr, file=sys.stderr)
+                server.status = dict(server.status, building=False, error=result.stderr[:4000])
+                continue
+            server.controls = subprocess.check_output([REPLAY, "--controls"], timeout=10)
+            server.status = dict(server.status, version=REPLAY.stat().st_mtime_ns,
+                                 building=False, error="")
+        except (OSError, subprocess.SubprocessError) as exc:
+            server.status = dict(server.status, building=False, error=str(exc))
 
 
 class Player(BaseHTTPRequestHandler):
@@ -38,9 +70,15 @@ class Player(BaseHTTPRequestHandler):
     def local(self):
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
 
+    def log_request(self, code="-", size="-"):
+        if self.path != "/build":
+            super().log_request(code, size)
+
     def do_GET(self):
         if not self.local():
             self.send_error(403)
+        elif self.path == "/build":
+            self.reply(json.dumps(self.server.status).encode(), "application/json")
         elif self.path == "/controls":
             self.reply(self.server.controls, "application/json")
         elif self.path in ASSETS:
@@ -84,17 +122,23 @@ class Player(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-watch", action="store_true", help="Build just once at startup")
     args = parser.parse_args()
     os.chdir(ROOT)
     fastled = Path(os.environ.get("FASTLED_DIR", "../.pio/libdeps/um_pros3/FastLED"))
     if not (fastled / "src/fl/build/fl.audio+.cpp").is_file():
         raise SystemExit("Missing FastLED. Run 'pio pkg install -e um_pros3' in the repo "
                          "or set FASTLED_DIR to FastLED 3.10.10.")
+    built = source_times()
     print("Building the desktop renderer…", flush=True)
     subprocess.run(["make", "-s", "-j4"], check=True)
     # Serialize requests to bound memory even when comparing long recordings.
     with ThreadingHTTPServer(("127.0.0.1", args.port), Player) as server:
         server.controls = subprocess.check_output([REPLAY, "--controls"])
+        server.status = dict(version=REPLAY.stat().st_mtime_ns, watching=not args.no_watch,
+                             building=False, error="")
+        if not args.no_watch:
+            threading.Thread(target=watch, args=(server, built), daemon=True).start()
         server.url = f"http://127.0.0.1:{server.server_port}"
         print(f"Open {server.url}  ·  Ctrl+C to stop", flush=True)
         try:

@@ -16,3 +16,4 @@ void println(const char* text) FL_NO_EXCEPT { std::fprintf(stderr, "%s\n", text)
 #include "crgb.cpp.hpp"
 #include "hsv2rgb.cpp.hpp"
 #include "lib8tion.cpp.hpp"
+#include "noise.cpp.hpp"

@@ -5,19 +5,19 @@
 #include <cstring>
 #include "mic.h"
 #include "audioLab.h"
-#include "ledFunctions.h"
-#include "reactorMix.h"
+#include "studio.h"
 #include "spatialCodec.h"
 #include "fl/stl/chrono.h"
 
 const int32_t* inputBlock;
 uint64_t simulationUs;
-bool autoBrightnessEnabled = false;
-CRGBArray<NUM_LEDS> leds;
+
 void recordMicBlock(const int32_t*, unsigned) {}
 
 static SpatialPoint points[NUM_LEDS]{};
+const SpatialPoint* renderMapPoints() { return points; }
 bool spatialPoint(int i, SpatialPoint& p) {
+  if (i < 0 || i >= NUM_LEDS) return false;
   p = points[i];
   return p.valid();
 }
@@ -28,19 +28,9 @@ struct MapReader {
   size_t read(uint8_t* dst, size_t n) { return fread(dst, 1, n, stdin); }
 };
 
-void controls() {
-  printf("[");
-  for (int i = 0; i < ReactorControlCount; ++i) {
-    const auto& setting = reactorMix[i];
-    printf("%s[\"%s\",%d,%d]", i ? "," : "", setting.key,
-           setting.maximum, setting.value.load());
-  }
-  puts("]");
-}
-
-// Prefix each response with the positions actually used by renderAudioLab.
-// Mirror its per-pixel fallback for missing or partially scanned maps.
-void writePositions() {
+// Give the spatial effects a virtual tree when there is no scan. For a
+// partial scan keep missing points invalid, just as the hardware does.
+void writePositions(bool generate) {
   for (int i = 0; i < NUM_LEDS; ++i) {
     const auto& p = points[i];
     const float y = p.valid() ? p.height() : float(i) / (NUM_LEDS - 1);
@@ -48,6 +38,11 @@ void writePositions() {
     const float angle = float(i % 24) / 24.f * 6.2831853f;
     const float xyz[] = {p.valid() ? p.x * .0001f : cosf(angle) * radius, y,
                          p.valid() ? p.z * .0001f : sinf(angle) * radius};
+    if (generate) {
+      points[i] = {int16_t(lroundf(xyz[0]*10000)), int16_t(lroundf(y*10000)),
+                   int16_t(lroundf(xyz[2]*10000)), 2, 255,
+                   uint16_t(lroundf(radius*10000)), uint16_t((i % 24) * 65536 / 24)};
+    }
     fwrite(xyz, sizeof(xyz), 1, stdout);
   }
 }
@@ -69,7 +64,15 @@ static_assert(sizeof(Telemetry) == 32 && sizeof(CRGB) == 3 && NUM_LEDS == 500);
 void render(int mode, unsigned elapsed, bool first) {
   const AudioFrame a = latestAudio();
   const auto before = showCueCount();
-  renderAudioLab(mode, a, elapsed, first);
+  if (mode == customMode) renderCustom(points, a, elapsed, first);
+  else {
+    if (mode == 43 && simulateMotion) {
+      const float t = simulationUs * 1e-6f;
+      const float tilt = .48f * sinf(2.2f * t);
+      updateSloshMotion(sinf(tilt), -cosf(tilt), 0, 0, 0, 0, 0);
+    }
+    renderEffect(mode, a, elapsed, first);
+  }
   Telemetry t{};
   t.bpm100 = uint16_t(lroundf(a.bpm * 100));
   t.confidence = percent(a.beatConfidence);
@@ -87,27 +90,25 @@ void render(int mode, unsigned elapsed, bool first) {
 
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "--controls")) {
-    controls();
+    describeModes();
     return 0;
   }
-  // Request: four bytes of options, one byte per mix control, optional
-  // T3D1, then signed 32-bit I2S slots. Reject invalid values before DSP.
-  const int mode = getchar(), palette = getchar(), fps = getchar(), mapped = getchar();
-  if (mode < 35 || mode > 37 || palette < 0 || palette > 15 ||
-      (fps != 15 && fps != 30 && fps != 60) || mapped < 0 || mapped > 1) return 1;
-  for (auto& setting : reactorMix) {
-    int value = getchar();
-    if (value < 0 || value > setting.maximum) return 1;
-    setting.value.store(value);
-  }
+  // Mode, palette, FPS and flags, followed by this mode's controls,
+  // optional T3D1 map and signed 32-bit I2S slots.
+  const int mode = getchar(), palette = getchar(), fps = getchar(), flags = getchar();
+  if ((!EffectModes::valid(mode) && mode != customMode) || palette < 0 || palette > 15 ||
+      (fps != 15 && fps != 30 && fps != 60) || flags < 0 || flags > 3) return 1;
+  if (!readSettings(mode)) return 1;
+  const bool mapped = flags & 1, silent = flags & 2;
   MapReader reader;
   if (mapped && !SpatialCodec::decode(reader, NUM_LEDS, points)) return 2;
-  writePositions();
-  RuntimeSettings::setMode(mode);
+  writePositions(!mapped && !EffectModes::audioLab(mode));
+  if (EffectModes::needsRingMap(mode)) prepareRingMap();
+  RuntimeSettings::setMode(mode == customMode ? 36 : mode);
   RuntimeSettings::setFps(fps);
   setPalette(palette);
   fl::inject_time_provider([] { return uint32_t(simulationUs / 1000); });
-  setupI2S();
+  if (!silent) setupI2S();
 
   // Schedule capture completions and LED draws from the same sample clock.
   // Never expose samples to an earlier frame, even when rendering at 60 Hz.
@@ -123,8 +124,9 @@ int main(int argc, char** argv) {
       lastMs = ms;
       ++frame;
     }
-    if (n == SAMPLES) {
+    if (!silent && n == SAMPLES) {
       simulationUs = samples * 1000000 / SAMPLE_RATE;
+      noteChartPoll();  // supply telemetry even for effects that ignore audio
       captureAudio();
     }
   }
