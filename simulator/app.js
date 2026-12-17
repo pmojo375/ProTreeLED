@@ -4,16 +4,21 @@ const $ = id => document.getElementById(id);
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
 const leds = 500, prefix = leds * 12, stride = 32 + leds * 3;
 const styles = ['Stage Show', 'BPM Orbitals', 'Fireworks', 'Spectral Fountain', 'Club Beat Sync', 'Auto Mood'];
-const modes = ['Audio Playground', 'Music Reactor', 'Spectrum Aurora'];
 const palettes = ['Rainbow', 'Rainbow Stripe', 'Cloud', 'Lava', 'Ocean', 'Forest', 'Party', 'Heat',
   'Retro C9', 'Blue White', 'Fairy Light', 'Red Green White', 'Red White', 'Snow', 'Holly', 'Ice'];
-const schema = await (await fetch('/controls')).json();
-const defaults = () => ({mode:36, palette:0, fps:30, ...Object.fromEntries(schema.map(([k,,v]) => [k,v]))});
-const settings = [defaults(), {...defaults(), 'Reactor Style':1}];
+let {version} = await (await fetch('/build')).json();
+let modes = await (await fetch('/controls')).json();
+const defaults = (mode = 25) => ({
+  mode, palette:0, fps:30,
+  ...Object.fromEntries(modes[mode].fields.map(([k,,,v]) => [k,v]))
+});
+const settings = [defaults(), defaults(modes.length - 1)];
+const silentClip = () => ({name:'Effect preview', format:'Silent · 12-second loop', silent:true,
+                            words:new Int32Array(rate * 12), preview:1});
 let track, map, runs = [], editing = 0, compare = false, busy = false;
 let position = 0, duration = 0, start = 0, end = 0, looping = false;
 let context, source, gain, origin, buffer, yaw = .32, rotating = false;
-const nameOf = s => s.mode === 36 ? styles[s['Reactor Style']] : modes[s.mode - 35];
+const nameOf = s => s.mode === 36 ? styles[s['Reactor Style']] : modes[s.mode].name;
 const pressed = (id, on) => $(id).setAttribute('aria-pressed', on);
 const error = message => {
   $('notice').hidden = !message;
@@ -27,6 +32,7 @@ function dirty() {
 function options() {
   const s = settings[editing], root = $('options');
   root.replaceChildren();
+  root.scrollTop = 0;
   $('tabs').hidden = !compare;
   pressed('editA', !editing);
   pressed('editB', editing);
@@ -35,46 +41,91 @@ function options() {
     names.forEach((n,i) => box.add(new Option(n, values[i])));
     box.value = s[key];
     box.onchange = () => {
-      s[key] = +box.value;
-      if (key === 'mode') options();
-      dirty();
+      if (key === 'mode') {
+        settings[editing] = {...defaults(+box.value), fps:s.fps, palette:s.palette};
+        options();
+      } else s[key] = +box.value;
+      changed();
     };
     el.append(label, box);
     root.append(el);
   }
-  select('Mode', 'mode', modes, [35,36,37]);
-  if (s.mode === 36) select('Style', 'Reactor Style', styles);
-  select('Palette', 'palette', palettes);
-  const more = document.createElement('details');
-  more.innerHTML = '<summary>More controls</summary>';
-  const main = ['Show Lead ms','BPM Sync','Audio Punch','Music Influence'];
-  for (const key of [...main, ...schema.map(([k]) => k).filter(k => !main.includes(k))]) {
-    if (key === 'Reactor Style' || key === 'Reactor Layers') continue;
-    if (s.mode !== 36 && (key.endsWith(' Level') || key === 'Music Influence')) continue;
-    if (s.mode === 35 && (key === 'BPM Sync' || key === 'Show Lead ms')) continue;
-    const [,max] = schema.find(([k]) => k === key);
-    const el = document.createElement('label'), value = document.createElement('b');
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.max = max;
-    slider.value = s[key];
-    value.textContent = s[key];
-    slider.oninput = () => {
-      s[key] = +slider.value;
-      value.textContent = slider.value;
-      dirty();
-    };
-    el.append(value, key, slider);
-    (main.includes(key) ? root : more).append(el);
+  select('Effect', 'mode', modes.map(({name},i) => i + ' · ' + name));
+  if (s.mode === modes.length - 1) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Edit simulator/custom.cpp and save to rebuild this effect.';
+    root.append(hint);
   }
-  root.append(more);
+  if (track?.silent && modes[s.mode].audio) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Choose Demo track or Open audio to drive this effect with music.';
+    root.append(hint);
+  }
+  if (s.mode === 36) select('Style', 'Reactor Style', styles);
+  if ([1,10,11,13,14,15,16,17,22,35,36,37].includes(s.mode)) select('Palette','palette',palettes);
+  const main = ['Show Lead ms','BPM Sync','Audio Punch','Music Influence'];
+  const order = k => main.includes(k) ? main.indexOf(k) : main.length;
+  const fields = [...modes[s.mode].fields].sort(([a],[b]) => order(a) - order(b));
+  const colors = document.createElement('div');
+  colors.className = 'colors';
+  for (const [key,min,max] of fields) {
+    if (key === 'Reactor Style') continue;
+    if (key === 'Liquid style') {
+      select(key,key,['Ocean','Champagne','Neon','Lava','Custom']);
+      continue;
+    }
+    if (max === 1) {
+      select(key, key, ['Off','On']);
+      continue;
+    }
+    const el = document.createElement('label'), input = document.createElement('input');
+    if (max === 0xffffff) {
+      input.type = 'color';
+      input.value = '#' + s[key].toString(16).padStart(6,'0');
+      input.oninput = () => { s[key] = parseInt(input.value.slice(1),16); dirty(); };
+      el.append(key,input);
+      if (key.startsWith('Color ')) {
+        if (!colors.childElementCount) root.append(colors);
+        colors.append(el);
+      } else root.append(el);
+    } else {
+      const value = document.createElement('b');
+      input.type = 'range';
+      input.min = min;
+      input.max = max;
+      input.value = s[key];
+      value.textContent = s[key];
+      input.oninput = () => {
+        s[key] = +input.value;
+        value.textContent = input.value;
+        dirty();
+      };
+      el.append(value,key,input);
+      root.append(el);
+    }
+    input.onchange = changed;
+  }
   select('Render rate', 'fps', ['15 FPS','30 FPS','60 FPS'], [15,30,60]);
   dirty();
 }
 
-async function render(words, geometry, s) {
-  const header = new Uint8Array([s.mode,s.palette,s.fps,+!!geometry,...schema.map(([key]) => s[key])]);
-  const body = new Blob([header, geometry?.data ?? new Uint8Array(), words], {type:'application/octet-stream'});
+// Short previews update on release. Replaying a whole song is explicit.
+let pending;
+function changed() {
+  dirty();
+  clearTimeout(pending);
+  if (duration <= 40) pending = setTimeout(() => update(), 180);
+}
+
+async function render(clip, geometry, s) {
+  const words = clip.words;
+  const flags = (geometry ? 1 : 0) | (clip.silent ? 2 : 0);
+  const header = new Uint8Array([s.mode,s.palette,s.fps,flags]);
+  const fields = modes[s.mode].fields;
+  const controls = new DataView(new ArrayBuffer(fields.length * 4));
+  fields.forEach(([key],i) => controls.setInt32(4*i,s[key],true));
+  const body = new Blob([header, controls, geometry?.data ?? new Uint8Array(), words],
+                        {type:'application/octet-stream'});
   const response = await fetch('/render', {method:'POST', body});
   if (!response.ok) throw Error(await response.text());
   const data = await response.arrayBuffer();
@@ -85,9 +136,11 @@ async function render(words, geometry, s) {
 }
 
 // Commit a complete pair together. On failure keep the last good take playable.
-async function update(nextTrack = track, nextMap = map, pair = compare) {
+async function update(nextTrack = track, nextMap = map, pair = compare, force = false) {
+  clearTimeout(pending);
   if (busy || !nextTrack) return;
   busy = true;
+  const resume = !!source && nextTrack === track;
   pause();
   error('');
   $('busy').hidden = false;
@@ -95,12 +148,13 @@ async function update(nextTrack = track, nextMap = map, pair = compare) {
   $('export').disabled = $('play').disabled = true;
   document.querySelector('aside').inert = true;
   const fresh = nextTrack !== track;
+  const showOptions = !runs.length || pair !== compare || force;
   try {
     const next = [];
     for (let i = 0; i < (pair ? 2 : 1); i++) {
       const s = {...settings[i]};
-      const reuse = !fresh && nextMap === map && JSON.stringify(runs[i]?.settings) === JSON.stringify(s);
-      next.push(reuse ? runs[i] : await render(nextTrack.words, nextMap, s));
+      const reuse = !force && !fresh && nextMap === map && JSON.stringify(runs[i]?.settings) === JSON.stringify(s);
+      next.push(reuse ? runs[i] : await render(nextTrack, nextMap, s));
     }
     if (fresh) {
       track = nextTrack;
@@ -112,8 +166,8 @@ async function update(nextTrack = track, nextMap = map, pair = compare) {
       for (let i = 0; i < samples.length; i++) samples[i] = track.words[i] / peak * .9;
       start = 0;
       end = duration;
-      looping = false;
-      pressed('loop', false);
+      looping = !!track.silent;
+      pressed('loop', looping);
       position = track.preview ?? 0;
     }
     runs = next;
@@ -129,8 +183,14 @@ async function update(nextTrack = track, nextMap = map, pair = compare) {
     $('format').textContent = track.format;
     $('clearMap').hidden = !map;
     $('info').textContent = '500 LEDs · ' + (map?.name ?? 'Default spiral') + ' · ' +
-      runs.map(r => r.settings.fps + ' FPS').join(' / ') + ' · 16 kHz mono';
-    options();
+      runs.map(r => r.settings.fps + ' FPS').join(' / ') +
+      (track.silent ? ' · LED colors by index' : ' · 16 kHz mono');
+    $('laneLEDs').hidden = !track.silent;
+    $('laneLEDs').textContent = compare ? 'A\nB' : 'A';
+    $('silent').setAttribute('aria-pressed', !!track.silent);
+    $('demo').setAttribute('aria-pressed', track.format.startsWith('Demo'));
+    document.querySelector('main').classList.toggle('silent', !!track.silent);
+    if (showOptions || fresh) options();
     resize();
   } catch (e) {
     error(e.message);
@@ -139,6 +199,7 @@ async function update(nextTrack = track, nextMap = map, pair = compare) {
     $('busy').hidden = true;
     $('export').disabled = $('play').disabled = !runs.length;
     document.querySelector('aside').inert = false;
+    if (resume) play();
     dirty();
   }
 }
@@ -147,12 +208,13 @@ $('apply').onclick = () => update();
 $('compare').onclick = () => update(track, map, !compare);
 $('editA').onclick = () => { editing = 0; options(); };
 $('editB').onclick = () => { editing = 1; options(); };
-$('copy').onclick = () => { settings[1] = {...settings[0]}; editing = 1; options(); };
-$('reset').onclick = () => { settings[editing] = defaults(); options(); };
+$('copy').onclick = () => { settings[1] = {...settings[0]}; editing = 1; options(); changed(); };
+$('reset').onclick = () => { settings[editing] = defaults(settings[editing].mode); options(); changed(); };
 $('open').onclick = () => $('file').click();
 $('map').onclick = () => $('mapFile').click();
 $('clearMap').onclick = () => update(track, null);
 $('demo').onclick = () => update(demo());
+$('silent').onclick = () => update(silentClip());
 for (const id of ['file','mapFile']) $(id).onchange = async () => {
   const file = $(id).files[0];
   $(id).value = '';
@@ -181,6 +243,7 @@ function pause() {
   source.stop();
   source.disconnect();
   source = null;
+  draw();
   $('play').classList.remove('playing');
   $('play').setAttribute('aria-label','Play');
 }
@@ -249,7 +312,7 @@ $('export').onclick = () => {
   runs.forEach(({count,settings:s,view:v,bytes:b},lane) => {
     for (let i = 0; i < count; i++) {
       const j = i*stride, flags = b[j+4], hits = v.getUint16(j+6,true);
-      rows.push([lane ? 'B' : 'A',Math.round(i*1000/s.fps),s.mode,nameOf(s),s.fps,s['Show Lead ms'],
+      rows.push([lane ? 'B' : 'A',Math.round(i*1000/s.fps),s.mode,'"' + nameOf(s).replaceAll('"','""') + '"',s.fps,s['Show Lead ms'],
         v.getUint16(j,true)/100,(b[j+2]/255).toFixed(3),b[j+3],(flags>>1)&1,(hits>>12)&1,
         b[j+5],(hits>>1)&1,(hits>>2)&1,flags&1,v.getFloat32(j+8,true),v.getFloat32(j+12,true)].join(','));
     }
@@ -280,9 +343,40 @@ new ResizeObserver(resize).observe($('stage'));
 const left = () => looping ? start : 0;
 const span = () => looping ? end - start : duration;
 const fraction = t => (t-left())/span();
+// The silent timeline shows the actual RGB output along the wire.
+// Average adjacent pixels into rows with the tip at the top.
+function lightStrip(g, w, h) {
+  const image = g.createImageData(w, h);
+  for (let y = 0; y < h; ++y) {
+    const lane = Math.floor(runs.length * y / h);
+    const r = runs[lane];
+    const top = leds - Math.floor(leds * (y * runs.length / h - lane));
+    const bottom = Math.max(0, top - Math.ceil(leds * runs.length / h));
+    for (let x = 0; x < w; ++x) {
+      const t = left() + x * span() / w;
+      const j = Math.min(r.count-1, Math.floor(t * r.settings.fps)) * stride + 32;
+      const pixel = (y*w + x)*4;
+      for (let c = 0; c < 3; ++c) {
+        let sum = 0;
+        for (let i = bottom; i < top; ++i) sum += r.bytes[j + 3*i + c];
+        image.data[pixel+c] = 10 + 12 * Math.sqrt(sum/(top-bottom));
+      }
+      image.data[pixel+3] = 255;
+    }
+  }
+  g.putImageData(image,0,0);
+  if (compare) {
+    g.fillStyle = '#131922';
+    g.fillRect(0,h/2-1,w,2);
+  }
+}
+
 function timeline() {
   const w = plot.width = wave.width, h = plot.height = wave.height;
   const g = plot.getContext('2d'), d = h / (compare ? 108 : 92);
+  $('in').textContent = start ? 'In ' + fmt(start) : 'Set in';
+  $('out').textContent = end < duration ? 'Out ' + fmt(end) : 'Set out';
+  if (track.silent) return lightStrip(g,w,h);
   const samples = buffer.getChannelData(0);
   g.fillStyle = looping ? '#244136' : '#162536';
   g.fillRect(w * fraction(start), 0, w * (end-start) / span(), h);
@@ -308,8 +402,6 @@ function timeline() {
   });
   g.fillStyle = '#a5d8ff';
   for (const t of [start,end]) g.fillRect(w*fraction(t),0,1,h);
-  $('in').textContent = start ? 'In ' + fmt(start) : 'Set in';
-  $('out').textContent = end < duration ? 'Out ' + fmt(end) : 'Set out';
 }
 
 function scene(g, r, lane, index) {
@@ -371,12 +463,12 @@ function draw() {
   runs.forEach((r,lane) => {
     const i = Math.min(r.count-1, Math.floor(t*r.settings.fps + 1e-6));
     scene(g,r,lane,i);
-    if (lane) return;
+    if (lane || track.silent) return;
     const j = i*stride, v = r.view;
     const tempo = v.getUint16(j,true)/100;
     $('bpm').textContent = tempo ? tempo.toFixed(1) : '—';
     $('confidence').textContent = Math.round(r.bytes[j+2]*100/255) + '%';
-    $('clock').textContent = r.bytes[j+4] & 2 ? 'Beat ' + r.bytes[j+3] : 'Seeking';
+    $('clock').textContent = track.silent ? 'Off' : r.bytes[j+4] & 2 ? 'Beat ' + r.bytes[j+3] : 'Seeking';
     $('level').textContent = Math.round(v.getFloat32(j+8,true)) + ' / ' + Math.round(v.getFloat32(j+12,true));
     bars.forEach((bar,n) => bar.style.height = (r.bytes[j+16+n]*100/255) + '%');
   });
@@ -421,4 +513,31 @@ function animate(ms) {
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
-await update({...demo(),preview:8});
+await update(silentClip());
+
+// Keep the current view, map, playhead and both lanes across native builds.
+async function pollBuild() {
+  try {
+    const state = await (await fetch('/build')).json();
+    $('build').textContent = state.building ? 'Building…' : state.error ? 'Build failed' :
+      state.watching ? 'Watching C++' : 'Manual build';
+    $('compileError').hidden = !state.error;
+    $('compileError').textContent = state.error;
+    if (state.version !== version && !busy && !state.building && !state.error) {
+      const schema = await (await fetch('/controls')).json();
+      if (busy) return;
+      modes = schema;
+      for (const s of settings) {
+        for (const [key,lo,hi,value] of modes[s.mode].fields)
+          s[key] = clamp(s[key] ?? value, lo, hi);
+      }
+      version = state.version;
+      await update(track, map, compare, true);
+    }
+  } catch {
+    $('build').textContent = 'Server offline';
+  } finally {
+    setTimeout(pollBuild, 900);
+  }
+}
+pollBuild();

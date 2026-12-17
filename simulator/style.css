@@ -96,3 +96,14 @@ footer{justify-content:space-between;padding:12px 3px}
 #play.playing i{clip-path:none;margin-left:0;background:linear-gradient(to right,currentColor 34%,transparent 34% 66%,currentColor 66%)}
 @media(max-width:1100px){.playback{flex-wrap:wrap}}
 @media(max-width:560px){header{flex-wrap:wrap;height:auto;padding:12px 0}header .spacer{flex-basis:50%}}
+#options p{margin:0 0 14px;color:var(--muted);font-size:13px}
+.colors{display:flex;gap:10px;flex-wrap:wrap}
+.colors label{flex:1;white-space:nowrap}
+input[type=color]{display:block;cursor:pointer;border:0;padding:0;background:transparent;width:100%;height:32px}
+input[type=color]::-webkit-color-swatch{border:1px solid #ffffff42;border-radius:6px}
+#build{font-size:12px;color:var(--mint);letter-spacing:0}
+#compileError{background:#32211c;color:#ffcab5;white-space:pre-wrap;max-height:160px;overflow:auto;padding:10px 14px}
+@media(max-width:950px){header{flex-wrap:wrap;height:auto;padding:12px 0}.title{display:none}}
+.silent .meters,.silent .lanes,.silent .volume{display:none}
+#laneLEDs{align-self:center;white-space:pre-line;color:var(--gold);line-height:54px;font-weight:700}
+#laneLEDs::first-line{color:var(--mint)}

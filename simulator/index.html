@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Replay Studio · ProTreeLED</title>
+<title>Effect Studio · ProTreeLED</title>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="data:,">
 <script type="module" src="app.js"></script>
@@ -13,21 +13,24 @@
   <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M4 27 18 4l14 23M11 29l7-12 7 12M18 28v4"/>
   </svg>
-  <strong>ProTreeLED</strong><span class="title">Replay Studio</span>
+  <strong>ProTreeLED</strong><span class="title">Effect Studio</span>
   <div class="spacer"></div>
+  <span id="build" role="status"></span>
   <button id="export" disabled>Export CSV</button>
+  <button id="silent">Silent loop</button>
   <button id="demo">Demo track</button>
   <button id="open" class="accent">Open audio</button>
   <input type="file" hidden id="file" accept="audio/*,.wav">
 </header>
 <main>
+  <pre id="compileError" role="alert" hidden></pre>
   <div id="notice" role="alert" hidden></div>
   <section class="workspace">
     <div class="viewer">
       <div id="stage">
         <canvas id="tree" aria-label="3D tree preview. Drag to rotate."></canvas>
         <div class="overlay"><span id="labelA"></span><span id="labelB" hidden></span></div>
-        <div id="busy" role="status">Preparing demo…</div>
+        <div id="busy" role="status">Preparing preview…</div>
         <div class="viewbar">
           <button id="rotate" aria-pressed="false">↻ Rotate</button>
           <button id="center">Reset view</button>
@@ -72,6 +75,7 @@
       <label class="volume">Vol<input type="range" min="0" max="100" value="55" id="volume"></label>
     </div>
     <div class="timeline">
+      <div id="laneLEDs" hidden></div>
       <div class="lanes"><span>Audio</span><span>Clock</span><span>Cue A</span><span id="laneB" hidden>Cue B</span></div>
       <canvas id="wave" aria-label="Click or drag to seek"></canvas>
     </div>
