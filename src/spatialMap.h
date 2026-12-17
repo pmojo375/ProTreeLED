@@ -10,6 +10,8 @@ bool showScanLed();
 void renderSpatial(int mode, const AudioFrame &audio, uint32_t elapsed);
 // LED task only: refresh once before rendering; point lookups use that snapshot.
 void refreshRenderMap();
+const SpatialPoint* renderMapPoints();
+extern int rotatingSegmentCount;
 bool spatialPoint(int index, SpatialPoint &point);
 void recordSpatialFrame(uint32_t duration);
 

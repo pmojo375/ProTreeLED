@@ -9,11 +9,14 @@ else
 LDFLAGS += -Wl,--gc-sections
 endif
 FASTLED := fl.audio+ fl.gfx+ fl.math+ fl.stl+ fl.log+ fl.system+ fl.task+ third_party+
-TREE := palettes mic audioAnalysis audioLab musicChoreography runtimeSettings
-OBJECTS := $(addprefix build/,$(addsuffix .o,$(FASTLED) platforms $(TREE) replay))
+TREE := classicEffects effectRenderer fireEffect ledFunctions legacyAudioEffects liquidSlosh \
+        ringEffects ringGeometry spatialEffects spatialRenderer twinkleEffect volumetricEffects \
+        palettes mic audioAnalysis audioLab musicChoreography runtimeSettings
+OBJECTS := $(addprefix build/,$(addsuffix .o,$(FASTLED) platforms $(TREE) settings custom replay))
 
 build/replay: $(OBJECTS)
-	$(CXX) $(LDFLAGS) $^ -o $@
+	$(CXX) $(LDFLAGS) $^ -o $@.next
+	mv $@.next $@
 
 build:
 	mkdir -p $@
@@ -27,7 +30,7 @@ build/platforms.o: platforms.cpp Makefile | build
 build/%.o: ../src/%.cpp Makefile | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Ihost -I../src -c $< -o $@
 
-build/replay.o: replay.cpp Makefile | build
+build/replay.o build/custom.o build/settings.o: build/%.o: %.cpp Makefile | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Ihost -I../src -c $< -o $@
 
 -include $(OBJECTS:.o=.d)

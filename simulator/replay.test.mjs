@@ -3,15 +3,30 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
+import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
 const exe = fileURLToPath(new URL('./build/replay', import.meta.url));
 const schema = JSON.parse(execFileSync(exe, ['--controls']));
 const prefix = 6000, stride = 1532;
-function run(words, {fps=30, mode=36, style=0, map} = {}) {
-  const values = schema.map(([name,,v]) => name === 'Reactor Style' ? style : v);
+
+test('every native setting and preview control has help for its effect', () => {
+  schema.forEach(({name, fields}, mode) => {
+    for (const key of ['mode', 'palette', 'fps', ...fields.map(([key]) => key)]) {
+      assert.ok(settingHelp(mode, key)?.trim(), `Missing help for ${name} / ${key}`);
+    }
+  });
+  assert.match(settingHelp(25, 'Width'), /spiral/);
+  assert.match(settingHelp(27, 'Width'), /snowflake/);
+});
+
+function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}} = {}) {
+  const fields = schema[mode].fields;
+  const values = Buffer.alloc(4 * fields.length);
+  fields.forEach(([name,,,v],i) =>
+    values.writeInt32LE(changes[name] ?? (name === 'Reactor Style' ? style : v), i * 4));
   const input = Buffer.concat([
-    Buffer.from([mode, 0, fps, +!!map, ...values]),
+    Buffer.from([mode, 0, fps, +!!map | (silent ? 2 : 0)]), values,
     Buffer.from(map ?? []),
     Buffer.from(words.buffer, words.byteOffset, words.byteLength)
   ]);
@@ -77,4 +92,30 @@ test('map coordinates affect the renderer and invalid checksums fail', () => {
   assert.ok(!a.subarray(prefix).equals(run(words).subarray(prefix)));
   new Uint8Array(map.buffer ?? map)[8] ^= 1;
   assert.throws(() => run(words,{map}), e => e.status === 2);
+});
+
+test('all firmware renderers and the playground light the virtual tree', () => {
+  const words = demo().words.subarray(0,rate * 4);
+  assert.equal(schema.length, 45);
+  for (const [mode,{name}] of schema.entries()) {
+    const frames = run(words,{mode});
+    let lit = false;
+    for (let j = prefix; j < frames.length; j += stride) {
+      if (frames.subarray(j+32,j+stride).some(x => x > 0)) lit = true;
+    }
+    assert.ok(lit, name);
+  }
+});
+
+test('silent animation, indexed ranges, color changes and validation', () => {
+  const silence = new Int32Array(rate);
+  const helix = run(silence,{mode:25,silent:true});
+  assert.ok(!helix.subarray(prefix+32,prefix+stride).equals(helix.subarray(-1500)));
+  const pink = run(silence,{mode:25,silent:true,changes:{'Color 1':0xff0099}});
+  assert.ok(!pink.equals(helix));
+  assert.throws(() => run(silence,{mode:25,changes:{Width:1000}}), e => e.status === 1);
+  const range = run(silence,{mode:7,changes:{'Start LED':1,'End (exclusive)':2}});
+  assert.deepEqual([...range.subarray(-1500,-1491)], [0,0,0,255,255,255,0,0,0]);
+  const custom = run(silence,{mode:44,silent:true});
+  assert.ok(custom.equals(run(silence,{mode:44,silent:true})));
 });

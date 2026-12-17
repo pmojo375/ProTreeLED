@@ -28,4 +28,4 @@ Run Music Reactor while recording a known click track. Check the live audio moni
 
 ## Replay a take on desktop
 
-Open the downloaded WAV in [Replay Studio](../simulator/README.md) to compare lighting settings, loop sections and inspect the timing of beat detections and show cues. The simulator also includes a demo for testing before you record.
+Open the downloaded WAV in [Effect Studio](../simulator/README.md) to compare lighting settings, loop sections and inspect the timing of beat detections and show cues. The simulator also includes a demo for testing before you record.

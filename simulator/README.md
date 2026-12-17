@@ -1,6 +1,6 @@
-# ProTreeLED Replay Studio
+# ProTreeLED Effect Studio
 
-Replay the same music through the tree's C++ audio engine and 500 LED renderer. The simulator runs on your computer. You can use it without powering on the tree or recording a take.
+Preview all 44 tree modes or write a new C++ effect on your computer. The player runs the firmware's renderer on a virtual 500 LED tree. You can work in silence, use the demo or compare shows against one recording. The ESP32 can stay powered off.
 
 ## Start
 
@@ -14,27 +14,55 @@ In Terminal, change to the folder containing `simulator/` and run
 python3 simulator/run.py
 ```
 
-Wait for the first compile, then open **http://127.0.0.1:8765**. Keep the terminal open while using the player. Press Ctrl+C to stop it. If the port is occupied, add `--port 8766` and use the address printed in the terminal. After editing C++, restart the command to rebuild.
+Wait for the first compile, then open **http://127.0.0.1:8765**. Keep the terminal open while using the player. Press Ctrl+C to stop it. If the port is occupied, add `--port 8766` and use the address printed in the terminal. The server watches local C++ files by default. Add `--no-watch` to build only at startup.
 
 Only the browser and the local Python process handle recordings. The server binds to IPv4 loopback, serves a fixed set of player assets, and pipes samples to a desktop executable. It doesn't save takes, contact a tree, change device settings, or require an internet connection after setup.
 
-## First comparison
+## Try an effect
 
-1. Press **Play**. The initial view starts eight seconds into a 32-second, 120 BPM demo. Jump back to hear the cold start. Listen for the break at 16 seconds and the drums returning at 20.
-2. Choose **Compare A/B** and **Copy A → B**. Change **Show Lead ms** on B from 50 to 0, then **Render changes**. Both runs use the same recording and begin with fresh detector state. Lead applies when the show follows a trusted beat clock.
+1. Press **Play**. The player starts with Double Helix on a silent 12-second loop. The colored timeline shows the LEDs in wiring order, with high indices at the top. Click it to seek.
+2. Choose any effect from the menu. Scroll to see its controls. Short clips render automatically after you release a control. For tracks longer than 40 seconds use **Render changes** after making adjustments.
+3. Turn on **Compare A/B**. B starts with **Custom**. Drag either tree to rotate both. Each view has its own colors, settings and frame rate.
+4. For a scanned tree, save `/xyz-file` from your controller on your LAN. Choose **Load tree map** to use it in both views. The player validates the 500 LED T3D1 file. Unmapped LEDs in a partial scan follow each mode's normal fallback. Spatial modes that require coordinates leave those pixels dark. Without a scan, the simulator supplies a spiral for spatial effects and preserves the audio renderer's built-in fallback.
+
+Hover over a **?** or Tab to it to see what the setting changes for the selected effect. Click, tap or press Space to keep the tip open. Press Escape or tap elsewhere to close it. Slider tips include the range and default from the renderer. For example, increasing **Lab Decay** makes beat pulses fade faster.
+
+## Develop a new effect
+
+Select **Custom** and open [custom.cpp](custom.cpp) in your editor. Try changing `p.height() * 1.4f` to `p.height() * 3.f` to add turns to the spiral. Save the file. The watcher rebuilds changed C++ files, relinks and replays the current input. Your map, settings, loop and playback position stay in the browser. The last good preview stays available if compilation fails. Save a correction to try again.
+
+The player calls `renderCustom` once per frame. Write colors to `leds[i]` and return. The host controls the clock and output, so omit `show()`, delays and infinite loops. Use `elapsedMs` for motion, `entering` to reset state and `points[i].valid()` when using measured coordinates. The `AudioFrame` carries the same bands and hits as the firmware when a track is loaded.
+
+For a simple moving gradient, replace the function body with this code.
+
+```cpp
+static uint32_t timeMs;
+if (entering) timeMs = 0;
+timeMs += elapsedMs;
+for (int i = 0; i < NUM_LEDS; ++i) {
+  const float y = points[i].valid() ? points[i].height() : float(i) / (NUM_LEDS - 1);
+  leds[i] = CHSV(uint8_t(int(y * 180) + timeMs / 12), 255, 190);
+}
+```
+
+The Custom slot exists only on desktop. To ship an effect, move its logic into a shared source file under `src/`, add that file to the simulator Makefile, and register the mode in the firmware's `effectModes.h` and `effectRenderer.cpp`. Existing modes already share those C++ renderers. Only compile code you trust. Browser controls send numeric settings and data, never C++ source.
+
+## Compare music settings
+
+1. Choose **Music Reactor** and **Demo track**. The 32-second, 120 BPM demo has a break at 16 seconds. Listen for the drums returning at 20.
+2. Choose **Compare A/B** and **Copy A → B**. Change **Show Lead ms** on B from 50 to 0, and let it render. Both runs use the same recording and begin with fresh detector state. Lead applies when the show follows a trusted beat clock.
 3. Click the waveform at the beginning and end of a passage, choosing **Set in** and **Set out** respectively. **Loop** zooms into that selection and repeats it without resetting the detectors. Turn Loop off to return to the whole take.
-4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. The clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking.
+4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. When playing audio, the clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking.
 5. The meters and clock lane follow A. **Export CSV** saves per-frame values for both shows including RMS, noise floor, kicks, snares, confidence, clock ticks and show cues. CSV timestamps are relative to the beginning of the track.
 
 ## Your recordings
 
 - Use **Open audio** to load up to ten minutes. The tree's mono 16 kHz, 24-bit PCM WAV restores the original signed I2S words, including quiet room sound. Playback volume and peak normalization affect listening only. Other browser-supported audio is downmixed, resampled and scaled to a simulated microphone level. Use a real take for tuning the noise gate.
-- For your physical layout, download `/xyz-file` from the tree on your LAN, then choose **Load tree map**. The simulator checks the 500 LED T3D1 map with the firmware decoder. Missing coordinates use the renderer's default spiral.
-- Test Music Reactor, Audio Playground or Spectrum Aurora at 15, 30 or 60 FPS. Scroll the settings panel for additional controls. A new render starts from the beginning even if you are listening halfway through a track. Reloading the tab resets settings.
+- Select 15, 30 or 60 FPS. Each render starts from the beginning even if you are listening halfway through a track. Reloading the tab resets settings.
 
 ## What matches the tree
 
-The host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 512-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
+The desktop executable calls the firmware's `renderEffect` for modes 0–43. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 512-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
 
 The browser draws the RGB frames before hardware brightness and color correction. The player starts from firmware defaults and has no access to saved board preferences. It cannot reproduce ESP32 scheduling, Wi-Fi stalls, LED transmission time, room acoustics absent from the recording, or physical brightness. Browser audio and display latency can affect perceived timing. Use clock and cue timestamps for timing comparisons.
 
@@ -47,4 +75,4 @@ make -C simulator -j4
 node --test simulator/replay.test.mjs
 ```
 
-The tests cover signed WAV conversion, repeatable native renders, recovery after a break, capture scheduling, different show styles and T3D1 loading. The host headers in `simulator/host` only replace the device interfaces for this build. The firmware build and LittleFS image exclude the desktop files.
+The tests cover signed WAV conversion, repeatable native renders, recovery after a break, capture scheduling, all firmware modes, custom rendering, setting validation and T3D1 loading. The host headers in `simulator/host` only replace the device interfaces for this build. The firmware build and LittleFS image exclude the desktop files.
