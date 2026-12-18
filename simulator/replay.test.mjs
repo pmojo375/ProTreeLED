@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
-import {scanViews} from './geometry.mjs';
+import {ledVisibility, scanViews} from './geometry.mjs';
 import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
@@ -124,6 +124,18 @@ test('capture completes before the first reactive frame at both frame rates', ()
     }
     assert.ok(a.readFloatLE(prefix + stride*Math.ceil(fps*.032) + 8) > 0);
   }
+});
+
+test('camera shading hides the rear, preserves the front and follows rotation', () => {
+  for (const radius of [.04, .34]) {
+    assert.equal(ledVisibility(0, radius, 0), 1);
+    assert.equal(ledVisibility(0, -radius, 0), 0);
+    assert.equal(ledVisibility(0, -radius, .15), .15);
+    assert.equal(ledVisibility(0, -radius, 1), 1);
+    const edge = ledVisibility(radius, radius * .1, .15);
+    assert.ok(edge > .15 && edge < 1);
+  }
+  assert.equal(ledVisibility(0, 0, 0), 1);
 });
 
 test('partial scans hide fallback positions without renumbering lights or changing LED output', () => {

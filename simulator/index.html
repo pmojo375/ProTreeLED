@@ -31,14 +31,19 @@
         <canvas id="tree" aria-label="3D tree preview. Drag to rotate."></canvas>
         <div class="overlay"><span id="labelA"></span><span id="labelB" hidden></span></div>
         <div id="busy" role="status">Preparing preview…</div>
-        <div class="viewbar">
-          <button id="rotate" title="Spin the camera around both previews. The light pattern stays the same." aria-pressed="false">↻ Rotate</button>
-          <button id="center" title="Restore the original viewing angle.">Reset view</button>
-          <div class="spacer"></div>
-          <button id="map" title="Use a 500 LED T3D1 scan from /xyz-file on your tree for both previews.">Load tree map</button>
-          <button hidden id="clearMap" title="Return both previews to the built-in tree geometry.">Clear map</button>
-          <input type="file" id="mapFile" hidden>
+      </div>
+      <div class="viewbar">
+        <button id="rotate" title="Spin the camera around both previews. The light pattern stays the same." aria-pressed="false">↻ Rotate</button>
+        <button id="center" title="Restore the original viewing angle.">Reset view</button>
+        <div class="far-side">
+          <label for="farSide">Far-side brightness</label>
+          <input type="range" min="0" max="100" value="15" id="farSide">
+          <output for="farSide" id="farValue">15%</output>
         </div>
+        <div class="spacer"></div>
+        <button id="map" title="Use a 500 LED T3D1 scan from /xyz-file on your tree for both previews.">Load tree map</button>
+        <button hidden id="clearMap" title="Return both previews to the built-in tree geometry.">Clear map</button>
+        <input type="file" id="mapFile" hidden>
       </div>
       <div class="meters">
         <div><small title="Estimated music tempo in beats per minute.">Tempo</small><strong id="bpm">—</strong> <small>BPM</small></div>

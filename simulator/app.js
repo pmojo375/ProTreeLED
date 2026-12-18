@@ -1,5 +1,5 @@
 import {demo, loadAudio, rate} from './audio.mjs';
-import {scanViews} from './geometry.mjs';
+import {ledVisibility, scanViews} from './geometry.mjs';
 import {settingHelp} from './help.mjs';
 import {closeHelp, helpButton} from './tooltips.mjs';
 
@@ -364,6 +364,15 @@ $('export').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
+const farSide = $('farSide');
+farSide.before(...helpButton(farSide, 'Far-side brightness',
+  'Dims LEDs behind the trunk in both previews. Zero hides them. At 100% both sides shine equally. Drag to rotate and see the other side. This only changes the camera view.',
+  'Range 0–100% · Default ' + farSide.defaultValue + '%'));
+farSide.oninput = () => {
+  $('farValue').value = farSide.value + '%';
+  draw();
+};
+
 const tree = $('tree'), wave = $('wave'), plot = document.createElement('canvas');
 const bars = Array.from({length:16}, () => $('bands').appendChild(document.createElement('i')));
 const fmt = t => Math.floor(t / 60) + ':' + (Math.floor(t * 100) % 6000 / 100).toFixed(2).padStart(5,'0');
@@ -449,6 +458,7 @@ function scene(g, r, lane, index) {
   const cx = (lane + .5)*w, scale = Math.min(h*.79, w*1.16);
   const base = h*.47 + scale*.50;
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const rear = farSide.valueAsNumber / 100;
   const radius = Math.max(1.5,scale*.0076);
   g.save();
   g.beginPath();
@@ -473,29 +483,38 @@ function scene(g, r, lane, index) {
     g.fillText('No positions in this view', cx, h / 2, w * .9);
   }
   for (const i of offsets) {
+    const horizontal = p[i]*cos + p[i+2]*sin;
     const z = p[i+2]*cos - p[i]*sin;
+    const visibility = ledVisibility(horizontal, z, rear);
+    if (!visibility) continue;
     const perspective = 1 + z*.29;
-    const x = cx + scale * (p[i]*cos + p[i+2]*sin)*perspective;
+    const x = cx + scale * horizontal * perspective;
     const y = base - scale*(p[i+1] - z*.13);
     const offset = index*stride + 32 + i;
     const red = rgb[offset], green = rgb[offset+1], blue = rgb[offset+2];
     const size = radius * perspective;
     if (!(red || green || blue)) {
       if (!showUnlit) continue;
-      g.globalAlpha = 1;
+      g.globalAlpha = visibility;
       g.fillStyle = '#192531';
-      g.fillRect(x-size*.45,y-size*.45,size,size);
+      g.beginPath();
+      g.arc(x,y,size*.48,0,Math.PI*2);
+      g.fill();
       continue;
     }
-    g.fillStyle = 'rgb(' + red + ',' + green + ',' + blue + ')';
-    const depth = .77 + z*.65;
-    for (const [factor,opacity] of [[5,.05],[2.4,.16],[1,1]]) {
-      g.globalAlpha = Math.min(1, depth * opacity);
-      g.beginPath();
-      g.arc(x,y,size*factor,0,Math.PI*2);
-      g.fill();
-    }
-    g.globalAlpha = Math.max(red,green,blue) / 510;
+    // Shade the whole emitter, including the halo and the white center.
+    const rgbText = red + ',' + green + ',' + blue;
+    const halo = size * 5;
+    const glow = g.createRadialGradient(x,y,0,x,y,halo);
+    glow.addColorStop(0, 'rgb(' + rgbText + ')');
+    glow.addColorStop(.18, 'rgb(' + rgbText + ')');
+    glow.addColorStop(.24, 'rgba(' + rgbText + ',.32)');
+    glow.addColorStop(.48, 'rgba(' + rgbText + ',.10)');
+    glow.addColorStop(1, 'rgba(' + rgbText + ',0)');
+    g.globalAlpha = visibility;
+    g.fillStyle = glow;
+    g.fillRect(x-halo,y-halo,2*halo,2*halo);
+    g.globalAlpha = visibility * Math.max(red,green,blue) / 510;
     g.fillStyle = 'white';
     g.beginPath();
     g.arc(x,y,size*.55,0,Math.PI*2);
