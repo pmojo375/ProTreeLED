@@ -7,16 +7,39 @@ const html = readFileSync('data/record.html', 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const block = 512 * 3;
 
-function recorder(hello = 'ready 64') {
+function recorder(hello = 'ready 64', live = false) {
   const elements = {};
   const byId = id => elements[id] ??= {hidden: true, classList: {add() {}, remove() {}}};
   byId('meter').getContext = () => ({clearRect() {}, fillRect() {}});
+  byId('boost').value = '42';
+  byId('playback').pause = () => {};
   const sent = [];
-  let socket, pull, file;
+  const scheduled = [];
+  let socket, pull, file, audio, control;
+  class AudioContext {
+    constructor() { audio = this; this.currentTime = 1; }
+    createGain() {
+      return {connect() {}, gain: {setTargetAtTime: value => { this.volume = value; }}};
+    }
+    createBuffer(channels, length, rate) {
+      assert.equal(channels, 1);
+      assert.equal(rate, 16000);
+      const samples = new Float32Array(length);
+      return {getChannelData: () => samples, duration: length/rate};
+    }
+    createBufferSource() {
+      return {connect() {}, start(time) { scheduled.push({time, samples: this.buffer.getChannelData(0)}); }};
+    }
+    resume() { return Promise.resolve(); }
+    close() { this.closed = true; }
+  }
   class Socket {
     static OPEN = 1;
     readyState = Socket.OPEN;
-    constructor() { socket = this; }
+    constructor(url) {
+      if (url.pathname === '/ws_control') control = this;
+      else socket = this;
+    }
     send(command) { sent.push(command); }
     close() { this.readyState = 3; }
   }
@@ -24,19 +47,88 @@ function recorder(hello = 'ready 64') {
     static createObjectURL(blob) { file = blob; return 'blob:test'; }
   }
   vm.runInNewContext(script, {
-    document: {getElementById: byId}, window: {addEventListener() {}},
+    document: {getElementById: byId}, window: {addEventListener() {}, AudioContext},
     URL: LocalURL, location: {href: 'http://tree/record'},
     WebSocket: Socket, Blob, ArrayBuffer, clearTimeout() {},
     setTimeout(fn, delay) { if (delay < 4000) pull = fn; return fn; },
   });
   assert.equal(socket, undefined); // Opening the page must not record.
-  elements.start.onclick();
+  assert.equal(audio, undefined);
+  assert.equal(control, undefined);
+  elements[live ? 'listen' : 'start'].onclick();
   const receive = data => socket.onmessage({data});
   receive(hello);
   pull();
   assert.deepEqual(sent, ['r']);
-  return {elements, receive, socket, sent, poll: () => pull(), file: () => file};
+  return {elements, receive, socket, sent, poll: () => pull(), file: () => file,
+          scheduled, audio: () => audio, control: () => control};
 }
+
+test('listen schedules signed samples continuously, skips backlog and stops without a WAV', () => {
+  const r = recorder('ready 64 packed', true);
+  const packet = new Uint8Array(2 + 1025);
+  packet.set([1, 0, 2, 0,128, 255,127]);
+  r.receive(packet.buffer);
+  const firstLevel = r.elements.level.textContent;
+  r.elements.boost.value = '60';
+  r.elements.boost.oninput();
+  assert.equal(r.audio().volume, 1000);
+  r.poll();
+  r.receive(packet.buffer);
+  assert.equal(r.elements.level.textContent, firstLevel);
+  assert.match(firstLevel, /2048 RMS/);
+  assert.deepEqual([...r.scheduled[0].samples.slice(0,2)], [-32768/8388608, 32767/8388608]);
+  assert.deepEqual(r.scheduled.map(s => s.time), [1.1, 1.1 + .032]);
+  r.poll();
+  packet[0] = 32;
+  r.receive(packet.buffer);
+  assert.equal(r.scheduled.length, 2);
+  assert.match(r.elements.details.textContent, /skipped/);
+  r.audio().currentTime = 2;
+  packet[0] = 1;
+  r.receive(packet.buffer);
+  assert.equal(r.scheduled[2].time, 2.1);
+  r.elements.stop.onclick();
+  assert.equal(r.audio().closed, true);
+  assert.equal(r.socket.readyState, 3);
+  assert.equal(r.file(), undefined);
+  assert.equal(r.elements.save.hidden, true);
+});
+
+test('monitoring keeps an existing download intact even after connection loss', () => {
+  const r = recorder();
+  r.receive(new ArrayBuffer(block));
+  r.elements.stop.onclick();
+  r.receive('done 1');
+  const previous = r.file();
+  assert.equal(r.audio(), undefined);
+  r.elements.listen.onclick();
+  assert.equal(r.elements.save.hidden, true);
+  r.receive('ready 64');
+  r.receive(new ArrayBuffer(block));
+  r.receive('overrun 1');
+  assert.equal(r.audio().closed, true);
+  assert.equal(r.file(), previous);
+  assert.equal(r.elements.save.hidden, false);
+  assert.match(r.elements.notice.textContent, /Wi-Fi/);
+});
+
+test('brightness test writes only on user action and restores the previous setting', () => {
+  const r = recorder('ready 64', true);
+  const {lights, blackout} = r.elements;
+  lights.open = true;
+  lights.ontoggle();
+  r.control().onmessage({data: '{"type":"State","values":{"Brightness":"73"}}'});
+  assert.deepEqual(r.sent, ['r']);
+  blackout.onclick();
+  blackout.onclick();
+  assert.deepEqual(r.sent.slice(1).map(JSON.parse), [
+    {type: 'Brightness', value: '0'}, {type: 'Brightness', value: '73'}
+  ]);
+  r.control().onclose();
+  assert.equal(blackout.disabled, true);
+  assert.equal(r.audio().closed, undefined);
+});
 
 test('stop drains queued PCM into a mono 16 kHz 24-bit WAV', async () => {
   const r = recorder();
