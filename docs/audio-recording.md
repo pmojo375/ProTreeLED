@@ -1,8 +1,20 @@
 # Recording the tree microphone
 
-Install both the ProS3 firmware and its LittleFS image. On the same trusted Wi-Fi network, open **Audio monitor → Record audio** or go directly to `/record` on the tree.
+Install both the ProS3 firmware and its LittleFS image. On the same trusted Wi-Fi network, open **Audio monitor → Listen or record** or go directly to `/record` on the tree.
 
-1. Tap **Record**. Keep the tab in front and the screen awake.
+If your tree already records WAVs, you can update just the page. Open `/upload` and upload `data/record.html` with its original filename. Refresh `/record`. Updating `data/audio.html` the same way renames the link on the monitor page.
+
+## Listen live
+
+Use headphones and start with the volume low to avoid feedback or loud spikes. Tell people nearby before listening. Tap **Listen live** and raise **Listening gain** until you can hear the room. Leave it fixed while comparing the LEDs. The readout averages the raw mic power over about half a second after removing each block's DC offset. Listening gain only changes your browser's output.
+
+Expand **Test LED brightness** and tap **LEDs off**, then **Restore** to compare at the previous brightness. If the tree starts at zero, set a brightness with the slider first. Brightness changes apply to the tree and remain in effect after Stop. Zero leaves the strips powered and the controller sending updates. Disconnecting them with power off is a separate test.
+
+Live listening uses the same single-client stream and ten-minute limit as recording. It starts with 100 ms of playback buffering plus the network and device delays. If Wi-Fi lags, the browser can skip stale audio to catch up. A full tree buffer still ends the session. **Stop** closes playback immediately. Listening creates no file and preserves any earlier WAV in this tab.
+
+## Record a WAV
+
+1. Tap **Record WAV**. Keep the tab in front and the screen awake.
 2. Play the test material. For replay comparisons, include a few seconds of room sound before and after the song. Note the volume and the selected tree settings separately.
 3. Tap **Stop**, wait for the remaining blocks to arrive, then select **Download WAV**. Save the file before leaving the page or recording another take.
 
