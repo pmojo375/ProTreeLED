@@ -74,6 +74,47 @@ test('deterministic native DSP and show cues through a full break and recovery',
   assert.ok(Math.abs(a.readUInt16LE(a.length-stride)/100 - 120) < 2);
 });
 
+test('muting includes all styles, the idle background and independent accents', () => {
+  const song = demo().words.subarray(0,rate * 6);
+  function expectBlack(frames) {
+    for (let j = prefix; j < frames.length; j += stride) {
+      assert.ok(!frames.subarray(j+32,j+stride).some(Boolean), 'light leaked at frame ' + (j-prefix)/stride);
+    }
+  }
+  for (let style = 0; style < 6; ++style) {
+    expectBlack(run(song, {style, changes:{'Lab Gain':0}}));
+    expectBlack(run(song, {style, changes:{'Reactor Layers':0}}));
+  }
+  const levels = Object.fromEntries(['Aurora','Ring','Treble','Snare','Hat'].map(k => [k+' Level',0]));
+  expectBlack(run(song, {changes:levels}));
+  const quiet = new Int32Array(rate * 6);
+  for (const mode of [35,36,37]) {
+    expectBlack(run(quiet,{mode,changes:{'Auto Idle Sec':1,'Lab Gain':0}}));
+  }
+});
+
+test('Stage Show emphasizes the known drum hits over extra detections between them', () => {
+  const frames = run(demo().words);
+  function brightness(frame) {
+    const pos = prefix + frame * stride + 32;
+    let total = 0;
+    for (let i = pos; i < pos + 1500; i += 3)
+      total += Math.max(frames[i], frames[i+1], frames[i+2]);
+    return total;
+  }
+  // The demo has a drum every 15 frames at 30 FPS. Exclude acquisition
+  // and the drum break. Use the audio schedule, independent of detector flags.
+  let attack = 0, tail = 0;
+  for (let frame = 6*30; frame < 32*30; frame += 15) {
+    if (frame >= 16*30 && frame < 22*30) continue;
+    for (let i = 0; i < 3; i++) {
+      attack += brightness(frame+i);
+      tail += brightness(frame+10+i);
+    }
+  }
+  assert.ok(attack > 1.7 * tail, 'the lights should visibly fall between hits');
+});
+
 test('capture completes before the first reactive frame at both frame rates', () => {
   const {words} = demo();
   for (const [mode, fps] of [[35,15],[37,60]]) {

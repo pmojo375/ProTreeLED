@@ -31,6 +31,7 @@ const error = message => {
 
 function dirty() {
   $('apply').disabled = busy || !track || runs.every((r,i) => JSON.stringify(r.settings) === JSON.stringify(settings[i]));
+  $('pending').hidden = $('apply').disabled || duration <= 40;
 }
 
 $('volume').before(...helpButton($('volume'), 'Playback volume',
@@ -463,6 +464,7 @@ function scene(g, r, lane, index) {
   }
   g.globalCompositeOperation = 'lighter';
   const rgb = r.bytes, p = r.xyz;
+  const showUnlit = !modes[r.settings.mode].audio;
   const offsets = map ? map[map.view] : allOffsets;
   if (!offsets.length) {
     g.fillStyle = '#b7c8db';
@@ -479,6 +481,8 @@ function scene(g, r, lane, index) {
     const red = rgb[offset], green = rgb[offset+1], blue = rgb[offset+2];
     const size = radius * perspective;
     if (!(red || green || blue)) {
+      if (!showUnlit) continue;
+      g.globalAlpha = 1;
       g.fillStyle = '#192531';
       g.fillRect(x-size*.45,y-size*.45,size,size);
       continue;
