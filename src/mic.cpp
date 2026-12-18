@@ -256,6 +256,7 @@ void captureAudio() {
     latestTransient *= 0.78f;
     workFrame.moodArousal = silent ? 0.f : processor->getMoodArousal();
     workFrame.moodValence = silent ? 0.f : processor->getMoodValence();
+    if (!silent && spec.attack) recordHit(AudioHitSpectralRise);
     workFrame.silent = silent;
     if (silent) {
       hopHits = 0;

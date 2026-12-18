@@ -134,12 +134,17 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
 
   // 4. Quantized, tempo-rate-limited musical cues.
   const bool activeMusic = !audio.silent && influence > 0.01f;
+  // Room recordings can report several kicks per beat. When the grid is
+  // unavailable use a coherent spectral attack instead of every detector hit.
+  const bool followAttacks = params.useSpectralRise && !choreographed;
+  const bool attack = (audio.hits & AudioHitSpectralRise) != 0;
+  const bool allowAccent = !followAttacks || attack;
   // A detected kick still gets an immediate, localized response between
   // predicted beats. Do not launch another ring or move the quadrant.
   sinceKick = fminf(2.f, sinceKick + dt);
   const bool kick = (audio.hits & AudioHitKick) ||
                     ((audio.hits & AudioHitBassSpike) && audio.bass > 0.32f);
-  if (activeMusic && kick && sinceKick >= 0.115f) {
+  if (activeMusic && allowAccent && kick && sinceKick >= 0.115f) {
     sinceKick = 0.f;
     kickPulse = influence * (0.65f + 0.35f * Animation::clamp01(audio.bass));
   } else {
@@ -159,15 +164,16 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
     beatCue = gridCue && sinceBeat >= beatPeriod * 0.55f;
     downbeatCue = gridDownbeat && beatCue;
   } else if (activeMusic) {
-    const float gap = params.directMode ? 0.15f : 0.28f - 0.10f * influence;
-    beatCue = (audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike)) &&
-              sinceBeat >= gap;
+    const float gap = params.directMode ? 0.15f : (followAttacks ? 0.36f : 0.28f) - 0.10f * influence;
+    const bool hit = followAttacks ? attack
+        : (audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike)) != 0;
+    beatCue = hit && sinceBeat >= gap;
     if (beatCue) directSlot = directSlot % 4 + 1;
   }
   const bool barCue = choreographed ? (beatCue && slot == 1)
                                     : (beatCue && directSlot == 1);
 
-  if (activeMusic) {
+  if (activeMusic && allowAccent) {
     // Backbeat cue (Beats 2 & 4 accent): separated cleanly from Beat 1/3 primary sweeps.
     const float backbeatMinGap = choreographed ? (beatPeriod * 0.72f) : 0.24f;
     const bool isBackbeatSlot = (slot == 2 || slot == 4);

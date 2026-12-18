@@ -261,12 +261,19 @@ TempoSpectrumResult TempoSpectrumAnalyzer::analyze(const int32_t* words,
   const float aFast = Animation::smoothingTimeConstant(dt, 0.16f);
   const float aSlow = Animation::smoothingTimeConstant(dt, 2.0f);
   float bModSum = 0.f;
+  float bassRise = 0.f, midRise = 0.f, highRise = 0.f;
   for (int b = 0; b < FFT_BANDS; ++b) {
     const float bv = 0.5f * (res.prevHalfBands[b] + res.curBands[b]);
     if (!haveBands) {
       bandFast[b] = bv;
       bandSlow[b] = bv;
     } else {
+      // Compare against the recent spectrum before incorporating this hop.
+      // Limit the vote of a single bin (e.g. persistent hum or mic rumble).
+      const float ratio = fminf(4.f, bv / fmaxf(1.f, bandFast[b]));
+      if (b < 5) bassRise += ratio;
+      else if (b < 10) midRise += ratio;
+      else highRise += ratio;
       bandFast[b] = Animation::approach(bandFast[b], bv, aFast);
       bandSlow[b] = Animation::approach(bandSlow[b], bv, aSlow);
     }
@@ -281,6 +288,9 @@ TempoSpectrumResult TempoSpectrumAnalyzer::analyze(const int32_t* words,
     bandModEma = Animation::approach(
         bandModEma, bModSum / 12.f, Animation::smoothingTimeConstant(dt, 1.5f));
   }
+  // The six high bands average many FFT bins each, so a much smaller
+  // simultaneous rise is meaningful there than in the single-bin bass.
+  res.attack = bassRise > 5.f * 1.90f || midRise > 5.f * 1.80f || highRise > 6.f * 1.28f;
   res.bandMod = bandModEma;
   res.valid = true;
   return res;

@@ -25,7 +25,21 @@ Only the browser and the local Python process handle recordings. The server bind
 3. Turn on **Compare A/B**. B starts with **Custom**. Drag either tree to rotate both. Each view has its own colors, settings and frame rate.
 4. For a scanned tree, save `/xyz-file` from your controller on your LAN. Choose **Load tree map** to use it in both views. The player validates the 500 LED T3D1 file. **Map view** defaults to **Placed** for a partial scan. It shows measured and estimated positions and hides missing or incomplete LEDs. Choose **Measured only** to hide estimates or **All** to put missing LEDs on a regular spiral. The footer gives the counts. Both previews use the same view. The renderer and LED timeline keep all 500 wire indices. Spatial modes that require coordinates leave missing pixels dark. Without a scan, the simulator supplies a spiral for spatial effects and preserves the audio renderer's built-in fallback.
 
+**Far-side brightness** below the tree controls how much light shows through from the back. Set it to 0% to hide rear LEDs, 15% for a faint glow or 100% for both sides. Drag to rotate. This updates both cameras immediately and leaves the LED output unchanged.
+
+For **Music Reactor**, **Lab Gain** at zero mutes the entire show, including idle lights. Disabling all five layers or setting all five levels to zero also mutes it. In **Stage Show**, use **Ring Level** to set how strongly the base pulses and the lights fade between beats.
+
 Hover over a **?** or Tab to it to see what the setting changes for the selected effect. Click, tap or press Space to keep the tip open. Press Escape or tap elsewhere to close it. Slider tips include the range and default from the renderer. For example, increasing **Lab Decay** makes beat pulses fade faster.
+
+## Check for microphone hum
+
+Open a mono, 16 kHz, 24-bit WAV from the tree. Expand **Mic check** below the timeline. The player normalizes each file for listening. The light engine and mic check both use original sample levels, so a quiet noise can sound much louder on playback. Browser-decoded music files use a simulated mic level and do not have this panel.
+
+1. Pause the music and keep the mic in place. Record 10–15 seconds with the LEDs off and the controller still powered. Choose **Use as reference**. The tab keeps only the measurements when you open another file.
+2. Record the same room with a static color at normal brightness. Then try an animated effect at similar brightness. Repeat the first take to check that room noise stayed steady.
+3. Compare **Overall** and the frequency rows. A repeatable rise with brightness suggests a load-related source. A change specific to animation suggests switching or update activity. A steady tone in every take can come from the room, the microphone or constantly powered electronics. These comparisons alone cannot distinguish electrical coupling from sound traveling through the air.
+
+RMS is the overall AC signal in 24-bit units. dBFS compares signal level to digital full scale. The tone check needs about seven seconds of audio. It takes the median power per frequency bin across up to 24 evenly spaced 2.048-second Hann windows. Each row sums three bins around the listed frequency. **Above nearby** compares that power to a local background estimated from bins about 2.4–8.8 Hz away. The strongest tone is the loudest local peak at least 8 dB above that background. Musical notes can also qualify. This is a diagnostic display and leaves the recording and the light show unchanged.
 
 ## Develop a new effect
 
@@ -52,7 +66,7 @@ The Custom slot exists only on desktop. To ship an effect, move its logic into a
 1. Choose **Music Reactor** and **Demo track**. The 32-second, 120 BPM demo has a break at 16 seconds. Listen for the drums returning at 20.
 2. Choose **Compare A/B** and **Copy A → B**. Change **Show Lead ms** on B from 50 to 0, and let it render. Both runs use the same recording and begin with fresh detector state. Lead applies when the show follows a trusted beat clock.
 3. Click the waveform at the beginning and end of a passage, choosing **Set in** and **Set out** respectively. **Loop** zooms into that selection and repeats it without resetting the detectors. Turn Loop off to return to the whole take.
-4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. When playing audio, the clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking.
+4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. When playing audio, the clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking. In Music Reactor, without a trusted grid or with **BPM Sync** below 45, a rise across bass, midrange or treble bands can start a cue. The detector can report more kicks than the show uses.
 5. The meters and clock lane follow A. **Export CSV** saves per-frame values for both shows including RMS, noise floor, kicks, snares, confidence, clock ticks and show cues. CSV timestamps are relative to the beginning of the track.
 
 ## Your recordings

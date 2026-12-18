@@ -280,12 +280,12 @@ void addChoreographedOverlays(CRGB& color, int index, float x, float y, float z,
                               const ChoreographyFrame& c, uint8_t basePalette, float gain,
                               float dropImpact, float strobeLevel,
                               float vocalLevel, float glintLevel,
-                              float backbeatLevel, bool allowBackbeat) {
+                              float backbeatLevel, bool allowBackbeat, float kickLevel) {
   // Leave the canopy clear for the snare. A kick lights the foot of
   // the tree immediately, even while a slower ring is still climbing.
-  if (c.kickPulse > 0.015f && y < 0.32f) {
+  if (kickLevel > 0.0f && c.kickPulse > 0.015f && y < 0.32f) {
     const float foot = Animation::smoothPulse(y - 0.075f, 0.24f);
-    const float impact = Animation::clamp01(foot * c.kickPulse * gain);
+    const float impact = Animation::clamp01(foot * c.kickPulse * kickLevel * gain);
     CRGB punch = blend(ColorFromPalette(currentPalette, basePalette, 255, LINEARBLEND),
                        CRGB(255, 212, 150), 64);
     color += punch.nscale8(uint8_t(255.f * impact));
@@ -473,7 +473,7 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
     }
 
     addChoreographedOverlays(color, i, x, y, z, turn, c, paletteBase, effGain,
-                             dropImpact, strobeLevel, vocalLevel, sparkleLevel, backbeatLevel, true);
+                             dropImpact, strobeLevel, vocalLevel, sparkleLevel, backbeatLevel, true, 1.f);
     if (c.showLevel < 1.f) color.nscale8(uint8_t(255.f * c.showLevel));
     if (show.idleMix > 0.005f) {
       color = blend(color, sampleCozyIdle(i, x, y, z, paletteBase), uint8_t(255.f * show.idleMix));
@@ -496,9 +496,9 @@ void loadAudioLabSettings() {
   }
 }
 
-void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
+static void renderAudioMix(int selected, const AudioFrame& audio, uint32_t elapsed,
+                           bool entering, float gain) {
   const float dt = fminf(0.15f, elapsed * 0.001f);
-  const float gain = labGain.load() * 0.01f;
   const bool reactor = selected == 36;
   const float speed = (0.5f + labSpeed.load() * 0.02f) * (reactor ? 0.85f : 1.f);
 
@@ -539,6 +539,7 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
   params.influence = influence;
   params.decayControl = labDecay.load() * 0.01f;
   params.directMode = (selected == 35);
+  params.useSpectralRise = reactor;
   params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
   const ChoreographyFrame c = show.choreo.update(audio, dt, params);
   if (c.beatCue) ++cueCount;
@@ -760,6 +761,31 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
     orbs[2].bri = Animation::clamp01((0.25f + 0.90f * highWash) * c.accentBudget * c.baseDuck);
   }
 
+  // A muted mix includes the style-specific canvas, accents and idle lights.
+  // Keep the beat clock and animation state advancing while the output is off.
+  bool anyLayer = false;
+  for (int j = 0; j < 5; ++j) {
+    if ((layers & (1 << j)) && level[j] > 0.f) anyLayer = true;
+  }
+  if (!anyLayer) {
+    fill_solid(leds, NUM_LEDS, CRGB::Black);
+    return;
+  }
+
+  // The short low sweep follows actual hit cues until the beat clock
+  // can take over. Let the wash and previous ring recede between beats.
+  const bool stage = reactor && style == StyleStageShow;
+  const float ringLevel = (layers & Rings) ? level[1] : 0.f;
+  const float pulse = stage ? ringLevel * hitScale * c.beatPulse : 0.f;
+  const float depth = stage ? 0.78f * ringLevel * influence : 0.f;
+  const uint8_t beatScale = uint8_t(255.f * (1.f - depth * (1.f - c.beatPulse)));
+  const float lift = 0.09f + 0.24f * (1.f - c.beatPulse);
+  // Secondary kick detections between beats still get a local response,
+  // without hitting as hard as the main beat or retriggering the sweep.
+  const float phaseDistance = fminf(audio.beatPhase, 1.f - audio.beatPhase);
+  const float kickLevel = ringLevel * (stage && c.choreographed
+      ? 0.20f + 0.80f * Animation::smoothPulse(phaseDistance, 0.28f) : 1.f);
+
   // Unified glint strength merges Hat layer + Bell Sparkle slider without double-layering.
   const float unifiedGlint = (layers & Hat)
       ? fmaxf(level[4] * 0.70f, sparkleLevel * 0.85f)
@@ -798,6 +824,13 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
           color += ColorFromPalette(currentPalette,
                                     uint8_t(basePalette + y * 96.f + wave * 28.f),
                                     uint8_t(240.f * bri), LINEARBLEND);
+        }
+      }
+      if (pulse > 0.01f) {
+        const float shape = Animation::smoothPulse(y - lift, 0.32f);
+        const float strength = Animation::clamp01(pulse * shape * effGain);
+        if (strength > 0.01f) {
+          color += ColorFromPalette(currentPalette, basePalette, uint8_t(220.f * strength), LINEARBLEND);
         }
       }
       // Pronounced, wide 2-beat climbing 3D Beat Rings with crisp leading crest & soft wake.
@@ -872,10 +905,10 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
       }
     } else if (style == StyleFireworks) {
       // Quiet starry night backdrop between aerial bursts.
-      if (ambient > 0.01f && Animation::sparkleRank(i, 7) < 20) {
+      if ((layers & Aurora) && ambient > 0.01f && Animation::sparkleRank(i, 7) < 20) {
         const float tw = Animation::sineWave(c.phrasePhase * kTwoPi * 2.f + i * 0.37f);
         color += ColorFromPalette(currentPalette, uint8_t(basePalette + i),
-                                  uint8_t(140.f * ambient * tw), LINEARBLEND);
+                                  uint8_t(140.f * level[0] * ambient * tw), LINEARBLEND);
       }
       for (const Firework& fw : show.fireworks) {
         if (!fw.active) continue;
@@ -1020,13 +1053,25 @@ void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, boo
 
     addChoreographedOverlays(color, i, x, y, z, turn, c, basePalette, effGain,
                              dropImpact, strobeLevel, vocalLevel, unifiedGlint,
-                             backbeatLevel, allowOverlayBackbeat);
+                             backbeatLevel, allowOverlayBackbeat, kickLevel);
 
+    if (beatScale < 255) color.nscale8(beatScale);
     if (c.showLevel < 1.f) color.nscale8(uint8_t(255.f * c.showLevel));
     if (show.idleMix > 0.005f) {
       color = blend(color, sampleCozyIdle(i, x, y, z, basePalette), uint8_t(255.f * show.idleMix));
     }
 
     leds[i] = color;
+  }
+}
+
+void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
+  // Below unity, fade the finished frame so even saturated accents and
+  // idle lights obey the fader. Above unity retain the per-layer boost.
+  const int percent = labGain.load();
+  renderAudioMix(selected, audio, elapsed, entering, fmaxf(1.f, percent * 0.01f));
+  if (percent < 100) {
+    const uint8_t scale = uint8_t(255 * percent / 100);
+    for (int i = 0; i < NUM_LEDS; ++i) leds[i].nscale8(scale);
   }
 }

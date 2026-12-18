@@ -1,9 +1,11 @@
 import {demo, loadAudio, rate} from './audio.mjs';
-import {scanViews} from './geometry.mjs';
+import {ledVisibility, scanViews} from './geometry.mjs';
+import {initMicCheck} from './mic-check.mjs';
 import {settingHelp} from './help.mjs';
 import {closeHelp, helpButton} from './tooltips.mjs';
 
 const $ = id => document.getElementById(id);
+const updateMicCheck = initMicCheck($('micCheck'));
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
 const leds = 500, prefix = leds * 12, stride = 32 + leds * 3;
 const allOffsets = Array.from({length:leds}, (_,i) => i * 3);
@@ -31,6 +33,7 @@ const error = message => {
 
 function dirty() {
   $('apply').disabled = busy || !track || runs.every((r,i) => JSON.stringify(r.settings) === JSON.stringify(settings[i]));
+  $('pending').hidden = $('apply').disabled || duration <= 40;
 }
 
 $('volume').before(...helpButton($('volume'), 'Playback volume',
@@ -192,6 +195,7 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
     }
     if (fresh) {
       track = nextTrack;
+      updateMicCheck(track);
       duration = track.words.length / rate;
       buffer = new AudioBuffer({numberOfChannels:1, sampleRate:rate, length:track.words.length});
       const samples = buffer.getChannelData(0);
@@ -338,7 +342,7 @@ for (const id of ['in','out','loop']) $(id).onclick = () => {
   draw();
 };
 document.onkeydown = e => {
-  if (e.target.matches('input,select,summary,.help') || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.target.matches('input,select,summary,.help,#micCheck button') || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.code === 'Space') $('play').click();
   else if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
@@ -361,6 +365,15 @@ $('export').onclick = () => {
   a.href = URL.createObjectURL(new Blob([rows.join('\n')], {type:'text/csv'}));
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+const farSide = $('farSide');
+farSide.before(...helpButton(farSide, 'Far-side brightness',
+  'Dims LEDs behind the trunk in both previews. Zero hides them. At 100% both sides shine equally. Drag to rotate and see the other side. This only changes the camera view.',
+  'Range 0–100% · Default ' + farSide.defaultValue + '%'));
+farSide.oninput = () => {
+  $('farValue').value = farSide.value + '%';
+  draw();
 };
 
 const tree = $('tree'), wave = $('wave'), plot = document.createElement('canvas');
@@ -448,6 +461,7 @@ function scene(g, r, lane, index) {
   const cx = (lane + .5)*w, scale = Math.min(h*.79, w*1.16);
   const base = h*.47 + scale*.50;
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const rear = farSide.valueAsNumber / 100;
   const radius = Math.max(1.5,scale*.0076);
   g.save();
   g.beginPath();
@@ -463,6 +477,7 @@ function scene(g, r, lane, index) {
   }
   g.globalCompositeOperation = 'lighter';
   const rgb = r.bytes, p = r.xyz;
+  const showUnlit = !modes[r.settings.mode].audio;
   const offsets = map ? map[map.view] : allOffsets;
   if (!offsets.length) {
     g.fillStyle = '#b7c8db';
@@ -471,27 +486,38 @@ function scene(g, r, lane, index) {
     g.fillText('No positions in this view', cx, h / 2, w * .9);
   }
   for (const i of offsets) {
+    const horizontal = p[i]*cos + p[i+2]*sin;
     const z = p[i+2]*cos - p[i]*sin;
+    const visibility = ledVisibility(horizontal, z, rear);
+    if (!visibility) continue;
     const perspective = 1 + z*.29;
-    const x = cx + scale * (p[i]*cos + p[i+2]*sin)*perspective;
+    const x = cx + scale * horizontal * perspective;
     const y = base - scale*(p[i+1] - z*.13);
     const offset = index*stride + 32 + i;
     const red = rgb[offset], green = rgb[offset+1], blue = rgb[offset+2];
     const size = radius * perspective;
     if (!(red || green || blue)) {
+      if (!showUnlit) continue;
+      g.globalAlpha = visibility;
       g.fillStyle = '#192531';
-      g.fillRect(x-size*.45,y-size*.45,size,size);
+      g.beginPath();
+      g.arc(x,y,size*.48,0,Math.PI*2);
+      g.fill();
       continue;
     }
-    g.fillStyle = 'rgb(' + red + ',' + green + ',' + blue + ')';
-    const depth = .77 + z*.65;
-    for (const [factor,opacity] of [[5,.05],[2.4,.16],[1,1]]) {
-      g.globalAlpha = Math.min(1, depth * opacity);
-      g.beginPath();
-      g.arc(x,y,size*factor,0,Math.PI*2);
-      g.fill();
-    }
-    g.globalAlpha = Math.max(red,green,blue) / 510;
+    // Shade the whole emitter, including the halo and the white center.
+    const rgbText = red + ',' + green + ',' + blue;
+    const halo = size * 5;
+    const glow = g.createRadialGradient(x,y,0,x,y,halo);
+    glow.addColorStop(0, 'rgb(' + rgbText + ')');
+    glow.addColorStop(.18, 'rgb(' + rgbText + ')');
+    glow.addColorStop(.24, 'rgba(' + rgbText + ',.32)');
+    glow.addColorStop(.48, 'rgba(' + rgbText + ',.10)');
+    glow.addColorStop(1, 'rgba(' + rgbText + ',0)');
+    g.globalAlpha = visibility;
+    g.fillStyle = glow;
+    g.fillRect(x-halo,y-halo,2*halo,2*halo);
+    g.globalAlpha = visibility * Math.max(red,green,blue) / 510;
     g.fillStyle = 'white';
     g.beginPath();
     g.arc(x,y,size*.55,0,Math.PI*2);

@@ -20,6 +20,7 @@ enum AudioHit : uint16_t {
   AudioHitTom       = 1 << 10,
   AudioHitTransient = 1 << 11,
   AudioHitBeatClock = 1 << 12,
+  AudioHitSpectralRise = 1 << 13,  // Sudden energy rise across a group of raw FFT bands
 };
 
 struct AudioFrame {
@@ -99,6 +100,7 @@ struct TempoSpectrumResult {
   float prevHalfBands[FFT_BANDS] = {};
   float curBands[FFT_BANDS] = {};
   float bandMod = 0.f;
+  bool attack = false;
   float dominantFreqHz = 0.f;
   bool valid = false;
 };

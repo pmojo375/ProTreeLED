@@ -17,6 +17,7 @@ struct ChoreographyParams {
   float influence;       // 0..1 (0 = ambient, 1 = full music dynamics)
   float decayControl;    // 0..1 (higher = tighter decay, lower = longer deliberate trails)
   float leadSeconds = 0.f;  // Advance trusted visual cues only
+  bool useSpectralRise = false;  // Reactor fallback when there is no trusted grid
   bool directMode;       // True for Mode 35 Audio Playground (always prefers direct hits)
 };
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
-import {scanViews} from './geometry.mjs';
+import {ledVisibility, scanViews} from './geometry.mjs';
+import {micCheck} from './mic-check.mjs';
 import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
@@ -35,6 +36,36 @@ function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}} = 
   assert.equal(data.length, prefix + Math.ceil(words.length * fps / rate) * stride);
   return data;
 }
+
+test('mic check measures unnormalized recorder samples and persistent hum', () => {
+  const words = new Int32Array(rate*10);
+  // Stable 120 Hz tone plus a louder, brief 1 kHz event. The latter
+  // should not be reported as persistent.
+  for (let i = 0; i < words.length; ++i) {
+    const t = i/rate;
+    words[i] = Math.round(1000*Math.sin(2*Math.PI*120*t) +
+      (t < .25 ? 4000*Math.sin(2*Math.PI*1000*t) : 0)) << 8;
+  }
+  const original = words.slice();
+  const result = micCheck(words);
+  assert.deepEqual(words,original);
+  assert.ok(Math.abs(result.strongest.hz-120) < .5);
+  const tone = result.tones.find(t => t.hz === 120);
+  assert.ok(tone.contrast > 20);
+  const expected = 20*Math.log10(1000/Math.SQRT2/2**23);
+  assert.ok(Math.abs(tone.level-expected) < .25);
+  const louder = micCheck(words.map(v => v*2));
+  assert.ok(Math.abs(louder.level-result.level-6.02) < .01);
+});
+
+test('mic check skips tone estimates on short or silent input', () => {
+  const silent = micCheck(new Int32Array(rate*10));
+  assert.equal(silent.rms,0);
+  assert.equal(silent.tones.length,0);
+  const short = micCheck(Int32Array.of(0,2**28,0,-(2**28)));
+  assert.equal(short.tones.length,0);
+  assert.ok(Math.abs(short.peak + 18.06) < .01);
+});
 
 test('24-bit recorder samples restore exact signed I2S slots, including extremes', () => {
   const expected = [0, 1, -1, 32768, -32769, 8388607, -8388608, -123456];
@@ -74,6 +105,79 @@ test('deterministic native DSP and show cues through a full break and recovery',
   assert.ok(Math.abs(a.readUInt16LE(a.length-stride)/100 - 120) < 2);
 });
 
+test('muting includes all styles, the idle background and independent accents', () => {
+  const song = demo().words.subarray(0,rate * 6);
+  function expectBlack(frames) {
+    for (let j = prefix; j < frames.length; j += stride) {
+      assert.ok(!frames.subarray(j+32,j+stride).some(Boolean), 'light leaked at frame ' + (j-prefix)/stride);
+    }
+  }
+  for (let style = 0; style < 6; ++style) {
+    expectBlack(run(song, {style, changes:{'Lab Gain':0}}));
+    expectBlack(run(song, {style, changes:{'Reactor Layers':0}}));
+  }
+  const levels = Object.fromEntries(['Aurora','Ring','Treble','Snare','Hat'].map(k => [k+' Level',0]));
+  expectBlack(run(song, {changes:levels}));
+  const quiet = new Int32Array(rate * 6);
+  for (const mode of [35,36,37]) {
+    expectBlack(run(quiet,{mode,changes:{'Auto Idle Sec':1,'Lab Gain':0}}));
+  }
+});
+
+test('reactor follows bright percussion over steady rumble without relying on a BPM lock', () => {
+  const noise = new Int32Array(rate*10), song = new Int32Array(noise.length);
+  let seed = 721;
+  for (let i = 0; i < noise.length; ++i) {
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    const t = i/rate, phase = t % .5;
+    const hiss = 400*(seed/2147483648-1);
+    const rumble = 500*Math.sin(2*Math.PI*74*t);
+    const attack = t < 1 ? 0 : Math.exp(-42*phase);
+    const highs = 1200*attack*[1600,2300,3400,4700,5800].reduce(
+      (sum,hz) => sum + Math.sin(2*Math.PI*hz*t), 0);
+    noise[i] = Math.round(rumble + hiss) << 8;
+    song[i] = Math.round(rumble + hiss + highs) << 8;
+  }
+  function cues(words, fps) {
+    const data = run(words,{fps,changes:{'BPM Sync':0}});
+    const times = [];
+    for (let pos = prefix; pos < data.length; pos += stride)
+      if (data[pos+5]) times.push((pos-prefix)/stride/fps);
+    return times;
+  }
+  for (const fps of [15,30,60]) {
+    assert.ok(cues(noise,fps).length <= 1, 'steady noise should not launch repeated rings');
+    const hits = cues(song,fps);
+    assert.equal(hits.length,18);
+    hits.forEach((t,i) => {
+      const delay = t - (1 + i*.5);
+      assert.ok(delay >= 0 && delay <= .12, 'cue follows the attack within capture and frame latency');
+    });
+  }
+});
+
+test('Stage Show emphasizes the known drum hits over extra detections between them', () => {
+  const frames = run(demo().words);
+  function brightness(frame) {
+    const pos = prefix + frame * stride + 32;
+    let total = 0;
+    for (let i = pos; i < pos + 1500; i += 3)
+      total += Math.max(frames[i], frames[i+1], frames[i+2]);
+    return total;
+  }
+  // The demo has a drum every 15 frames at 30 FPS. Exclude acquisition
+  // and the drum break. Use the audio schedule, independent of detector flags.
+  let attack = 0, tail = 0;
+  for (let frame = 6*30; frame < 32*30; frame += 15) {
+    if (frame >= 16*30 && frame < 22*30) continue;
+    for (let i = 0; i < 3; i++) {
+      attack += brightness(frame+i);
+      tail += brightness(frame+10+i);
+    }
+  }
+  assert.ok(attack > 1.7 * tail, 'the lights should visibly fall between hits');
+});
+
 test('capture completes before the first reactive frame at both frame rates', () => {
   const {words} = demo();
   for (const [mode, fps] of [[35,15],[37,60]]) {
@@ -83,6 +187,18 @@ test('capture completes before the first reactive frame at both frame rates', ()
     }
     assert.ok(a.readFloatLE(prefix + stride*Math.ceil(fps*.032) + 8) > 0);
   }
+});
+
+test('camera shading hides the rear, preserves the front and follows rotation', () => {
+  for (const radius of [.04, .34]) {
+    assert.equal(ledVisibility(0, radius, 0), 1);
+    assert.equal(ledVisibility(0, -radius, 0), 0);
+    assert.equal(ledVisibility(0, -radius, .15), .15);
+    assert.equal(ledVisibility(0, -radius, 1), 1);
+    const edge = ledVisibility(radius, radius * .1, .15);
+    assert.ok(edge > .15 && edge < 1);
+  }
+  assert.equal(ledVisibility(0, 0, 0), 1);
 });
 
 test('partial scans hide fallback positions without renumbering lights or changing LED output', () => {

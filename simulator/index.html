@@ -31,14 +31,19 @@
         <canvas id="tree" aria-label="3D tree preview. Drag to rotate."></canvas>
         <div class="overlay"><span id="labelA"></span><span id="labelB" hidden></span></div>
         <div id="busy" role="status">Preparing preview…</div>
-        <div class="viewbar">
-          <button id="rotate" title="Spin the camera around both previews. The light pattern stays the same." aria-pressed="false">↻ Rotate</button>
-          <button id="center" title="Restore the original viewing angle.">Reset view</button>
-          <div class="spacer"></div>
-          <button id="map" title="Use a 500 LED T3D1 scan from /xyz-file on your tree for both previews.">Load tree map</button>
-          <button hidden id="clearMap" title="Return both previews to the built-in tree geometry.">Clear map</button>
-          <input type="file" id="mapFile" hidden>
+      </div>
+      <div class="viewbar">
+        <button id="rotate" title="Spin the camera around both previews. The light pattern stays the same." aria-pressed="false">↻ Rotate</button>
+        <button id="center" title="Restore the original viewing angle.">Reset view</button>
+        <div class="far-side">
+          <label for="farSide">Far-side brightness</label>
+          <input type="range" min="0" max="100" value="15" id="farSide">
+          <output for="farSide" id="farValue">15%</output>
         </div>
+        <div class="spacer"></div>
+        <button id="map" title="Use a 500 LED T3D1 scan from /xyz-file on your tree for both previews.">Load tree map</button>
+        <button hidden id="clearMap" title="Return both previews to the built-in tree geometry.">Clear map</button>
+        <input type="file" id="mapFile" hidden>
       </div>
       <div class="meters">
         <div><small title="Estimated music tempo in beats per minute.">Tempo</small><strong id="bpm">—</strong> <small>BPM</small></div>
@@ -55,6 +60,7 @@
         <button id="copy" title="Replace all B settings with a copy of A, then edit B.">Copy A → B</button>
       </div>
       <div id="options"></div>
+      <small id="pending" role="status" hidden>Preview uses the previous settings. Select Render changes to update it.</small>
       <div class="row"><button id="reset" title="Restore the current effect’s defaults, including palette and frame rate.">Defaults</button><button id="apply" title="Rebuild the preview with your latest settings. Clips up to 40 seconds update automatically." class="accent" disabled>Render changes</button></div>
     </aside>
   </section>
@@ -80,6 +86,28 @@
       <canvas id="wave" aria-label="Click or drag to seek"></canvas>
     </div>
   </section>
+  <details id="micCheck" hidden>
+    <summary>Mic check · Original recording levels and hum</summary>
+    <div class="check-grid">
+      <div>
+        <h2>Input levels</h2>
+        <p id="signal"></p>
+        <p id="dominant"></p>
+        <p>For a noise test, pause the music and record 10 seconds with the LEDs off. Keep this take as the reference, then open a second recording with the LEDs on. Keep the mic in place.</p>
+        <div class="row">
+          <button id="saveRef" title="Keep these measurements in this tab for comparison when you open another recording.">Use as reference</button>
+          <button id="clearRef" title="Forget the reference readings for this tab." hidden>Clear reference</button>
+        </div>
+        <p id="refName"></p>
+        <small>Readings cover the full file before playback normalization. Less negative dBFS means louder. A positive change means louder than the reference. “Above nearby” compares each band to its neighbors in the current take.</small>
+      </div>
+      <table id="toneTable">
+        <caption>Common hum frequencies</caption>
+        <thead><tr><th>Band</th><th>Current<br>dBFS</th><th>Reference<br>dBFS</th><th>Change<br>dB</th><th>Above nearby<br>dB</th></tr></thead>
+        <tbody id="toneRows"></tbody>
+      </table>
+    </div>
+  </details>
   <footer><span id="info"></span><span>Space to play · ← → step · Drag to rotate</span></footer>
 </main>
 </body>
