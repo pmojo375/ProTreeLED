@@ -1,3 +1,4 @@
+#include "luaController.h"
 #include "frameMetrics.h"
 #include "spatialMap.h"
 #include "audioLab.h"
@@ -399,6 +400,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
     } else if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, long(EffectModes::kCount - 1));
       RuntimeSettings::setMode(mode);
+      LuaEffects::stop();
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
@@ -572,7 +574,8 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 }
 
 static bool reservedUploadName(const String& name) {
-  return name.indexOf('/') >= 0 || name == "xyz.t3d" || name == "xyz.tmp";
+  return name.indexOf('/') >= 0 || name == "xyz.t3d" || name == "xyz.tmp" ||
+         name.endsWith(".lua") || name == "lua-upload.tmp";
 }
 
 void setupWebSockets() {
@@ -817,6 +820,7 @@ void setupWebSockets() {
   });
   server.addHandler(&ws_chart);
   setupAudioRecorder(server);
+  LuaEffects::routes(server);
   server.on("/record", HTTP_GET, [](AsyncWebServerRequest* request) {
     request->send(LittleFS, "/record.html", "text/html");
   });

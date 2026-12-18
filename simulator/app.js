@@ -18,7 +18,8 @@ const defaults = (mode = 25) => ({
   mode, palette:0, fps:30,
   ...Object.fromEntries(modes[mode].fields.map(([k,,,v]) => [k,v]))
 });
-const settings = [defaults(), defaults(modes.length - 1)];
+const customMode = 44;
+const settings = [defaults(), defaults(customMode)];
 const silentClip = () => ({name:'Effect preview', format:'Silent · 12-second loop', silent:true,
                             words:new Int32Array(rate * 12), preview:1});
 let track, map, runs = [], editing = 0, compare = false, busy = false;
@@ -54,8 +55,10 @@ function options() {
     heading.className = 'heading';
     const label = document.createElement('label');
     label.htmlFor = input.id = 'setting-' + index++;
-    label.textContent = name;
-    heading.append(label, ...helpButton(input, name, settingHelp(s.mode, key), detail));
+    const script = modes[s.mode].meta?.[key];
+    label.textContent = script?.label ?? name;
+    const help = script ? (script.hint || script.label) : settingHelp(s.mode, key);
+    heading.append(label, ...helpButton(input, label.textContent, help, detail));
     if (value) heading.append(value);
     el.append(heading, input);
     return el;
@@ -89,9 +92,14 @@ function options() {
     };
     root.append(field('Map view', 'mapView', box, 'Default Placed'));
   }
-  if (s.mode === modes.length - 1) {
+  if (s.mode === customMode) {
     const hint = document.createElement('p');
     hint.textContent = 'Edit simulator/custom.cpp and save to rebuild this effect.';
+    root.append(hint);
+  }
+  if (modes[s.mode].file) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Edit data/' + modes[s.mode].file + ' and save to reload the script.';
     root.append(hint);
   }
   if (track?.silent && modes[s.mode].audio) {
@@ -112,12 +120,13 @@ function options() {
       select(key,key,['Ocean','Champagne','Neon','Lava','Custom']);
       continue;
     }
-    if (max === 1) {
+    const spec = modes[s.mode].meta?.[key];
+    if (spec ? spec.kind === 'toggle' : max === 1) {
       select(key, key, ['Off','On']);
       continue;
     }
     const input = document.createElement('input');
-    if (max === 0xffffff) {
+    if (spec ? spec.kind === 'color' : max === 0xffffff) {
       input.type = 'color';
       input.value = '#' + s[key].toString(16).padStart(6,'0');
       input.oninput = () => { s[key] = parseInt(input.value.slice(1),16); dirty(); };
@@ -131,6 +140,7 @@ function options() {
       input.type = 'range';
       input.min = min;
       input.max = max;
+      input.step = spec?.step ?? 1;
       input.value = s[key];
       value.textContent = s[key];
       input.oninput = () => {
@@ -168,7 +178,7 @@ async function render(clip, geometry, s) {
   const data = await response.arrayBuffer();
   const count = Math.ceil(words.length * s.fps / rate);
   if (data.byteLength !== prefix + count * stride) throw Error('Incomplete replay. Restart the local server.');
-  return {settings:s, count, xyz:new Float32Array(data,0,leds*3),
+  return {settings:s, audio:modes[s.mode].audio, name:nameOf(s), count, xyz:new Float32Array(data,0,leds*3),
           view:new DataView(data,prefix), bytes:new Uint8Array(data,prefix)};
 }
 
@@ -213,9 +223,9 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
     compare = pair;
     if (!compare) editing = 0;
     pressed('compare', compare);
-    $('labelA').textContent = 'A   /   ' + nameOf(runs[0].settings);
+    $('labelA').textContent = 'A   /   ' + runs[0].name;
     $('labelB').hidden = $('laneB').hidden = !pair;
-    if (pair) $('labelB').textContent = 'B   /   ' + nameOf(runs[1].settings);
+    if (pair) $('labelB').textContent = 'B   /   ' + runs[1].name;
     $('wave').style.height = pair ? '108px' : '92px';
     $('track').textContent = track.name;
     $('format').textContent = track.format;
@@ -352,10 +362,10 @@ document.onkeydown = e => {
 
 $('export').onclick = () => {
   const rows = ['show,time_ms,mode,style,fps,lead_ms,bpm,confidence,beat,clock_active,clock_tick,show_cue,kick,snare,silent,rms,floor'];
-  runs.forEach(({count,settings:s,view:v,bytes:b},lane) => {
+  runs.forEach(({name,count,settings:s,view:v,bytes:b},lane) => {
     for (let i = 0; i < count; i++) {
       const j = i*stride, flags = b[j+4], hits = v.getUint16(j+6,true);
-      rows.push([lane ? 'B' : 'A',Math.round(i*1000/s.fps),s.mode,'"' + nameOf(s).replaceAll('"','""') + '"',s.fps,s['Show Lead ms'],
+      rows.push([lane ? 'B' : 'A',Math.round(i*1000/s.fps),s.mode,'"' + name.replaceAll('"','""') + '"',s.fps,s['Show Lead ms'],
         v.getUint16(j,true)/100,(b[j+2]/255).toFixed(3),b[j+3],(flags>>1)&1,(hits>>12)&1,
         b[j+5],(hits>>1)&1,(hits>>2)&1,flags&1,v.getFloat32(j+8,true),v.getFloat32(j+12,true)].join(','));
     }
@@ -477,7 +487,7 @@ function scene(g, r, lane, index) {
   }
   g.globalCompositeOperation = 'lighter';
   const rgb = r.bytes, p = r.xyz;
-  const showUnlit = !modes[r.settings.mode].audio;
+  const showUnlit = !r.audio;
   const offsets = map ? map[map.view] : allOffsets;
   if (!offsets.length) {
     g.fillStyle = '#b7c8db';
@@ -594,18 +604,27 @@ async function pollBuild() {
   try {
     const state = await (await fetch('/build')).json();
     $('build').textContent = state.building ? 'Building…' : state.error ? 'Build failed' :
-      state.watching ? 'Watching C++' : 'Manual build';
+      state.watching ? (state.lua ? 'Watching C++ + Lua' : 'Watching C++') : 'Manual build';
     $('compileError').hidden = !state.error;
     $('compileError').textContent = state.error;
     if (state.version !== version && !busy && !state.building && !state.error) {
       const schema = await (await fetch('/controls')).json();
       if (busy) return;
+      const oldModes = modes;
       modes = schema;
       for (const s of settings) {
-        for (const [key,lo,hi,value] of modes[s.mode].fields)
-          s[key] = clamp(s[key] ?? value, lo, hi);
+        const file = oldModes[s.mode]?.file;
+        if (file) {
+          const index = modes.findIndex(m => m.file === file);
+          s.mode = index < 0 ? customMode : index;
+        }
+        for (const [key,lo,hi,value] of modes[s.mode].fields) {
+          const step = modes[s.mode].meta?.[key]?.step ?? 1;
+          s[key] = lo + step * Math.round((clamp(s[key] ?? value, lo, hi) - lo) / step);
+        }
       }
       version = state.version;
+      options();
       await update(track, map, compare, true);
     }
   } catch {

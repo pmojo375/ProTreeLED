@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#122720">
+<title>Lua Studio · ProTreeLED</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui,sans-serif; color:#edf6f1; background:#0e1512; --green:#84e4b3; --muted:#b0c4b9; --line:#344a40 }
+  * { box-sizing:border-box }
+  body,h1,h2,p { margin:0 }
+  header { background:#122720; border-bottom:3px solid #d4aa5d }
+  main,nav { width:min(100% - 2rem, 55rem); margin:auto }
+  nav,.row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap }
+  nav { padding:1rem 0 }
+  main { padding:1.6rem 0; display:grid; gap:1rem }
+  h1 { font-size:1.85rem; letter-spacing:-.04em }
+  h2 { font-size:1.15rem }
+  a,strong span,output { color:var(--green) }
+  p,small { color:var(--muted) }
+  small { display:block; font-size:.86rem }
+  .tag { color:#f1ca82; font:700 .73rem system-ui; letter-spacing:.1em; text-transform:uppercase }
+  section { border:1px solid var(--line); border-radius:1rem; background:#19241e; padding:1.2rem; display:grid; gap:1rem; min-width:0 }
+  button, select, .file { font:600 .96rem system-ui; min-height:44px; color:inherit; border-radius:.55rem; padding:.65rem .9rem; cursor:pointer; background:#263a31; border:1px solid #456255 }
+  select { min-width:0; flex:1 1 14rem; background:#0f1914; max-width:100% }
+  button:disabled { opacity:.45; cursor:default }
+  .file { display:inline-flex; align-items:center }
+  .file:focus-within,:focus-visible { outline:2px solid #f4c775; outline-offset:3px }
+  #file { position:absolute; width:1px; height:1px; opacity:0 }
+  #run { background:var(--green); color:#11261a }
+  #stop { color:#ffae99 }
+  #status { overflow-wrap:anywhere; font-size:.94rem }
+  #error { color:#ffc184; overflow-wrap:anywhere }
+  #error:empty,[hidden] { display:none }
+  #form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(19rem,100%),1fr)); gap:1rem 2rem }
+  .field { border-top:1px solid var(--line); padding-top:.85rem; overflow-wrap:anywhere }
+  .field label { font-weight:550 }
+  .field small { margin-top:.15rem }
+  input { accent-color:var(--green); cursor:pointer }
+  input[type=range] { width:100%; height:2rem; margin:0 }
+  input[type=color] { width:4rem; height:2.5rem; border-radius:.45rem; border:1px solid var(--line); background:#0e1512 }
+  input[type=checkbox] { width:1.4rem; height:1.4rem }
+  output,#stats { font: .9rem ui-monospace, monospace }
+  #stats { color:var(--muted) }
+  #active { overflow-wrap:anywhere }
+  details { color:var(--muted) }
+  summary { cursor:pointer; color:#e5eee8 }
+  details p { margin-top:.6rem }
+</style>
+<header><nav><strong>ProTree<span>LED</span></strong><a href="/">Tree controller</a></nav></header>
+<main>
+  <div>
+    <div class="tag">Experimental</div>
+    <h1>Lua Studio</h1>
+    <p>Choose a script and run it on the tree. Its controls appear below.</p>
+  </div>
+  <section aria-label="Script library">
+    <div class="row">
+      <select id="scripts" aria-label="Lua script"></select>
+      <button id="run" disabled>Run script</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+    <div class="row">
+      <label class="file">Upload .lua<input id="file" type="file" accept=".lua"></label>
+      <a id="download" hidden>Download script</a>
+      <a href="/preview" target="_blank" rel="noopener">Live 3D preview ↗</a>
+    </div>
+    <div id="status" role="status">Checking the tree…</div>
+    <p id="error" role="alert"></p>
+  </section>
+  <section id="panel" hidden>
+    <div class="row"><h2 id="active"></h2><span id="stats"></span></div>
+    <div id="form"></div>
+    <small>Changes are live. Restarting restores the script defaults.</small>
+  </section>
+  <details>
+    <summary>How scripts work</summary>
+    <p>Upload trusted Lua source up to 12 KiB. Use letters, numbers, hyphens and underscores in the filename. Uploading stores the script on this tree. Only Run starts it.</p>
+    <p>Each script returns a name, a list of controls and an update function. Stop returns to the native effect. Selecting a native mode in the controller also stops Lua.</p>
+    <p>Spatial effects may require a <a href="/mapping">3D tree map</a>. Monitor frame timing in <a href="/performance">performance data</a>.</p>
+  </details>
+</main>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const scripts = get('scripts'), run = get('run'), stop = get('stop');
+let generation, activeFile, busy = false, refreshing = false, sending = false;
+const pending = new Map();
+const fields = new Map();
+function error(message) { get('error').textContent = message; }
+async function request(url, body) {
+  const response = await fetch(url, body ? {method:'POST', body} : {cache:'no-store'});
+  if (!response.ok) throw new Error(await response.text() || 'Tree request failed');
+  return body ? response.text() : response.json();
+}
+function buttons() {
+  run.disabled = busy || !scripts.value;
+  get('download').hidden = !scripts.value;
+  get('download').href = '/lua/source?' + new URLSearchParams({file:scripts.value});
+  run.textContent = activeFile && scripts.value === activeFile ? 'Restart script' : 'Run script';
+  stop.disabled = busy || !activeFile;
+  scripts.disabled = get('file').disabled = busy;
+}
+async function library(selected) {
+  const files = await request('/lua/files');
+  scripts.replaceChildren(...files.sort().map(file => new Option(file, file)));
+  if (files.includes(selected)) scripts.value = selected;
+  if (!files.length) scripts.add(new Option('Upload your first script', ''));
+  buttons();
+}
+function display(field, value) {
+  const {input, output} = field;
+  if (input.type === 'checkbox') input.checked = !!value;
+  else if (input.type === 'color') input.value = '#' + value.toString(16).padStart(6,'0');
+  else input.value = value;
+  output.textContent = input.type === 'range' ? value : '';
+}
+function makeField(c) {
+  const field = document.createElement('div'), row = document.createElement('div');
+  const label = document.createElement('label'), input = document.createElement('input');
+  const output = document.createElement('output'), hint = document.createElement('small');
+  field.className = 'field';
+  row.className = 'row';
+  input.id = label.htmlFor = 'control-' + fields.size;
+  output.setAttribute('for', input.id);
+  label.textContent = c.label;
+  hint.textContent = c.hint;
+  hint.id = input.id + '-hint';
+  input.setAttribute('aria-describedby', hint.id);
+  input.type = c.type === 'toggle' ? 'checkbox' : c.type === 'color' ? 'color' : 'range';
+  row.append(label);
+  field.append(row);
+  if (input.type === 'range') {
+    input.min = c.min;
+    input.max = c.max;
+    input.step = c.step;
+    row.append(output);
+    field.append(input);
+  } else row.append(input);
+  if (c.hint) field.append(hint);
+  fields.set(c.key, {input,output});
+  display({input,output}, c.value);
+  input.oninput = () => {
+    const value = input.type === 'checkbox' ? Number(input.checked) :
+      input.type === 'color' ? parseInt(input.value.slice(1),16) : Number(input.value);
+    if (input.type === 'range') output.textContent = value;
+    pending.set(c.key, value);
+    flush();
+  };
+  return field;
+}
+// Coalesce slider drags. A delayed request cannot update a newer script.
+async function flush() {
+  if (sending) return;
+  sending = true;
+  try {
+    while (pending.size) {
+      const [key,value] = pending.entries().next().value;
+      pending.delete(key);
+      await request('/lua/set', new URLSearchParams({generation,key,value}));
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+  } catch (e) { pending.clear(); error(e.message); }
+  finally { sending = false; }
+}
+function show(s) {
+  activeFile = s.active || s.loading ? s.file : '';
+  get('status').textContent = s.loading ? 'Loading ' + s.file + '…' :
+    s.active ? 'Running ' + s.file + (s.audio ? ' · Microphone active' : '') :
+    'Native mode active. Lua is stopped.';
+  get('panel').hidden = !s.active;
+  if (generation !== s.generation || !s.active) {
+    pending.clear();
+    fields.clear();
+    get('form').replaceChildren();
+    generation = s.active ? s.generation : undefined;
+    if (s.error) error(s.file + ' · ' + s.error);
+    if (s.active) {
+      error('');
+      get('active').textContent = s.name;
+      get('form').append(...s.controls.map(makeField));
+      if (!s.controls.length) get('form').textContent = 'This script has no adjustable settings.';
+    }
+  }
+  if (s.active) {
+    get('stats').textContent = (s.renderUs / 1000).toFixed(2) + ' ms · ' + (s.memory / 1024).toFixed(1) + ' KiB';
+    if (!sending) for (const c of s.controls) {
+      const field = fields.get(c.key);
+      if (field && document.activeElement !== field.input) display(field,c.value);
+    }
+  }
+  buttons();
+}
+async function refresh() {
+  if (busy || refreshing || document.hidden) return;
+  refreshing = true;
+  try {
+    const s = await request('/lua/state');
+    if (!busy) show(s);
+  } catch (e) { get('status').textContent = 'Connection lost. Retrying…'; }
+  finally { refreshing = false; }
+}
+async function action(work) {
+  if (busy) return;
+  busy = true;
+  buttons();
+  error('');
+  try { await work(); }
+  catch (e) { error(e.message); }
+  finally { busy = false; buttons(); }
+}
+scripts.onchange = buttons;
+run.onclick = () => action(async () => {
+  await request('/lua/run',new URLSearchParams({file:scripts.value}));
+  show(await request('/lua/state'));
+  if (!activeFile || get('panel').hidden) setTimeout(refresh,150);
+});
+stop.onclick = () => action(async () => {
+  await request('/lua/stop',new URLSearchParams({stop:'1'}));
+  show(await request('/lua/state'));
+});
+get('file').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  if (!/^[A-Za-z0-9_-]{1,44}\.lua$/.test(file.name) || !file.size || file.size > 12288)
+    return error('Use a .lua file of 1–12288 bytes with a short filename, letters, digits, - or _.');
+  if ([...scripts.options].some(o => o.value === file.name) && !confirm('Replace ' + file.name + ' on the tree?')) return;
+  action(async () => {
+    const body = new Blob([file], {type:'application/octet-stream'});
+    await request('/lua/upload?' + new URLSearchParams({file:file.name}),body);
+    await library(file.name);
+  });
+};
+action(async () => {
+  const s = await request('/lua/state');
+  await library(s.file);
+  show(s);
+});
+setInterval(refresh,1500);
+</script>
+</html>

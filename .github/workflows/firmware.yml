@@ -17,8 +17,11 @@ jobs:
           cp include/wifi_config.example.h include/wifi_config.h
           pio run -e um_pros3
       - run: sh test/check-spatial.sh
+      - run: sh test/check-lua.sh
       - run: pio run -e um_pros3 -t buildfs
       - name: Replay synthetic audio through the desktop renderer
         run: |
           make -C simulator -j2
+          make -C simulator -j2 build/replay-lua
+          python3 simulator/lua_test.py
           node --test simulator/replay.test.mjs
