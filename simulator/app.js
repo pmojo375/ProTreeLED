@@ -1,9 +1,11 @@
 import {demo, loadAudio, rate} from './audio.mjs';
 import {ledVisibility, scanViews} from './geometry.mjs';
+import {initMicCheck} from './mic-check.mjs';
 import {settingHelp} from './help.mjs';
 import {closeHelp, helpButton} from './tooltips.mjs';
 
 const $ = id => document.getElementById(id);
+const updateMicCheck = initMicCheck($('micCheck'));
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
 const leds = 500, prefix = leds * 12, stride = 32 + leds * 3;
 const allOffsets = Array.from({length:leds}, (_,i) => i * 3);
@@ -193,6 +195,7 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
     }
     if (fresh) {
       track = nextTrack;
+      updateMicCheck(track);
       duration = track.words.length / rate;
       buffer = new AudioBuffer({numberOfChannels:1, sampleRate:rate, length:track.words.length});
       const samples = buffer.getChannelData(0);
@@ -339,7 +342,7 @@ for (const id of ['in','out','loop']) $(id).onclick = () => {
   draw();
 };
 document.onkeydown = e => {
-  if (e.target.matches('input,select,summary,.help') || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.target.matches('input,select,summary,.help,#micCheck button') || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.code === 'Space') $('play').click();
   else if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);

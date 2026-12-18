@@ -125,3 +125,20 @@ input[type=color]::-webkit-color-swatch{border:1px solid #ffffff42;border-radius
 .silent .meters,.silent .lanes,.silent .volume{display:none}
 #laneLEDs{align-self:center;white-space:pre-line;color:var(--gold);line-height:54px;font-weight:700}
 #laneLEDs::first-line{color:var(--mint)}
+#micCheck{background:var(--panel);border:1px solid var(--border);border-radius:12px;margin-top:12px;padding:12px 16px}
+#micCheck summary{color:var(--mint);padding:0}
+.check-grid{display:grid;grid-template-columns:1fr 1.1fr;gap:3vw;margin-top:14px;color:#c1ccda;font-size:13px}
+#signal{font-variant-numeric:tabular-nums;color:#fff}
+#refName{overflow-wrap:anywhere;color:var(--gold)}
+#toneTable{border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+#toneTable caption{text-align:left;font-size:16px;font-weight:600;margin-bottom:8px}
+#toneTable th{color:var(--muted);font-size:12px}
+#toneTable :is(th,td){border-bottom:1px solid var(--border);padding:4px}
+#toneTable :is(th,td):first-child{text-align:left;white-space:nowrap}
+#toneTable td:nth-child(2){color:var(--mint)}
+@media(max-width:880px){.check-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){
+  #micCheck{padding:10px}
+  #toneTable :is(th,td){padding:4px 1px;font-size:11px}
+  #micCheck button{font-size:12px;padding:7px}
+}

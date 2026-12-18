@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {demo, recorderWords, rate} from './audio.mjs';
 import {ledVisibility, scanViews} from './geometry.mjs';
+import {micCheck} from './mic-check.mjs';
 import {settingHelp} from './help.mjs';
 import {pack} from '../data/spatial-core.mjs';
 
@@ -35,6 +36,36 @@ function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}} = 
   assert.equal(data.length, prefix + Math.ceil(words.length * fps / rate) * stride);
   return data;
 }
+
+test('mic check measures unnormalized recorder samples and persistent hum', () => {
+  const words = new Int32Array(rate*10);
+  // Stable 120 Hz tone plus a louder, brief 1 kHz event. The latter
+  // should not be reported as persistent.
+  for (let i = 0; i < words.length; ++i) {
+    const t = i/rate;
+    words[i] = Math.round(1000*Math.sin(2*Math.PI*120*t) +
+      (t < .25 ? 4000*Math.sin(2*Math.PI*1000*t) : 0)) << 8;
+  }
+  const original = words.slice();
+  const result = micCheck(words);
+  assert.deepEqual(words,original);
+  assert.ok(Math.abs(result.strongest.hz-120) < .5);
+  const tone = result.tones.find(t => t.hz === 120);
+  assert.ok(tone.contrast > 20);
+  const expected = 20*Math.log10(1000/Math.SQRT2/2**23);
+  assert.ok(Math.abs(tone.level-expected) < .25);
+  const louder = micCheck(words.map(v => v*2));
+  assert.ok(Math.abs(louder.level-result.level-6.02) < .01);
+});
+
+test('mic check skips tone estimates on short or silent input', () => {
+  const silent = micCheck(new Int32Array(rate*10));
+  assert.equal(silent.rms,0);
+  assert.equal(silent.tones.length,0);
+  const short = micCheck(Int32Array.of(0,2**28,0,-(2**28)));
+  assert.equal(short.tones.length,0);
+  assert.ok(Math.abs(short.peak + 18.06) < .01);
+});
 
 test('24-bit recorder samples restore exact signed I2S slots, including extremes', () => {
   const expected = [0, 1, -1, 32768, -32769, 8388607, -8388608, -123456];

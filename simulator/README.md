@@ -31,6 +31,16 @@ For **Music Reactor**, **Lab Gain** at zero mutes the entire show, including idl
 
 Hover over a **?** or Tab to it to see what the setting changes for the selected effect. Click, tap or press Space to keep the tip open. Press Escape or tap elsewhere to close it. Slider tips include the range and default from the renderer. For example, increasing **Lab Decay** makes beat pulses fade faster.
 
+## Check for microphone hum
+
+Open a mono, 16 kHz, 24-bit WAV from the tree. Expand **Mic check** below the timeline. The player normalizes each file for listening. The light engine and mic check both use original sample levels, so a quiet noise can sound much louder on playback. Browser-decoded music files use a simulated mic level and do not have this panel.
+
+1. Pause the music and keep the mic in place. Record 10–15 seconds with the LEDs off and the controller still powered. Choose **Use as reference**. The tab keeps only the measurements when you open another file.
+2. Record the same room with a static color at normal brightness. Then try an animated effect at similar brightness. Repeat the first take to check that room noise stayed steady.
+3. Compare **Overall** and the frequency rows. A repeatable rise with brightness suggests a load-related source. A change specific to animation suggests switching or update activity. A steady tone in every take can come from the room, the microphone or constantly powered electronics. These comparisons alone cannot distinguish electrical coupling from sound traveling through the air.
+
+RMS is the overall AC signal in 24-bit units. dBFS compares signal level to digital full scale. The tone check needs about seven seconds of audio. It takes the median power per frequency bin across up to 24 evenly spaced 2.048-second Hann windows. Each row sums three bins around the listed frequency. **Above nearby** compares that power to a local background estimated from bins about 2.4–8.8 Hz away. The strongest tone is the loudest local peak at least 8 dB above that background. Musical notes can also qualify. This is a diagnostic display and leaves the recording and the light show unchanged.
+
 ## Develop a new effect
 
 Select **Custom** and open [custom.cpp](custom.cpp) in your editor. Try changing `p.height() * 1.4f` to `p.height() * 3.f` to add turns to the spiral. Save the file. The watcher rebuilds changed C++ files, relinks and replays the current input. Your map, settings, loop and playback position stay in the browser. The last good preview stays available if compilation fails. Save a correction to try again.

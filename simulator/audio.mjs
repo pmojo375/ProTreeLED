@@ -49,7 +49,7 @@ export async function loadAudio(file) {
     }
   }
   if (!words.length || words.length > 600 * rate) throw Error('Choose a nonempty clip up to 10 minutes.');
-  return {words, name: file.name, format: exact ? '24-bit PCM · original levels' : 'Downmixed · simulated mic level'};
+  return {words, exact, name: file.name, format: exact ? '24-bit PCM · original levels' : 'Downmixed · simulated mic level'};
 }
 
 // A fixed 120 BPM arrangement, with a break and a return to the full kit.

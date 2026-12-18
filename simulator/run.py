@@ -17,6 +17,7 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/data/spatial-core.mjs": ("../data/spatial-core.mjs", "text/javascript"),
+    "/mic-check.mjs": ("mic-check.mjs", "text/javascript"),
     "/geometry.mjs": ("geometry.mjs", "text/javascript"),
     "/help.mjs": ("help.mjs", "text/javascript"),
     "/tooltips.mjs": ("tooltips.mjs", "text/javascript"),
