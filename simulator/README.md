@@ -56,7 +56,7 @@ The Custom slot exists only on desktop. To ship an effect, move its logic into a
 1. Choose **Music Reactor** and **Demo track**. The 32-second, 120 BPM demo has a break at 16 seconds. Listen for the drums returning at 20.
 2. Choose **Compare A/B** and **Copy A → B**. Change **Show Lead ms** on B from 50 to 0, and let it render. Both runs use the same recording and begin with fresh detector state. Lead applies when the show follows a trusted beat clock.
 3. Click the waveform at the beginning and end of a passage, choosing **Set in** and **Set out** respectively. **Loop** zooms into that selection and repeats it without resetting the detectors. Turn Loop off to return to the whole take.
-4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. When playing audio, the clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking.
+4. Use Space to play or pause, and the arrow keys to step by A's frame interval. Drag either tree to rotate both. When playing audio, the clock marks tracker ticks. The A and B marks show when choreography actually issued beat cues. A cue can happen before a tick or while the clock is still seeking. In Music Reactor, without a trusted grid or with **BPM Sync** below 45, a rise across bass, midrange or treble bands can start a cue. The detector can report more kicks than the show uses.
 5. The meters and clock lane follow A. **Export CSV** saves per-frame values for both shows including RMS, noise floor, kicks, snares, confidence, clock ticks and show cues. CSV timestamps are relative to the beginning of the track.
 
 ## Your recordings

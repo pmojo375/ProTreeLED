@@ -93,6 +93,38 @@ test('muting includes all styles, the idle background and independent accents', 
   }
 });
 
+test('reactor follows bright percussion over steady rumble without relying on a BPM lock', () => {
+  const noise = new Int32Array(rate*10), song = new Int32Array(noise.length);
+  let seed = 721;
+  for (let i = 0; i < noise.length; ++i) {
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    const t = i/rate, phase = t % .5;
+    const hiss = 400*(seed/2147483648-1);
+    const rumble = 500*Math.sin(2*Math.PI*74*t);
+    const attack = t < 1 ? 0 : Math.exp(-42*phase);
+    const highs = 1200*attack*[1600,2300,3400,4700,5800].reduce(
+      (sum,hz) => sum + Math.sin(2*Math.PI*hz*t), 0);
+    noise[i] = Math.round(rumble + hiss) << 8;
+    song[i] = Math.round(rumble + hiss + highs) << 8;
+  }
+  function cues(words, fps) {
+    const data = run(words,{fps,changes:{'BPM Sync':0}});
+    const times = [];
+    for (let pos = prefix; pos < data.length; pos += stride)
+      if (data[pos+5]) times.push((pos-prefix)/stride/fps);
+    return times;
+  }
+  for (const fps of [15,30,60]) {
+    assert.ok(cues(noise,fps).length <= 1, 'steady noise should not launch repeated rings');
+    const hits = cues(song,fps);
+    assert.equal(hits.length,18);
+    hits.forEach((t,i) => {
+      const delay = t - (1 + i*.5);
+      assert.ok(delay >= 0 && delay <= .12, 'cue follows the attack within capture and frame latency');
+    });
+  }
+});
+
 test('Stage Show emphasizes the known drum hits over extra detections between them', () => {
   const frames = run(demo().words);
   function brightness(frame) {

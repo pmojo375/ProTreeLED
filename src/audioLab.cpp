@@ -539,6 +539,7 @@ static void renderAudioMix(int selected, const AudioFrame& audio, uint32_t elaps
   params.influence = influence;
   params.decayControl = labDecay.load() * 0.01f;
   params.directMode = (selected == 35);
+  params.useSpectralRise = reactor;
   params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
   const ChoreographyFrame c = show.choreo.update(audio, dt, params);
   if (c.beatCue) ++cueCount;

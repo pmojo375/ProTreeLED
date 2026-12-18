@@ -14,7 +14,7 @@ const settings = {
   'Snare Level': 'Strength of upper-tree bursts on snares. Used in Stage Show, Fireworks and more energetic parts of BPM Orbitals with the snare layer on.',
   'Hat Level': 'Sets the sparkle strength contributed by the hats layer. Bell Sparkle shares these glints and can keep them visible even at zero.',
   'Audio Punch': 'Higher values suppress weaker sounds more than loud ones. Raise it for sharper contrast or lower it if quieter notes disappear.',
-  'BPM Sync': 'At 45 or above, the show follows an active beat clock between 50 and 220 BPM. Lower values favor individual hits. The BPM estimate itself stays the same.',
+  'BPM Sync': 'At 45 or above, the show follows an active beat clock between 50 and 220 BPM. Otherwise the show follows sudden rises in bass, mids or treble. This setting leaves the BPM estimate unchanged.',
   'Show Lead ms': 'Starts predicted beat cues this many milliseconds early. Raise it if the lights feel late. Requires a trusted clock and BPM Sync of at least 45. Lead is capped at 40% of one beat.',
   'Color Jump': 'How far the show moves through the palette on beats and strong accents. Lower it for smoother color changes.',
   'Drop Impact': 'Strength of the expanding wave and flash on a detected drop. Lower it if drops wash out the other lights.',
