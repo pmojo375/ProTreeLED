@@ -48,7 +48,7 @@
   <main>
     <div>
       <h1>Tree microphone</h1>
-      <p>16 kHz · 24-bit mono · before gain and noise filtering</p>
+      <p><span id="rate">32 kHz</span> · 24-bit mono · before gain and noise filtering</p>
     </div>
     <section>
       <div class="row"><span id="status" role="status">Ready</span><span id="clock">00:00.0</span></div>
@@ -83,7 +83,8 @@
   <script>
     'use strict';
     const el = id => document.getElementById(id);
-    const rate = 16000, blockBytes = 512 * 3;
+    const blockSamples = 512, blockBytes = blockSamples * 3;
+    let rate = 32000, blockMs = 16;
     const start = el('start'), stop = el('stop'), save = el('save');
     const listen = el('listen'), boost = el('boost');
     const statusLabel = el('status'), playback = el('playback');
@@ -181,14 +182,14 @@
     function unpack(packet) {
       const src = new Uint8Array(packet);
       const pending = src[0] | (src[1] << 8);
-      if (!pending || pending * 32 > bufferMs || src.length > 5640) return null;
+      if (!pending || pending * blockMs > bufferMs || src.length > 5640) return null;
       const output = new Uint8Array(5 * blockBytes);
       let pos = 2, end = 0;
       while (pos < src.length) {
         const width = src[pos++];
-        if ((width !== 2 && width !== 3) || pos + width * 512 > src.length ||
+        if ((width !== 2 && width !== 3) || pos + width * blockSamples > src.length ||
             end + blockBytes > output.length) return null;
-        for (let i = 0; i < 512; ++i) {
+        for (let i = 0; i < blockSamples; ++i) {
           output[end++] = src[pos++];
           const mid = src[pos++];
           output[end++] = mid;
@@ -196,7 +197,7 @@
         }
       }
       if (!end || end / blockBytes > pending) return null;
-      queuedMs = (pending - end / blockBytes) * 32;
+      queuedMs = (pending - end / blockBytes) * blockMs;
       return output.buffer.slice(0, end);
     }
 
@@ -232,9 +233,9 @@
             peak = Math.max(peak, Math.abs(sample));
           }
           if (monitor) {
-            const levels = monitor.levels;
-            levels.push(energy / 512 - (sum / 512) ** 2);
-            if (levels.length > 16) levels.shift();
+            const levels = monitor.levels;  // Average the latest 512 ms.
+            levels.push(energy / blockSamples - (sum / blockSamples) ** 2);
+            if (levels.length > Math.round(512 / blockMs)) levels.shift();
             const rms = Math.sqrt(levels.reduce((a,b) => a+b, 0) / levels.length);
             el('level').textContent = Math.round(rms) + ' RMS · ' +
               (rms ? (20 * Math.log10(rms / 8388608)).toFixed(1) : '−∞') + ' dBFS';
@@ -254,7 +255,7 @@
         (Math.floor(seconds * 10) % 600 / 10).toFixed(1).padStart(4, '0');
       if (monitor) {
         el('details').textContent = monitor.skipped
-          ? (monitor.skipped * .032).toFixed(2) + ' s skipped to catch up' : 'Live · no WAV saved';
+          ? (monitor.skipped * blockMs / 1000).toFixed(2) + ' s skipped to catch up' : 'Live · no WAV saved';
         return;
       }
       const queue = packed ? (queuedMs / 1000).toFixed(2) + ' / ' : '';
@@ -315,7 +316,7 @@
         socket.send(stopping ? 's' : 'r');
         ++inFlight;
       }
-      timer = setTimeout(pull, 60);
+      timer = setTimeout(pull, rate === 32000 ? 30 : 60);
     }
 
     start.onclick = () => begin(false);
@@ -370,14 +371,18 @@
       ws.onmessage = ({data}) => {
         if (socket !== ws) return;
         if (!bufferMs) {
-          const ready = typeof data === 'string' && /^ready (\d+)( packed)?$/.exec(data);
+          const ready = typeof data === 'string' && /^ready (\d+)( packed)?( 32000)?$/.exec(data);
           if (!ready || !Number(ready[1])) return finish('Unexpected recorder handshake.');
-          bufferMs = Number(ready[1]) * 32;
+          // Older controllers omit the sample rate and always stream 16 kHz.
+          rate = ready[3] ? 32000 : 16000;
+          blockMs = blockSamples * 1000 / rate;
+          el('rate').textContent = rate / 1000 + ' kHz';
+          bufferMs = Number(ready[1]) * blockMs;
           packed = !!ready[2];
           if (!stopping) statusLabel.textContent = live ? 'Listening live' : 'Recording';
           statusLabel.classList.add('live');
           display();
-          timer = setTimeout(pull, stopping ? 0 : 32);
+          timer = setTimeout(pull, stopping ? 0 : blockMs);
           return;
         }
         --inFlight;

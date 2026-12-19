@@ -44,7 +44,7 @@ void recordHit(uint16_t bit) {
 void configureEqualizer(float smoothing) {
   if (!processor) return;
   fl::audio::detector::EqualizerConfig cfg;
-  // At 16 kHz / 512 samples (31.25 Hz per FFT bin), 65..6400 Hz covers bass
+  // At 32 kHz / 1024 samples (31.25 Hz per FFT bin), 65..6400 Hz covers bass
   // kicks through crisp treble with every log band populated (no empty Band 1 gap).
   cfg.minFreq = 65.f;
   cfg.maxFreq = 6400.f;
@@ -93,7 +93,7 @@ void setupFastLedProcessor() {
   });
   // Activate BuildupDetector so getBuildupProgress() tracks rising tension.
   processor->onBuildupStart([]() {});
-  // Re-propagate 16 kHz after all detectors are registered so none retain 44.1 kHz defaults.
+  // Re-propagate 32 kHz after all detectors are registered so none retain 44.1 kHz defaults.
   processor->setSampleRate(SAMPLE_RATE);
 }
 
@@ -310,7 +310,7 @@ void setupI2S() {
   config.communication_format = I2S_COMM_FORMAT_STAND_I2S;
   config.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
   config.dma_buf_count = 8;
-  config.dma_buf_len = 256;
+  config.dma_buf_len = SAMPLES / 2;  // 16 ms per DMA buffer
 
   i2s_pin_config_t pins = {};
   pins.mck_io_num = I2S_PIN_NO_CHANGE;

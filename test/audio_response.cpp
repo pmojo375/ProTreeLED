@@ -108,7 +108,7 @@ int main() {
       {128.f, 4, false, 0.25f, true, 0.00f},   // EDM + breakdown
       {148.f, 4, false, 0.25f, false, 0.00f},  // Fast Rock / Pop
   };
-  const float dt = 0.032f;  // 512 samples @ 16 kHz
+  const float dt = 0.032f;  // 1024 samples @ 32 kHz
   for (const auto& c : genres) {
     tracker.reset();
     AudioFrame song{};
@@ -342,7 +342,7 @@ int main() {
   }
 
   // Real-world degraded room-mic EDM (1/f^1.5 pink spectral tilt, empty bin 1 matching
-  // FastLED 16kHz/512 LOG_REBIN, small-speaker 0.15x bass roll-off, Rayleigh bin variance,
+  // FastLED 32kHz/1024 LOG_REBIN, small-speaker 0.15x bass roll-off, Rayleigh bin variance,
   // and heavy continuous background flux) still locks at 126 BPM with >= 65% confidence.
   {
     tracker.reset();
@@ -508,7 +508,7 @@ int main() {
   tracker.update(frame, 1200.f, 0.7f, false, 0.7f, 0.016f);
   assert(frame.silenceSeconds == 0.f);
 
-  // End-to-end 16 kHz time-domain 24-bit I2S pipeline tests using TempoSpectrumAnalyzer,
+  // End-to-end 32 kHz time-domain 24-bit I2S pipeline tests using TempoSpectrumAnalyzer,
   // AudioAutoGain, and AudioFrameTracker with 50%-overlapped Hann SuperFlux.
   {
     static TempoSpectrumAnalyzer tdSpec;

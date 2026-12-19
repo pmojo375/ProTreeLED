@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
 REPLAY = ROOT / "build/replay"
-MAX_BYTES = 600 * 16000 * 4 + 8192
+MAX_BYTES = 600 * 32000 * 4 + 8192
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),

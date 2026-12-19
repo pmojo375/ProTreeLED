@@ -2,7 +2,7 @@ import {rate} from './audio.mjs';
 
 // Two seconds per Hann window gives about 0.5 Hz resolution. Sample
 // across long takes so a ten-minute recording has a bounded analysis cost.
-const size = 32768;
+const size = 65536;
 const binHz = rate / size;
 const window = Float64Array.from({length:size}, (_,i) => .5 - .5*Math.cos(2*Math.PI*i/size));
 const db = power => 10*Math.log10(power);

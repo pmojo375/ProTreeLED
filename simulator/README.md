@@ -33,7 +33,7 @@ Hover over a **?** or Tab to it to see what the setting changes for the selected
 
 ## Check for microphone hum
 
-Open a mono, 16 kHz, 24-bit WAV from the tree. Expand **Mic check** below the timeline. The player normalizes each file for listening. The light engine and mic check both use original sample levels, so a quiet noise can sound much louder on playback. Browser-decoded music files use a simulated mic level and do not have this panel.
+Open a mono, 32 kHz or 16 kHz, 24-bit WAV from the tree. Expand **Mic check** below the timeline. The player normalizes each file for listening. The light engine and mic check both use original sample levels, so a quiet noise can sound much louder on playback. Browser-decoded music files use a simulated mic level and do not have this panel.
 
 1. Pause the music and keep the mic in place. Record 10–15 seconds with the LEDs off and the controller still powered. Choose **Use as reference**. The tab keeps only the measurements when you open another file.
 2. Record the same room with a static color at normal brightness. Then try an animated effect at similar brightness. Repeat the first take to check that room noise stayed steady.
@@ -71,12 +71,12 @@ The Custom slot exists only on desktop. To ship an effect, move its logic into a
 
 ## Your recordings
 
-- Use **Open audio** to load up to ten minutes. The tree's mono 16 kHz, 24-bit PCM WAV restores the original signed I2S words, including quiet room sound. Playback volume and peak normalization affect listening only. Other browser-supported audio is downmixed, resampled and scaled to a simulated microphone level. Use a real take for tuning the noise gate.
+- Use **Open audio** to load up to ten minutes. The tree's mono 32 kHz, 24-bit PCM WAV restores the original signed I2S words, including quiet room sound. Older 16 kHz recordings are interpolated to 32 kHz, keeping each original sample and the original duration. Interpolation cannot restore missing treble. Playback volume and peak normalization affect listening only. Other browser-supported audio is downmixed, resampled and scaled to a simulated microphone level. Use a real take for tuning the noise gate.
 - Select 15, 30 or 60 FPS. Each render starts from the beginning even if you are listening halfway through a track. Reloading the tab resets settings.
 
 ## What matches the tree
 
-The desktop executable calls the firmware's `renderEffect` for modes 0–43. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 512-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
+The desktop executable calls the firmware's `renderEffect` for modes 0–43. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 1,024-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
 
 The browser draws the RGB frames before hardware brightness and color correction. The player starts from firmware defaults and has no access to saved board preferences. It cannot reproduce ESP32 scheduling, Wi-Fi stalls, LED transmission time, room acoustics absent from the recording, or physical brightness. Browser audio and display latency can affect perceived timing. Use clock and cue timestamps for timing comparisons.
 

@@ -28,7 +28,7 @@ inline unsigned encode(RecordBuffer& ring, uint8_t* packet) {
     const uint8_t* raw = nullptr;
     if (!ring.peek(raw, 1)) break;
     const unsigned bytes = width(raw);
-    if (size + 1 + bytes * SAMPLES > capacity) break;
+    if (size + 1 + bytes * RecordBuffer::blockSamples > capacity) break;
     packet[size++] = uint8_t(bytes);
     for (unsigned j = 0; j < RecordBuffer::blockBytes; j += 3) {
       packet[size++] = raw[j];

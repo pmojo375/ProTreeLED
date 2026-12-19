@@ -1,9 +1,11 @@
 #pragma once
 #include <stdint.h>
 
-constexpr int SAMPLE_RATE = 16000;
-constexpr int SAMPLES = 512;
-constexpr int HOP_SAMPLES = 512;
+// Keep 32 ms per update and 31.25 Hz FFT bins at the 32 kHz I2S clock.
+constexpr int SAMPLE_RATE = 32000;
+constexpr int SAMPLES = 1024;
+constexpr int HOP_SAMPLES = SAMPLES;
+static_assert(SAMPLES * 1000 == SAMPLE_RATE * 32, "Tempo tracking requires 32 ms blocks");
 constexpr int FFT_BANDS = 16;
 
 enum AudioHit : uint16_t {
@@ -116,7 +118,7 @@ PreparedPcm prepareDetectorSamples(const int32_t* words, int16_t* out,
 // Fold double-time / half-time BPM harmonics into the natural musical range [60, 160].
 float normalizeTempoBpm(float bpm);
 
-// Unconditional 50%-overlapped Hann 512-point FFT analyzer fed directly from
+// Unconditional 50%-overlapped Hann 1024-point FFT analyzer fed directly from
 // DC-removed raw signed 24-bit I2S samples (zero AGC/gate distortion, zero
 // empty log bands across 65..6400 Hz).
 class TempoSpectrumAnalyzer {

@@ -7,7 +7,7 @@ const html = readFileSync('data/record.html', 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const block = 512 * 3;
 
-function recorder(hello = 'ready 64', live = false) {
+function recorder(hello = 'ready 64', live = false, rate = 16000) {
   const elements = {};
   const byId = id => elements[id] ??= {hidden: true, classList: {add() {}, remove() {}}};
   byId('meter').getContext = () => ({clearRect() {}, fillRect() {}});
@@ -21,9 +21,9 @@ function recorder(hello = 'ready 64', live = false) {
     createGain() {
       return {connect() {}, gain: {setTargetAtTime: value => { this.volume = value; }}};
     }
-    createBuffer(channels, length, rate) {
+    createBuffer(channels, length, hz) {
       assert.equal(channels, 1);
-      assert.equal(rate, 16000);
+      assert.equal(hz, rate);
       const samples = new Float32Array(length);
       return {getChannelData: () => samples, duration: length/rate};
     }
@@ -208,4 +208,32 @@ test('malformed packed blocks never enter the WAV', () => {
   r.receive(new Uint8Array([1, 0, 2, 42]).buffer);
   assert.equal(r.file(), undefined);
   assert.match(r.elements.notice.textContent, /Invalid audio block/);
+});
+
+test('32 kHz WAV uses 16 ms blocks and half the buffer time', async () => {
+  const r = recorder('ready 64 packed 32000', false, 32000);
+  assert.equal(r.elements.rate.textContent, '32 kHz');
+  const packet = new Uint8Array(2 + 1025);
+  packet.set([51, 0, 2, 1, 0]);
+  r.receive(packet.buffer);
+  assert.match(r.elements.details.textContent, /0.80 \/ 1.02 s/);
+  r.elements.stop.onclick();
+  r.receive('done 1');
+  const wav = Buffer.from(await r.file().arrayBuffer());
+  assert.equal(wav.readUInt32LE(24), 32000);
+  assert.equal(wav.readUInt32LE(28), 96000);
+  assert.equal(wav.readUInt16LE(34), 24);
+  assert.equal(wav.length, block + 44);
+  assert.equal(wav[44], 1);
+});
+
+test('32 kHz live monitor schedules continuous blocks at the source rate', () => {
+  const r = recorder('ready 64 packed 32000', true, 32000);
+  const packet = new Uint8Array(2 + 1025);
+  packet.set([1, 0, 2]);
+  r.receive(packet.buffer);
+  r.poll();
+  r.receive(packet.buffer);
+  assert.deepEqual(r.scheduled.map(s => s.time), [1.1, 1.1 + .016]);
+  r.elements.stop.onclick();
 });

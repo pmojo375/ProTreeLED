@@ -225,7 +225,7 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
       : '500 LEDs · Default spiral';
     $('info').textContent = geometry + ' · ' +
       runs.map(r => r.settings.fps + ' FPS').join(' / ') +
-      (track.silent ? ' · LED colors by index' : ' · 16 kHz mono');
+      (track.silent ? ' · LED colors by index' : ' · 32 kHz mono');
     $('laneLEDs').hidden = !track.silent;
     $('laneLEDs').textContent = compare ? 'A\nB' : 'A';
     $('silent').setAttribute('aria-pressed', !!track.silent);

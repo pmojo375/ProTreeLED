@@ -58,7 +58,7 @@ void handleRecorder(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType 
       return;
     }
     owner = id;
-    client->text(String("ready ") + blocks + " packed");
+    client->text(String("ready ") + blocks + " packed " + SAMPLE_RATE);
     return;
   }
 
@@ -111,7 +111,12 @@ void recordMicBlock(const int32_t* words, unsigned count) {
     ring.timeout();
     return;
   }
-  ring.capture(words, count);
+  if (count != SAMPLES) {
+    ring.capture(nullptr, 0);
+    return;
+  }
+  for (unsigned i = 0; i < SAMPLES; i += RecordBuffer::blockSamples)
+    ring.capture(words + i, RecordBuffer::blockSamples);
 }
 
 // Run on the Arduino loop, outside the I2S and AsyncTCP callbacks. Modem

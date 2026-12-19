@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {demo, recorderWords, rate} from './audio.mjs';
+import {demo, loadAudio, recorderWords, rate} from './audio.mjs';
 import {ledVisibility, scanViews} from './geometry.mjs';
 import {micCheck} from './mic-check.mjs';
 import {settingHelp} from './help.mjs';
@@ -67,8 +67,7 @@ test('mic check skips tone estimates on short or silent input', () => {
   assert.ok(Math.abs(short.peak + 18.06) < .01);
 });
 
-test('24-bit recorder samples restore exact signed I2S slots, including extremes', () => {
-  const expected = [0, 1, -1, 32768, -32769, 8388607, -8388608, -123456];
+function recorderWav(expected, hz) {
   const wav = new ArrayBuffer(44 + expected.length * 3);
   const data = Buffer.from(wav);
   data.write('RIFF');
@@ -77,13 +76,42 @@ test('24-bit recorder samples restore exact signed I2S slots, including extremes
   data.writeUInt32LE(16, 16);
   data.writeUInt16LE(1, 20);
   data.writeUInt16LE(1, 22);
-  data.writeUInt32LE(rate, 24);
-  data.writeUInt32LE(rate * 3, 28);
+  data.writeUInt32LE(hz, 24);
+  data.writeUInt32LE(hz * 3, 28);
   data.writeUInt16LE(3, 32);
   data.writeUInt16LE(24, 34);
   data.write('data', 36);
   data.writeUInt32LE(expected.length * 3, 40);
   expected.forEach((v,i) => data.writeIntLE(v,44 + i*3,3));
+  return wav;
+}
+
+test('32 kHz capture retains treble and full-rate audio reaches Music Reactor', async () => {
+  assert.equal(rate, 32000);
+  const input = Array.from({length:32000}, (_,i) => Math.round(4000*Math.sin(2*Math.PI*12000*i/32000)));
+  const clip = await loadAudio(new Blob([recorderWav(input, 32000)]));
+  assert.equal(clip.exact, true);
+  assert.deepEqual(clip.words, Int32Array.from(input, v => v * 256));
+  const frames = run(clip.words);
+  assert.equal(frames.length, prefix + 30 * stride);
+  assert.ok(Math.abs(frames.readFloatLE(prefix + stride + 8) - 4000/Math.SQRT2) < 1);
+});
+
+test('older 16 kHz WAVs keep timing, original sample values and mic level', async () => {
+  const input = Array.from({length:16000}, (_,i) => Math.round(5000*Math.sin(2*Math.PI*1000*i/16000)));
+  const clip = await loadAudio(new Blob([recorderWav(input, 16000)]));
+  assert.equal(clip.words.length, rate);
+  assert.equal(clip.exact, true);
+  for (let i = 12; i < input.length-12; ++i) {
+    assert.equal(clip.words[i*2], input[i] << 8);
+    const target = 5000*Math.sin(2*Math.PI*1000*(i+.5)/16000);
+    assert.ok(Math.abs((clip.words[i*2+1] >> 8) - target) < 25);
+  }
+});
+
+test('24-bit recorder samples restore exact signed I2S slots, including extremes', () => {
+  const expected = [0, 1, -1, 32768, -32769, 8388607, -8388608, -123456];
+  const wav = recorderWav(expected, rate);
   assert.deepEqual([...recorderWords(wav)], expected.map(v => v * 256));
   assert.throws(() => recorderWords(wav.slice(0,-1)), /Incomplete/);
 });

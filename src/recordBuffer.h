@@ -7,8 +7,11 @@
 // length. A published block is immutable until the reader releases it.
 class RecordBuffer {
  public:
-  static constexpr unsigned blockBytes = SAMPLES * 3;
-  static constexpr unsigned maxBlocks = 600 * SAMPLE_RATE / SAMPLES;
+  // Split analysis blocks on the wire to keep several packets per TCP send.
+  static constexpr unsigned blockSamples = 512;
+  static_assert(SAMPLES % blockSamples == 0, "Partial recorder block");
+  static constexpr unsigned blockBytes = blockSamples * 3;
+  static constexpr unsigned maxBlocks = 600 * SAMPLE_RATE / blockSamples;
   enum State { Stopped, Recording, Full, InputError, TimedOut, Limit };
 
   // Called by the reader only, after the previous session has stopped.
@@ -33,13 +36,13 @@ class RecordBuffer {
     if (state() != Recording || writing.test_and_set()) return;
     if (state() == Recording) {
       const unsigned n = written.load();
-      if (count != SAMPLES) {
+      if (count != blockSamples) {
         finish(InputError);
       } else if (n - read.load() >= capacity) {
         finish(Full);
       } else {
         uint8_t* out = bytes + (n % capacity) * blockBytes;
-        for (unsigned i = 0; i < SAMPLES; ++i) {
+        for (unsigned i = 0; i < blockSamples; ++i) {
           const uint32_t word = uint32_t(words[i]);
           *out++ = uint8_t(word >> 8);
           *out++ = uint8_t(word >> 16);
