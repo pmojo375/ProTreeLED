@@ -6,6 +6,8 @@ For a fresh installation, install both the ProS3 firmware and its LittleFS image
 
 The entire audio engine runs at 32 kHz, including auto gain, FastLED and beat detection. Each 1,024-sample block still spans 32 ms, keeping the same 31.25 Hz FFT spacing and 16 ms overlap step. The 16 music bands still target 65 Hz through 6.4 kHz to preserve effect tuning. The higher sample rate captures more treble without changing microphone gain.
 
+Live listening and WAVs keep the raw microphone signal. The light engine applies a 40 Hz high-pass filter before measuring the level, adjusting gain and tracking beats. This reduces low rumble, so the audio monitor can show a lower RMS than the recorder. With auto gain on, leave the room quiet for the first half second after startup to help the tree learn the background level.
+
 ## Listen live
 
 Use headphones and start with the volume low to avoid feedback or loud spikes. Tell people nearby before listening. Tap **Listen live** and raise **Listening gain** until you can hear the room. Leave it fixed while comparing the LEDs. The readout averages the raw mic power over about half a second after removing each block's DC offset. Listening gain only changes your browser's output.

@@ -15,6 +15,7 @@ fl::shared_ptr<fl::audio::Processor> processor;
 TempoSpectrumAnalyzer tempoSpectrum;
 AudioFrameTracker tracker;
 AudioAutoGain autoGain;
+MicHighPass highPass;
 AudioTrend trend;
 QueueHandle_t i2sEvents = nullptr;
 AudioFrame workFrame;
@@ -183,6 +184,14 @@ void captureAudio() {
   }
   recordMicBlock(words, gap ? 0 : count);
 
+  // Leave recordings and live monitoring untouched. Remove sub-bass before
+  // measuring the room, scaling the detector samples or extracting tempo.
+  if (gap || count != SAMPLES) {
+    highPass.reset();
+    tempoSpectrum.reset();
+  }
+  highPass.process(words, count);
+
   const float nominalDt = count > 0 ? float(count) / float(SAMPLE_RATE)
                                     : float(SAMPLES) / float(SAMPLE_RATE);
   float dtSeconds = nominalDt;
@@ -202,10 +211,21 @@ void captureAudio() {
 
   const RawAudioStats rawStats = measureRawAudioStats(words, count);
   TempoSpectrumResult spec;
-  if (needEngine && count == SAMPLES) {
+  const bool calibrating = settings.autoGain && autoGain.calibrating();
+  if ((needEngine || (calibrating && rawStats.rms > 0.f)) && count == SAMPLES) {
     spec = tempoSpectrum.analyze(words, count, dtSeconds);
   }
-  const bool musicActive = spec.valid && (spec.bandMod > 0.14f || workFrame.beatConfidence > 0.15f);
+  bool musicActive = spec.valid && (spec.bandMod > 0.14f || workFrame.beatConfidence > 0.15f);
+  if (calibrating && spec.valid) {
+    // Protect quiet music already playing at boot. Rumble has little energy
+    // in the upper half of the log-spaced bands compared with the lower half.
+    float lower = 0.f, upper = 0.f;
+    for (int b = 0; b < FFT_BANDS / 2; ++b) {
+      lower += spec.curBands[b];
+      upper += spec.curBands[b + FFT_BANDS / 2];
+    }
+    if (upper > lower * 0.35f) musicActive = true;
+  }
   const AutoGainResult ag = autoGain.update(
       rawStats.rms, rawStats.peakAbs, dtSeconds,
       settings.autoGain, settings.minimum, settings.maximum, musicActive);
@@ -291,7 +311,10 @@ void captureAudio() {
   // Consumers must see the same beat number/phase as the hit, even if
   // rendering interleaves with capture. Preserve short-gap ticks until read.
   if (workFrame.silent && !workFrame.clockActive) {
-    latchedHits = uiHits = monitorHits = 0;
+    // A short attack may end between LED frames at low FPS. Give it
+    // one render opportunity without carrying old hits through a rest.
+    latchedHits &= workFrame.silenceSeconds <= 0.10f ? AudioHitSpectralRise : 0;
+    uiHits = monitorHits = 0;
   }
   latchedHits |= hopHits;
   uiHits |= hopHits;

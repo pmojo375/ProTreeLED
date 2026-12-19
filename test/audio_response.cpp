@@ -20,6 +20,38 @@ int main() {
     assert(trend.update(100.f) < -.9f);
   }
 
+  // The analysis filter spans DMA blocks. Check settled amplitude across
+  // multiple blocks, then reset to simulate a capture discontinuity.
+  {
+    MicHighPass filter;
+    auto response = [&](int hz) {
+      filter.reset();
+      double power = 0;
+      for (int i = 0; i < 36; ++i) {
+        for (int j = 0; j < SAMPLES; ++j) {
+          const double t = double(i * SAMPLES + j) / SAMPLE_RATE;
+          samples[j] = int32_t(10000 * std::cos(6.28318530718 * hz * t)) * 256;
+        }
+        filter.process(samples, SAMPLES);
+        if (i >= 5) {
+          for (auto word : samples) {
+            const double v = (word >> 8) / 10000.;
+            power += v * v;
+          }
+        }
+      }
+      return std::sqrt(2 * power / (31 * SAMPLES));
+    };
+    assert(response(0) < 0.001);
+    assert(response(8) < 0.05);
+    assert(std::abs(response(40) - 0.707) < 0.01);
+    assert(response(80) > 0.96);
+    filter.reset();
+    int32_t zero = 0;
+    filter.process(&zero, 1);
+    assert(zero == 0);
+  }
+
   // DC offset removal, headroom scaling, and int16 clamping.
   const int32_t biased[] = {10000 * 256, 11500 * 256, 10000 * 256, 8500 * 256};
   auto prep = prepareDetectorSamples(biased, pcm, 4, 0.f, 1500.f);
@@ -438,6 +470,18 @@ int main() {
   {
     const RawAudioStats rs = measureRawAudioStats(biased, 4);
     assert(std::abs(rs.rms - 1060.66f) < 1.f && std::abs(rs.peakAbs - 1500.f) < 1.f);
+
+    // Empty startup blocks, then an uneven room floor and a real onset.
+    {
+      AudioAutoGain startup;
+      for (int i = 0; i < 12; ++i) assert(startup.update(0, 0, dt, true, 80, 1500).silent);
+      for (float level : {460.f, 510.f, 640.f, 780.f, 550.f, 660.f, 610.f, 720.f}) {
+        assert(startup.update(level, 3 * level, dt, true, 80, 1500).silent);
+      }
+      assert(!startup.update(1600, 4000, dt, true, 80, 1500).silent);
+      startup.reset();
+      assert(!startup.update(480, 1400, dt, true, 80, 1500, true).silent);
+    }
 
     // Booting directly into 4000 RMS music with stale manualFloor = 800 still caps floorEst <= 120
     // so music is not silenced, and kick peaks (5x RMS) don't spike reference unnecessarily while

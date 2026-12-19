@@ -184,6 +184,47 @@ test('reactor follows bright percussion over steady rumble without relying on a 
   }
 });
 
+test('a midrange song over room rumble locks to the beat and stays on its subdivisions', () => {
+  const bpm = 118, eighth = 30/bpm, words = new Int32Array(rate*22);
+  let seed = 834, rumble = 0, mid = 0;
+  function random() {
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    return seed/2147483648 - 1;
+  }
+  for (let i = 0; i < words.length; ++i) {
+    const t = i/rate;
+    rumble += .026*(random()-rumble);
+    mid += .2*(random()-mid);
+    // A sustained chord with alternating bright attacks, no bass drum.
+    const pos = (t-1)/eighth;
+    const attack = Math.exp(-24*(pos-Math.floor(pos))*eighth) * (Math.floor(pos)%2 ? .63 : 1);
+    const music = mid*2500 + 3000*attack*random() +
+      5000*Math.sin(2*Math.PI*783*t) + 3800*Math.sin(2*Math.PI*1110*t);
+    const room = 1800*Math.sin(2*Math.PI*8*t) + rumble*7000 + random()*260;
+    words[i] = Math.round(room + (t >= 1 ? music : 0)) << 8;
+  }
+  const data = run(words);
+  let ticks = 0, aligned = 0;
+  for (let i = prefix; i < data.length; i += stride) {
+    const t = (i-prefix)/stride/30;
+    const hits = data.readUInt16LE(i+6);
+    if (t < 1) {
+      assert.equal(hits, 0, 'room noise generated a detector hit');
+      assert.equal(data[i+5], 0, 'room noise triggered a show cue');
+    }
+    if (t < 12) continue;
+    assert.ok(data[i+4] & 2, 'automatic beat clock should remain active');
+    assert.ok(Math.abs(data.readUInt16LE(i)/100 - bpm) < 2);
+    if (hits & 4096) {
+      ++ticks;
+      const nearest = 1 + Math.round((t-1)/eighth)*eighth;
+      if (Math.abs(t-nearest) < .07) ++aligned;
+    }
+  }
+  assert.ok(ticks >= 18 && ticks <= 21, 'one tick per beat');
+  assert.ok(aligned >= .9*ticks, 'ticks stay within capture and render latency');
+});
+
 test('Stage Show emphasizes the known drum hits over extra detections between them', () => {
   const frames = run(demo().words);
   function brightness(frame) {

@@ -64,6 +64,22 @@ void fftRadix2(float* re, float* im, int n) {
 }
 }  // namespace
 
+void MicHighPass::process(int32_t* words, unsigned count) {
+  // Two trapezoidal integrators keep the low cutoff stable in single precision.
+  constexpr float damping = 1.41421356f;
+  const float g = tanf(3.14159265f * 40.f / SAMPLE_RATE);
+  const float gain = 1.f / (1.f + g * (g + damping));
+  for (unsigned i = 0; i < count; ++i) {
+    const float x = float(words[i] >> 8);
+    const float high = (x - (damping + g) * bandState - lowState) * gain;
+    const float band = bandState + g * high;
+    bandState = band + g * high;
+    lowState += 2.f * g * band;
+    const float sample = fmaxf(-8388608.f, fminf(8388607.f, high));
+    words[i] = int32_t(sample + (sample < 0.f ? -0.5f : 0.5f)) * 256;
+  }
+}
+
 RawAudioStats measureRawAudioStats(const int32_t* words, unsigned count) {
   RawAudioStats stats;
   if (!words || count == 0) return stats;
@@ -332,9 +348,12 @@ AutoGainResult AudioAutoGain::update(float rms, float peakAbs, float dtSeconds,
 
   const float dt = fminf(0.2f, fmaxf(0.004f, dtSeconds));
   if (!initialized) {
-    // Seed floor conservatively so booting while loud music is already playing doesn't
-    // mistake the music for room noise, while quiet rooms lock immediately.
-    floorEst = fmaxf(5.f, fminf(safeRms, 120.f));
+    // Initial empty DMA blocks tell us nothing about the room.
+    if (safeRms == 0.f) return out;
+    // A loud or bright start is more likely to be music. Open immediately
+    // while letting quieter rooms seed above the old 120-unit cap.
+    const bool musicStart = safeRms >= 1000.f || musicActive;
+    floorEst = fmaxf(5.f, musicStart ? fminf(safeRms, 120.f) : safeRms);
     refEst = fmaxf(fmaxf(floorEst * 5.f, 250.f), safeRms * 1.15f);
     envRms = safeRms;
     for (int i = 0; i < kSubWindows; ++i) {
@@ -379,11 +398,17 @@ AutoGainResult AudioAutoGain::update(float rms, float peakAbs, float dtSeconds,
   }
   const float fullMod = winMax / fmaxf(1.f, winMin);
 
-  // Asymmetric floor tracking:
+  // Average quiet startup blocks for up to 320 ms. A sudden doubling
+  // opens the gate without including the attack in the room estimate.
+  // After calibration use asymmetric floor tracking:
   // - Fast drop whenever room gets quieter (locks onto quiet room in ~1s).
   // - Slow rise ONLY after a full 6s window proves both scalar envelope modulation (< 1.32x)
   //   AND spectral/rhythm music activity are absent, blocking brickwall-EDM creep.
-  if (safeRms < floorEst) {
+  if (calibrating() && musicActive) {
+    floorEst = fminf(floorEst, 120.f);
+  } else if (calibrating() && safeRms < 2.f * floorEst) {
+    floorEst += (safeRms - floorEst) * (dt / warmupSec);
+  } else if (safeRms < floorEst) {
     const float downTau = warmupSec < 2.f ? 0.15f : 0.45f;
     floorEst = Animation::approach(floorEst, safeRms, Animation::smoothingTimeConstant(dt, downTau));
   } else if (warmupSec >= 6.0f && subFilled >= kSubWindows &&
@@ -429,6 +454,7 @@ void AudioFrameTracker::reset() {
   levelHold = 0;
   for (float& h : bandHold) h = 0;
   fluxReady = false;
+  bassCoherence = bassWeight = 1.f;
   rawScale = 1.f;
   for (float& s : bandScale) s = 0.f;
   for (float& l : prevLog) l = 0;
@@ -459,6 +485,7 @@ void AudioFrameTracker::reset() {
   tapBeatPending = false;
   tapDownbeatPending = false;
   clockPhase = 0;
+  followEighths = false;
   phaseCos = 0;
   phaseSin = 0;
   clockBeat = 1;
@@ -498,6 +525,7 @@ void AudioFrameTracker::tapTempo(uint32_t nowMs) {
   tapped = true;
   // Align beat phase immediately onto the tap & queue an instant beat pulse on the tree.
   clockPhase = 0.f;
+  followEighths = false;
   phaseCos = 0.f;
   phaseSin = 0.f;
   tapBeatPending = true;
@@ -598,12 +626,30 @@ void AudioFrameTracker::stepSpectralFlux(const float* src, float stepDt,
   }
 
   if (fluxReady) {
+    // Room rumble can move the narrow bass bands independently. Keep kick
+    // weighting when bass is strong or the bands rise and fall together.
+    float lowSum = 0.f, lowMotion = 0.f, lowScale = 0.f;
+    for (int b = 0; b < 4; ++b) {
+      const float d = curLog[b] - prevLog[b];
+      lowSum += d;
+      lowMotion += fabsf(d);
+      lowScale += bandScale[b];
+    }
+    if (lowMotion > 0.05f) {
+      const float agreement = fabsf(lowSum) / lowMotion;
+      bassCoherence += (agreement - bassCoherence) * (stepDt / 0.5f);
+    }
+    const float bassLevel = 0.25f * lowScale / rawScale;
+    bassWeight = Animation::clamp01(fmaxf(
+        (bassCoherence - 0.68f) / 0.20f, (bassLevel - 1.f) / 0.5f));
     for (int b = 0; b < FFT_BANDS; ++b) {
       // Same-band reverb-tail comparison avoids louder low bands muting mid/treble onsets.
       const float ref = fmaxf(prevLog[b], prevLog2[b] * 0.88f);
       const float diff = curLog[b] - ref;
       if (diff > 0.f) {
-        const float weight = b < 4 ? 1.75f : (b < 10 ? 1.10f : (b < 14 ? 0.45f : 0.15f));
+        const float base = b < 4 ? 1.75f : (b < 10 ? 1.10f : (b < 14 ? 0.45f : 0.15f));
+        const float lightBass = b < 5 ? 0.25f : 1.f;
+        const float weight = lightBass + (base - lightBass) * bassWeight;
         outFlux += diff * weight;
         if (b < 5) outBassFlux += diff;
       }
@@ -840,8 +886,9 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
   const float scanConf = Animation::clamp01(
       snrConf * absGate * (0.35f + 0.65f * (0.55f * acfConf + 0.45f * fConf)));
 
-  // Leaky belief integration (~3.0s memory) rides smoothly through drum fills & vocal breaks.
-  const float tau = smoothBpm <= 0.f ? 1.4f : 3.0f;
+  // An early candidate can be a subdivision. Only give a trusted clock
+  // extra inertia and hysteresis through drum fills and vocal breaks.
+  const float tau = tracking ? 3.0f : 1.4f;
   const float alpha = Animation::smoothingTimeConstant(dtScan, tau);
   for (int i = 0; i < kTempoBins; ++i) {
     const float norm = (peak > 1e-6f) ? (scanHybrid[i] / peak) * scanConf : 0.f;
@@ -853,7 +900,7 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
   float bestHyst = -1.f;
   for (int i = 0; i < kTempoBins; ++i) {
     float score = tempoBelief[i];
-    if (smoothBpm > 0.f && fabsf(float(kMinBpm + i) - smoothBpm) <= 2.5f) {
+    if (tracking && fabsf(float(kMinBpm + i) - smoothBpm) <= 2.5f) {
       score *= 1.14f;
     }
     if (score > bestHyst) {
@@ -874,6 +921,18 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
   tempoConfidence = Animation::approach(tempoConfidence, beliefConf, 0.28f);
   if (beliefConf <= 0.15f) return;
 
+  // Equally spaced eighth notes cancel each other in a beat-phase average.
+  // Keep reliable kick drums in charge. Otherwise, align to a dominant
+  // subdivision without changing BPM or emitting extra ticks.
+  const float second = scanFourier2[bestIdx];
+  const bool eighths = bassWeight < (followEighths ? 0.8f : 0.5f) &&
+                       second > (followEighths ? 0.25f : 0.40f) &&
+                       second > scanFourier[bestIdx] * (followEighths ? 1.1f : 1.5f);
+  if (eighths != followEighths) {
+    followEighths = eighths;
+    phaseCos = phaseSin = 0.f;
+  }
+
   // Parabolic interpolation on un-hysteresed belief bins for ~0.1 BPM precision.
   float exactBpm = float(kMinBpm + bestIdx);
   if (bestIdx > 0 && bestIdx + 1 < kTempoBins) {
@@ -887,7 +946,7 @@ void AudioFrameTracker::finishTempogramScan(float dtScan) {
     }
   }
 
-  if (smoothBpm <= 0.f) {
+  if (!tracking || smoothBpm <= 0.f) {
     if (beliefConf > 0.20f) smoothBpm = exactBpm;
   } else {
     const float diff = fabsf(exactBpm - smoothBpm);
@@ -1005,12 +1064,14 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
     }
     if (frame.silenceSeconds > 3.5f) {
       fluxReady = false;
+      bassCoherence = bassWeight = 1.f;
       noveltyCount = 0;
       scanPhase = 0;
       for (float& s : bandScale) s = 0.f;
       for (float& n : novelty) n = 0.f;
       for (float& l : prevLog) l = 0.f;
       for (float& l : prevLog2) l = 0.f;
+      followEighths = false;
       phaseCos = 0.f;
       phaseSin = 0.f;
       lastPeakRatio = 0.f;
@@ -1089,22 +1150,25 @@ TempoUpdateResult AudioFrameTracker::updateTempo(AudioFrame& frame, bool beatOrK
 
   float phaseCorr = 0.f;
   if (!tempoLocked) {
-    // Combine genre-agnostic SuperFlux peak + bass onset so both kick-driven and acoustic songs lock phase.
-    const float weight = onsetPeak * (0.45f + 1.25f * frame.bass) +
+    // For strong subdivisions follow the same onsets that established the
+    // tempo. Otherwise let detector kicks and bass help anchor beat one.
+    const float phaseScale = followEighths ? 2.f * kTwoPi : kTwoPi;
+    const float weight = followEighths ? onsetPeak :
+                         onsetPeak * (0.45f + 1.25f * frame.bass) +
                          bassFlux * 0.35f +
                          (beatOrKickHit ? (0.35f + 1.1f * frame.bass) : 0.f);
     if (weight > 0.06f) {
-      const float theta = clockPhase * kTwoPi;
+      const float theta = clockPhase * phaseScale;
       phaseCos += weight * cosf(theta);
       phaseSin += weight * sinf(theta);
     }
 
     const float vecMag = sqrtf(phaseCos * phaseCos + phaseSin * phaseSin);
     if (vecMag > 0.30f) {
-      const float err = atan2f(phaseSin, phaseCos) / kTwoPi;  // -0.5 .. +0.5 beats
+      const float err = atan2f(phaseSin, phaseCos) / phaseScale;
       const float maxCorr = nominalStep * 0.30f;
       phaseCorr = fmaxf(-maxCorr, fminf(maxCorr, -err * dt * 1.15f));
-      const float rot = phaseCorr * kTwoPi;
+      const float rot = phaseCorr * phaseScale;
       const float c = cosf(rot);
       const float s = sinf(rot);
       const float nextCos = phaseCos * c - phaseSin * s;
@@ -1229,6 +1293,7 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
     for (float& b : tempoBelief) b = 0.f;
   }
   fluxReady = false;
+  bassCoherence = bassWeight = 1.f;
   lastPeakRatio = 0.f;
   lastAcf = 0.f;
   lastFourier = 0.f;
@@ -1238,6 +1303,7 @@ void AudioFrameTracker::decayIdle(AudioFrame& frame, float rawRms, float dtSecon
   for (float& l : prevLog) l = 0.f;
   for (float& l : prevLog2) l = 0.f;
   clockPhase = 0.f;
+  followEighths = false;
   phaseCos = 0.f;
   phaseSin = 0.f;
   clockBeat = 1;

@@ -26,7 +26,7 @@ enum AudioHit : uint16_t {
 };
 
 struct AudioFrame {
-  float rms = 0;                   // Raw AC amplitude in signed 24-bit microphone units
+  float rms = 0;                   // High-passed AC amplitude in signed 24-bit microphone units
   float smoothRms = 0;             // Smoothed AC RMS for flicker-free auto-brightness
   float level = 0;                 // Smoothed 0..1 overall level envelope
   float peakLevel = 0;             // Gravity-falling peak hold for overall level (0..1)
@@ -79,6 +79,17 @@ class AudioTrend {
   float history[capacity]{};
   int next = 0, count = 0;
   float trend = 0.f;
+};
+
+// Stateful 40 Hz Butterworth filter for the analysis copy of signed I2S slots.
+class MicHighPass {
+ public:
+  void process(int32_t* words, unsigned count);
+  void reset() { bandState = lowState = 0.f; }
+
+ private:
+  float bandState = 0.f;
+  float lowState = 0.f;
 };
 
 struct RawAudioStats {
@@ -158,6 +169,7 @@ class AudioAutoGain {
   AutoGainResult update(float rms, float peakAbs, float dtSeconds,
                         bool enabled, float manualFloor, float manualRef,
                         bool musicActive = false);
+  bool calibrating() const { return !initialized || (warmupSec < 0.32f && !gateOpen); }
   void reset();
 
  private:
@@ -223,6 +235,8 @@ class AudioFrameTracker {
 
   // Raw-FFT SuperFlux onset state (decoupled from visual EQ smoothing)
   bool fluxReady = false;
+  float bassCoherence = 1.f;
+  float bassWeight = 1.f;
   float rawScale = 1.f;
   float bandScale[FFT_BANDS] = {};
   float prevLog[FFT_BANDS] = {};
@@ -274,6 +288,7 @@ class AudioFrameTracker {
 
   // Circular-vector PLL beat clock
   float clockPhase = 0;
+  bool followEighths = false;
   float phaseCos = 0;
   float phaseSin = 0;
   uint8_t clockBeat = 1;

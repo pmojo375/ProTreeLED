@@ -163,7 +163,7 @@ ChoreographyFrame MusicChoreographer::update(const AudioFrame& audio, float dtSe
     // Brief microphone gate closures are covered by the tracker's hold.
     beatCue = gridCue && sinceBeat >= beatPeriod * 0.55f;
     downbeatCue = gridDownbeat && beatCue;
-  } else if (activeMusic) {
+  } else if (activeMusic || (followAttacks && attack && influence > 0.01f)) {
     const float gap = params.directMode ? 0.15f : (followAttacks ? 0.36f : 0.28f) - 0.10f * influence;
     const bool hit = followAttacks ? attack
         : (audio.hits & (AudioHitBeat | AudioHitKick | AudioHitBassSpike)) != 0;
