@@ -18,6 +18,10 @@ Wait for the first compile, then open **http://127.0.0.1:8765**. Keep the termin
 
 Only the browser and the local Python process handle recordings. The server binds to IPv4 loopback, serves a fixed set of player assets, and pipes samples to a desktop executable. It doesn't save takes, contact a tree, change device settings, or require an internet connection after setup.
 
+## Try Lua effects
+
+Run `python3 simulator/run.py --lua` to add scripts from `data/*.lua` to the effect picker. The first Lua build needs a C compiler and fetches a checksum-verified Lua 5.4.8 archive unless it is already cached. Choose **Lua · Rotating Segments** or **Lua · Audio Amplitude**. Saving a Lua file reloads the controls and animation directly. See [Lua Studio](../docs/lua-effects.md) for the API, examples and installation on the tree.
+
 ## Try an effect
 
 1. Press **Play**. The player starts with Double Helix on a silent 12-second loop. The colored timeline shows the LEDs in wiring order, with high indices at the top. Click it to seek.

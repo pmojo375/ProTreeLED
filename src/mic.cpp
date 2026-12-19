@@ -1,4 +1,7 @@
 #include "mic.h"
+#ifndef TREE_SETTINGS_HOST_TEST
+#include "luaController.h"
+#endif
 #include "audioRecorder.h"
 #include "effectModes.h"
 #include "ledFunctions.h"
@@ -198,7 +201,10 @@ void captureAudio() {
   const auto settings = RuntimeSettings::audio();
   const uint32_t chartStamp = lastChartPollMs.load();
   const bool chartOpen = chartStamp != 0 && uint32_t(millis() - chartStamp) < 2500;
-  const bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
+  bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
+#ifndef TREE_SETTINGS_HOST_TEST
+  needEngine = needEngine || LuaEffects::usesAudio();
+#endif
 
   const RawAudioStats rawStats = measureRawAudioStats(words, count);
   TempoSpectrumResult spec;

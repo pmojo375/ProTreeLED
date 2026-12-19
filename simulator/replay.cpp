@@ -6,6 +6,9 @@
 #include "mic.h"
 #include "audioLab.h"
 #include "studio.h"
+#ifdef TREE_LUA
+#include "luaReplay.h"
+#endif
 #include "spatialCodec.h"
 #include "fl/stl/chrono.h"
 
@@ -64,6 +67,10 @@ static_assert(sizeof(Telemetry) == 32 && sizeof(CRGB) == 3 && NUM_LEDS == 500);
 void render(int mode, unsigned elapsed, bool first) {
   const AudioFrame a = latestAudio();
   const auto before = showCueCount();
+#ifdef TREE_LUA
+  if (LuaReplay::active) LuaReplay::draw(elapsed, a, points);
+  else
+#endif
   if (mode == customMode) renderCustom(points, a, elapsed, first);
   else {
     if (mode == 43 && simulateMotion) {
@@ -93,11 +100,25 @@ int main(int argc, char** argv) {
     describeModes();
     return 0;
   }
+#ifdef TREE_LUA
+  if (argc == 2 && (!strcmp(argv[1], "--lua-info") || !strcmp(argv[1], "--lua"))) {
+    if (!LuaReplay::load()) return 3;
+    if (!strcmp(argv[1], "--lua-info")) {
+      LuaReplay::describe();
+      return 0;
+    }
+  }
+#endif
   // Mode, palette, FPS and flags, followed by this mode's controls,
   // optional T3D1 map and signed 32-bit I2S slots.
   const int mode = getchar(), palette = getchar(), fps = getchar(), flags = getchar();
   if ((!EffectModes::valid(mode) && mode != customMode) || palette < 0 || palette > 15 ||
       (fps != 15 && fps != 30 && fps != 60) || flags < 0 || flags > 3) return 1;
+#ifdef TREE_LUA
+  if (LuaReplay::active) {
+    if (mode != customMode || !LuaReplay::settings()) return 1;
+  } else
+#endif
   if (!readSettings(mode)) return 1;
   const bool mapped = flags & 1, silent = flags & 2;
   MapReader reader;

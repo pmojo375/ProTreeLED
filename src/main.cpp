@@ -1,3 +1,4 @@
+#include "luaController.h"
 #include "frameMetrics.h"
 #include "spatialMap.h"
 #include "audioLab.h"
@@ -72,8 +73,12 @@ void ledControlTask(void *parameter) {
     uint32_t renderStart = micros();
     const bool entering = previousMode != selected;
     refreshRenderMap();
-    renderEffect(selected, audio, elapsed, entering);
-    previousMode = selected;
+    if (LuaEffects::render(elapsed, audio)) {
+      previousMode = -1;  // Re-enter the native effect when Lua stops.
+    } else {
+      renderEffect(selected, audio, elapsed, entering);
+      previousMode = selected;
+    }
     if (captureEffectPreview(FastLED.getBrightness(), millis())) FastLED.setBrightness(0);
     const uint32_t showStart = micros();
     FastLED.show();
@@ -127,7 +132,7 @@ void setup() {
   xTaskCreatePinnedToCore(
     ledControlTask,        // Task function
     "LEDControlTask",      // Task name
-    12288,                 // Stack size (bytes)
+    24576,                 // Includes the bounded Lua parser stack
     NULL,                  // Parameter to pass
     1,                     // Task priority (0-25, higher = higher priority)
     &ledTaskHandle,        // Task handle
