@@ -10,7 +10,7 @@ LDFLAGS += -Wl,--gc-sections
 endif
 FASTLED := fl.audio+ fl.gfx+ fl.math+ fl.stl+ fl.log+ fl.system+ fl.task+ third_party+
 TREE := classicEffects effectRenderer fireEffect ledFunctions legacyAudioEffects liquidSlosh \
-        ringEffects ringGeometry spatialEffects spatialRenderer twinkleEffect volumetricEffects \
+        ringEffects ringGeometry showOff spatialEffects spatialRenderer twinkleEffect volumetricEffects \
         palettes mic audioAnalysis audioLab musicChoreography runtimeSettings
 OBJECTS := $(addprefix build/,$(addsuffix .o,$(FASTLED) platforms $(TREE) settings custom replay))
 

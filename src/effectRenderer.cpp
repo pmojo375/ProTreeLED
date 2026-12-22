@@ -1,5 +1,6 @@
 #include "ledFunctions.h"
 #include "audioLab.h"
+#include "showOff.h"
 #include "spatialMap.h"
 #include "ringCalibration.h"
 #include "ledGroups.h"
@@ -159,6 +160,13 @@ void renderMusicLab(const RenderFrame& frame) {
     renderAudioLab(frame.selected, frame.audio, frame.elapsed, frame.entering);
 }
 
+void renderShowOff(const RenderFrame& frame) {
+  static uint32_t positionMs = 0;
+  constexpr uint32_t period = ShowOff::duration * 1000;
+  positionMs = frame.entering ? 0 : (positionMs + frame.elapsed % period) % period;
+  ShowOff::render(positionMs, getEffectLook(frame.selected).intensity);
+}
+
 constexpr RenderFn renderers[] = {
   renderGlitter, // 0
   renderColorWaves, // 1
@@ -204,6 +212,7 @@ constexpr RenderFn renderers[] = {
   renderMapped, // 41 Lightning Storm
   renderMapped, // 42 Lava Lamp
   renderMapped, // 43 Liquid Slosh
+  renderShowOff, // 44 Show Off
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
               "Every effect must have a renderer");

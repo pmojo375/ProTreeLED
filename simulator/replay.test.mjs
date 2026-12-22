@@ -292,9 +292,55 @@ test('map coordinates affect the renderer and invalid checksums fail', () => {
   assert.throws(() => run(words,{map}), e => e.status === 2);
 });
 
+test('Show Off runs the same minute at every FPS, loops and can soften its flashes', () => {
+  const mode = 44;
+  const {name, audio, duration, chapters} = schema[mode];
+  assert.equal(name, 'Show Off');
+  assert.equal(audio, false);
+  assert.equal(duration, 60);
+  assert.deepEqual(chapters.map(([t]) => t), [0,8,16,24,32,36,44,52,56]);
+  const words = new Int32Array(rate * (duration + 1));
+  function show(fps, flash = 255) {
+    const data = run(words, {mode, fps, silent:true, changes:{'Flash level':flash}});
+    return t => {
+      const offset = prefix + stride * Math.round(t * fps) + 32;
+      return data.subarray(offset, offset + 1500);
+    };
+  }
+  const normal = show(30), soft = show(30, 0);
+  for (const fps of [15,60]) {
+    const preview = show(fps);
+    for (let i = 0; i < 60 * 15; ++i)
+      assert.ok(preview(i/15).equals(normal(i/15)), 'timing at ' + fps + ' FPS');
+  }
+  for (let i = 0; i < 30; ++i)
+    assert.ok(normal(i/30).equals(normal(60+i/30)), 'restarts at exactly one minute');
+  const total = pixels => pixels.reduce((s,v) => s + v, 0);
+  assert.equal(total(normal(0)), 0);
+  assert.ok(total(normal(6)) > 2 * total(normal(1)));
+  assert.ok(soft(12).equals(normal(12)));
+  assert.equal(total(normal(35.9)), 0);
+  assert.ok(total(soft(52)) > 0);
+  assert.ok(total(normal(52)) > total(soft(52)) * 1.25);
+  assert.ok(total(normal(52)) > total(normal(52.4)) * 1.5);
+  assert.equal(total(normal(59.96)), 0);
+  for (const [start] of chapters)
+    assert.ok(!normal(start+1).equals(normal(start+2)), 'motion following ' + start);
+});
+
+test('Show Off follows mapped height and keeps a fallback for unplaced pixels', () => {
+  const points = Array.from({length:500}, () => ({x:null,y:null,z:null,status:'unmapped',c:0}));
+  points[499] = {x:.2,y:.05,z:0,status:'mapped',c:1};
+  const data = run(new Int32Array(3*rate), {mode:44, map:pack(points), silent:true});
+  const frame = data.subarray(-1500);
+  assert.ok(frame.subarray(0,3).some(Boolean), 'unmapped base still lights');
+  assert.ok(frame.subarray(1497).some(Boolean), 'mapped last LED is near the base');
+  assert.ok(!frame.subarray(1494,1497).some(Boolean), 'unmapped neighbor is near the tip');
+});
+
 test('all firmware renderers and the playground light the virtual tree', () => {
   const words = demo().words.subarray(0,rate * 4);
-  assert.equal(schema.length, 45);
+  assert.equal(schema.length, 46);
   for (const [mode,{name}] of schema.entries()) {
     const frames = run(words,{mode});
     let lit = false;
@@ -314,6 +360,6 @@ test('silent animation, indexed ranges, color changes and validation', () => {
   assert.throws(() => run(silence,{mode:25,changes:{Width:1000}}), e => e.status === 1);
   const range = run(silence,{mode:7,changes:{'Start LED':1,'End (exclusive)':2}});
   assert.deepEqual([...range.subarray(-1500,-1491)], [0,0,0,255,255,255,0,0,0]);
-  const custom = run(silence,{mode:44,silent:true});
-  assert.ok(custom.equals(run(silence,{mode:44,silent:true})));
+  const custom = run(silence,{mode:45,silent:true});
+  assert.ok(custom.equals(run(silence,{mode:45,silent:true})));
 });

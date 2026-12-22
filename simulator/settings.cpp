@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include "studio.h"
+#include "showOff.h"
 #include "audioLab.h"
 #include "reactorMix.h"
 #include "ledGroups.h"
@@ -54,6 +55,7 @@ struct Controls {
   void configure(int m) {
     look = SpatialRotation::defaultEffectLook(m);
     rotationSpeed = SpatialRotation::defaultModeRotationSpeed(m);
+    if (m == 44) return slider("Flash level", look.intensity, 0, 255);
     if (EffectModes::audioLab(m)) return reactor(m);
     const auto oneOf = [m](std::initializer_list<int> modes) {
       return std::find(modes.begin(), modes.end(), m) != modes.end();
@@ -152,7 +154,14 @@ void describeModes() {
     printf("%s{\"name\":\"%s\",\"audio\":%s,\"fields\":[", m ? "," : "", name,
            EffectModes::usesAudio(m) ? "true" : "false");
     Controls{true}.configure(m);
-    printf("]}");
+    printf("]");
+    if (m == 44) {
+      printf(",\"duration\":%u,\"chapters\":[", ShowOff::duration);
+      for (const auto& cue : ShowOff::score)
+        printf("%s[%u,\"%s\"]", cue.start ? "," : "", cue.start, cue.name);
+      printf("]");
+    }
+    printf("}");
   }
   puts("]");
 }
