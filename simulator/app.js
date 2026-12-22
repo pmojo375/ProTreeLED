@@ -19,8 +19,13 @@ const defaults = (mode = 25) => ({
   ...Object.fromEntries(modes[mode].fields.map(([k,,,v]) => [k,v]))
 });
 const settings = [defaults(), defaults(modes.length - 1)];
-const silentClip = () => ({name:'Effect preview', format:'Silent · 12-second loop', silent:true,
-                            words:new Int32Array(rate * 12), preview:1});
+function silentLength(pair) {
+  return Math.max(12, ...settings.slice(0, pair ? 2 : 1).map(s => modes[s.mode].duration || 0));
+}
+function silentClip(seconds = silentLength(compare)) {
+  return {name:'Effect preview', format:'Silent · ' + seconds + '-second loop', silent:true,
+          words:new Int32Array(rate * seconds), preview:seconds === 12 ? 1 : 0};
+}
 let track, map, runs = [], editing = 0, compare = false, busy = false;
 let position = 0, duration = 0, start = 0, end = 0, looping = false;
 let context, source, gain, origin, buffer, yaw = .32, rotating = false;
@@ -33,13 +38,25 @@ const error = message => {
 
 function dirty() {
   $('apply').disabled = busy || !track || runs.every((r,i) => JSON.stringify(r.settings) === JSON.stringify(settings[i]));
-  $('pending').hidden = $('apply').disabled || duration <= 40;
+  $('pending').hidden = $('apply').disabled || track?.silent || duration <= 40;
 }
 
 $('volume').before(...helpButton($('volume'), 'Playback volume',
   'Adjusts what you hear through your speakers. The detector and the rendered lights use the original audio level.'));
 
+let chapterButtons = [];
+function markChapter(t) {
+  if (!chapterButtons.length) return;
+  const active = chapterButtons.findLast(({time}) => time <= t);
+  for (const entry of chapterButtons) {
+    if (entry === active) {
+      if (!entry.button.hasAttribute('aria-current')) entry.button.setAttribute('aria-current', 'time');
+    } else entry.button.removeAttribute('aria-current');
+  }
+}
+
 function options() {
+  chapterButtons = [];
   const s = settings[editing], root = $('options');
   closeHelp();
   root.replaceChildren();
@@ -94,6 +111,13 @@ function options() {
     hint.textContent = 'Edit simulator/custom.cpp and save to rebuild this effect.';
     root.append(hint);
   }
+  if (modes[s.mode].chapters) {
+    const hint = document.createElement('p');
+    hint.textContent = track?.silent
+      ? 'A one-minute show with flashing effects. Jump to a scene or press Play to watch the whole loop.'
+      : 'The show runs on its own clock. Choose Silent loop for the full minute and scene shortcuts.';
+    root.append(hint);
+  }
   if (track?.silent && modes[s.mode].audio) {
     const hint = document.createElement('p');
     hint.textContent = 'Choose Demo track or Open audio to drive this effect with music.';
@@ -143,6 +167,28 @@ function options() {
     input.onchange = changed;
   }
   select('Render rate', 'fps', ['15 FPS','30 FPS','60 FPS'], [15,30,60]);
+  if (track?.silent && modes[s.mode].chapters) {
+    const chapters = document.createElement('div');
+    chapters.className = 'chapters';
+    for (const [time, name] of modes[s.mode].chapters) {
+      const button = document.createElement('button');
+      const stamp = document.createElement('span');
+      stamp.textContent = fmt(time).slice(0,-3);
+      button.append(stamp, ' ', name);
+      chapterButtons.push({button, time});
+      button.onclick = () => {
+        if (looping && (time < start || time >= end)) {
+          start = 0;
+          end = duration;
+          timeline();
+        }
+        seek(time);
+      };
+      chapters.append(button);
+    }
+    root.append(chapters);
+    markChapter(now());
+  }
   dirty();
 }
 
@@ -151,7 +197,7 @@ let pending;
 function changed() {
   dirty();
   clearTimeout(pending);
-  if (duration <= 40) pending = setTimeout(() => update(), 180);
+  if (track?.silent || duration <= 40) pending = setTimeout(() => update(), 180);
 }
 
 async function render(clip, geometry, s) {
@@ -178,6 +224,8 @@ async function update(nextTrack = track, nextMap = map, pair = compare, force = 
   if (busy || !nextTrack) return;
   busy = true;
   const resume = !!source && nextTrack === track;
+  if (nextTrack.silent && nextTrack.words.length !== silentLength(pair) * rate)
+    nextTrack = silentClip(silentLength(pair));
   pause();
   error('');
   $('busy').hidden = false;
@@ -546,6 +594,7 @@ function draw() {
     $('level').textContent = Math.round(v.getFloat32(j+8,true)) + ' / ' + Math.round(v.getFloat32(j+12,true));
     bars.forEach((bar,n) => bar.style.height = (r.bytes[j+16+n]*100/255) + '%');
   });
+  markChapter(t);
   $('time').textContent = fmt(t) + ' / ' + fmt(duration);
   const graph = wave.getContext('2d');
   graph.clearRect(0,0,wave.width,wave.height);

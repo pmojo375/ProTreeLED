@@ -326,13 +326,14 @@ void setupSpatialMap() {
         SpatialRotation::clampDegrees180(spatialPrefs.getShort("globalRot", 45)));
     savedGlobalMappingRotation = savedGlobal;
     globalMappingRotation.store(savedGlobal);
-    // Read the existing 33/35-entry blobs or the expanded table. Defaults
+    // Read the existing 33/35/43/44-entry blobs or the expanded table. Defaults
     // for newly introduced IDs remain intact. Never rewrite on boot.
     auto readPrefix = [&](const char* key, void* target, size_t entrySize) {
       const size_t bytes = spatialPrefs.getBytesLength(key);
       if (bytes != 33 * entrySize &&
           bytes != EffectModes::kLegacySpatialSettingsCount * entrySize &&
           bytes != 43 * entrySize &&
+          bytes != 44 * entrySize &&
           bytes != SpatialRotation::kNumModes * entrySize) return;
       spatialPrefs.getBytes(key, target, bytes);
     };

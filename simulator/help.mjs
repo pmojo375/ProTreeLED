@@ -110,7 +110,8 @@ const specific = {
   41: {Speed:'Speeds up the whole storm, including how fast each flash fades. Use Density for more frequent strikes alone.', Width:'Thickness of the lightning bolt.', 'Color 1':'Color of the lightning bolt.', 'Color 2':'Secondary flash around the bolt.', Density:'Higher values shorten the time between lightning strikes.', Turbulence:'How sharply the bolt zigzags.', Persistence:'How long the flash takes to fade after a strike.'},
   42: {Width:'Size of each floating blob.', Density:'Number of floating blobs. Increases from two to six in steps.'},
   43: {'Color 1':'Body of the liquid when Liquid style is Custom.', 'Color 2':'Surface and foam tint when Liquid style is Custom.'},
-  44: {Speed:'In the example, higher values spin the two strands faster. Your custom code reads this as ringSpeed.', Width:'The example widens both strands. Your custom code reads this as getEffectLook(customMode).width.'},
+  44: {'Flash level':'Brightness of the extra flashes on drum hits, fireworks and the finale. Zero leaves the moving patterns and twinkles running.'},
+  45: {Speed:'In the example, higher values spin the two strands faster. Your custom code reads this as ringSpeed.', Width:'The example widens both strands. Your custom code reads this as getEffectLook(customMode).width.'},
 };
 
 export function settingHelp(mode, key) {

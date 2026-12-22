@@ -1,6 +1,6 @@
 # ProTreeLED Effect Studio
 
-Preview all 44 tree modes or write a new C++ effect on your computer. The player runs the firmware's renderer on a virtual 500 LED tree. You can work in silence, use the demo or compare shows against one recording. The ESP32 can stay powered off.
+Preview all 45 tree modes or write a new C++ effect on your computer. The player runs the firmware's renderer on a virtual 500 LED tree. You can work in silence, use the demo or compare shows against one recording. The ESP32 can stay powered off.
 
 ## Start
 
@@ -21,9 +21,13 @@ Only the browser and the local Python process handle recordings. The server bind
 ## Try an effect
 
 1. Press **Play**. The player starts with Double Helix on a silent 12-second loop. The colored timeline shows the LEDs in wiring order, with high indices at the top. Click it to seek.
-2. Choose any effect from the menu. Scroll to see its controls. Short clips render automatically after you release a control. For tracks longer than 40 seconds use **Render changes** after making adjustments.
+2. Choose any effect from the menu. Scroll to see its controls. Silent previews and short clips render automatically after you release a control. For audio longer than 40 seconds use **Render changes** after making adjustments.
 3. Turn on **Compare A/B**. B starts with **Custom**. Drag either tree to rotate both. Each view has its own colors, settings and frame rate.
 4. For a scanned tree, save `/xyz-file` from your controller on your LAN. Choose **Load tree map** to use it in both views. The player validates the 500 LED T3D1 file. **Map view** defaults to **Placed** for a partial scan. It shows measured and estimated positions and hides missing or incomplete LEDs. Choose **Measured only** to hide estimates or **All** to put missing LEDs on a regular spiral. The footer gives the counts. Both previews use the same view. The renderer and LED timeline keep all 500 wire indices. Spatial modes that require coordinates leave missing pixels dark. Without a scan, the simulator supplies a spiral for spatial effects and preserves the audio renderer's built-in fallback.
+
+Select **44 · Show Off** in **Silent loop** for the full 60-second show. Use the scene buttons to jump to any cue. Both previews use the longer loop when comparing effects. **Flash level** controls the added bursts. At zero, moving colors and twinkles continue. On the tree, select **Show Off** and press **Apply**. Changing modes and returning restarts the show. The sequence runs independently of the microphone.
+
+The cue sheet in [showOff.h](../src/showOff.h) sets start times, crossfades and scene names for both the device and the simulator. Keep starts in increasing order, beginning at zero. The patterns in [showOff.cpp](../src/showOff.cpp) use seconds since each cue began. Edit either file and save to audition the change in the player.
 
 **Far-side brightness** below the tree controls how much light shows through from the back. Set it to 0% to hide rear LEDs, 15% for a faint glow or 100% for both sides. Drag to rotate. This updates both cameras immediately and leaves the LED output unchanged.
 
@@ -76,7 +80,7 @@ The Custom slot exists only on desktop. To ship an effect, move its logic into a
 
 ## What matches the tree
 
-The desktop executable calls the firmware's `renderEffect` for modes 0–43. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 1,024-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
+The desktop executable calls the firmware's `renderEffect` for modes 0–44. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 1,024-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
 
 The browser draws the RGB frames before hardware brightness and color correction. The player starts from firmware defaults and has no access to saved board preferences. It cannot reproduce ESP32 scheduling, Wi-Fi stalls, LED transmission time, room acoustics absent from the recording, or physical brightness. Browser audio and display latency can affect perceived timing. Use clock and cue timestamps for timing comparisons.
 
