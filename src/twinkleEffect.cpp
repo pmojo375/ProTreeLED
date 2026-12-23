@@ -76,7 +76,7 @@ void drawTwinkles( CRGBSet& L)
 
 CRGB computeOneTwinkle( uint32_t ms, uint8_t salt)
 {
-  uint16_t ticks = ms >> (8-twinkleSpeed);
+  uint16_t ticks = ms >> (8-Stage::parameter(Stage::P0,twinkleSpeed));
   uint8_t fastcycle8 = ticks;
   uint16_t slowcycle16 = (ticks >> 8) + salt;
   slowcycle16 += sin8( slowcycle16);
@@ -84,7 +84,7 @@ CRGB computeOneTwinkle( uint32_t ms, uint8_t salt)
   uint8_t slowcycle8 = (slowcycle16 & 0xFF) + (slowcycle16 >> 8);
   
   uint8_t bright = 0;
-  if( ((slowcycle8 & 0x0E)/2) < twinkleDensity) {
+  if( ((slowcycle8 & 0x0E)/2) < Stage::parameter(Stage::P1,twinkleDensity)) {
     bright = attackDecayWave8( fastcycle8);
   }
 

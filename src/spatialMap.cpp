@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include "spatialMap.h"
+#include "stage.h"
 #include "spatialCodec.h"
 #include "spatialRotation.h"
 #include "webSockets.h"
@@ -159,12 +160,14 @@ void refreshRenderMap() {
   if (!mapMutex) return;
   // Never stall an animation for a flash write or map upload.
   if (xSemaphoreTake(mapMutex, 0) != pdTRUE) return;
-  if (renderRevision != mapRevision || renderMapReady != mapReady.load()) {
+  const bool changed = renderRevision != mapRevision || renderMapReady != mapReady.load();
+  if (changed) {
     renderMapReady = mapReady.load();
     if (renderMapReady) memcpy(renderPoints, points, sizeof(renderPoints));
     renderRevision = mapRevision;
   }
   xSemaphoreGive(mapMutex);
+  if (changed) Stage::prepare(renderMapPoints());
 }
 
 // Only the LED task accesses the frame snapshot.
@@ -334,6 +337,7 @@ void setupSpatialMap() {
           bytes != EffectModes::kLegacySpatialSettingsCount * entrySize &&
           bytes != 43 * entrySize &&
           bytes != 44 * entrySize &&
+          bytes != 45 * entrySize &&
           bytes != SpatialRotation::kNumModes * entrySize) return;
       spatialPrefs.getBytes(key, target, bytes);
     };
@@ -360,6 +364,8 @@ void setupSpatialMap() {
   }
   LittleFS.remove(staging);
   mapReady = readMap(path, true);
+  if (mapReady) refreshRenderMap();
+  else Stage::prepare(nullptr);
   server.on("/xyz-command", HTTP_POST, command);
   server.on("/xyz-ack", HTTP_GET, [](AsyncWebServerRequest *r) {
     portENTER_CRITICAL(&scanLock);

@@ -1,3 +1,4 @@
+#include "stageSpace.h"
 #include "ledFunctions.h"
 #include "effectInternals.h"
 #include "spatialMap.h"
@@ -16,7 +17,7 @@ CRGBPalette16 gPal = HeatColors_p;
 void Fire2012WithPalette(uint32_t elapsedMs, bool entering) {
 // Array of temperature readings at each simulation cell
   static uint8_t heat[NUM_LEDS];
-  const EffectLook look = getEffectLook(6);
+  const EffectLook look = Stage::look(6);
   const float dir = effectDirection(6);
   gReverseDirection = dir < 0;
   static SpatialRotation::RotationTracker rot;
@@ -94,7 +95,7 @@ void Fire2012WithPalette(uint32_t elapsedMs, bool entering) {
         const uint8_t temperature = uint8_t(constrain(hot, 0.f, 1.f) * 255);
         CRGB flame = HeatColor(temperature);
         flame.nscale8(look.intensity);
-        CRGB bg = color1;
+        CRGB bg = CRGB(Stage::primary());
         bg.nscale8(look.background);
         leds[i] = bg + flame;
     }

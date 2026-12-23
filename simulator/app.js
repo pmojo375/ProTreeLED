@@ -18,9 +18,20 @@ const defaults = (mode = 25) => ({
   mode, palette:0, fps:30,
   ...Object.fromEntries(modes[mode].fields.map(([k,,,v]) => [k,v]))
 });
-const settings = [defaults(), defaults(modes.length - 1)];
+function readProgram() {
+  try {
+    const show = JSON.parse(localStorage.getItem('tree-preview-v1'));
+    if (Array.isArray(show?.steps) && show.steps.length > 0 && show.steps.length <= 20 &&
+        show.steps.every(s => Array.isArray(s) && s.length === 22 && s.every(Number.isInteger) &&
+          s[0] >= 0 && s[0] < 49 && s[1] >= 1 && s[1] <= 600)) return show;
+  } catch { /* A broken or unavailable browser store can use the built-in demo. */ }
+  return null;
+}
+const program = readProgram();
+const settings = [defaults(location.hash === '#director' ? 49 : 25), defaults(modes.length - 1)];
+if (program) modes[49].duration = Math.min(600,program.steps.reduce((t,s) => t+s[1],0));
 function silentLength(pair) {
-  return Math.max(12, ...settings.slice(0, pair ? 2 : 1).map(s => modes[s.mode].duration || 0));
+  return Math.max(12, ...settings.slice(0, pair ? 2 : 1).map(s => s.mode===46 ? s["Sequence (s)"]+8 : modes[s.mode].duration || 0));
 }
 function silentClip(seconds = silentLength(compare)) {
   return {name:'Effect preview', format:'Silent · ' + seconds + '-second loop', silent:true,
@@ -111,6 +122,11 @@ function options() {
     hint.textContent = 'Edit simulator/custom.cpp and save to rebuild this effect.';
     root.append(hint);
   }
+  if (s.mode === 49) {
+    const hint=document.createElement('p');
+    hint.textContent = (program ? 'Saved preview' : 'Christmas demonstration') + ' · Edit steps and overlays in Show Director. Preview is limited to ten minutes.';
+    root.append(hint);
+  }
   if (modes[s.mode].chapters) {
     const hint = document.createElement('p');
     hint.textContent = track?.silent
@@ -132,6 +148,30 @@ function options() {
   colors.className = 'colors';
   for (const [key,min,max,start] of fields) {
     if (key === 'Reactor Style') continue;
+    if (key === 'Overlays') {
+      const group = document.createElement('div');
+      group.className = 'overlay-choices';
+      group.setAttribute('role','group');
+      group.setAttribute('aria-label',key);
+      ['Gold sparkles','Snow','Shooting stars','Embers','Bubbles','Audio waves'].forEach((name,i) => {
+        const input = document.createElement('input'), label = document.createElement('label');
+        input.type = 'checkbox';
+        input.checked = Boolean(s[key] & (1 << i));
+        input.onchange = () => {
+          s[key] ^= 1 << i;
+          changed();
+        };
+        label.append(input, name);
+        group.append(label);
+      });
+      root.append(field(key,key,group,'Default off'));
+      continue;
+    }
+    if (key === 'Destination') {
+      const ids = Array.from({length:50},(_,i)=>i).filter(i=>i!==46);
+      select(key,key,ids.map(i=>modes[i].name),ids);
+      continue;
+    }
     if (key === 'Liquid style') {
       select(key,key,['Ocean','Champagne','Neon','Lava','Custom']);
       continue;
@@ -202,12 +242,15 @@ function changed() {
 
 async function render(clip, geometry, s) {
   const words = clip.words;
-  const flags = (geometry ? 1 : 0) | (clip.silent ? 2 : 0);
+  const show = s.mode === 49 && program;
+  const flags = (geometry ? 1 : 0) | (clip.silent ? 2 : 0) | (show ? 4 : 0);
+  const extra = show ? [new Uint8Array([show.steps.length,+show.loop,+show.shuffle]),
+      new Int32Array(show.steps.flat())] : [];
   const header = new Uint8Array([s.mode,s.palette,s.fps,flags]);
   const fields = modes[s.mode].fields;
   const controls = new DataView(new ArrayBuffer(fields.length * 4));
   fields.forEach(([key],i) => controls.setInt32(4*i,s[key],true));
-  const body = new Blob([header, controls, geometry?.data ?? new Uint8Array(), words],
+  const body = new Blob([header, controls, ...extra, geometry?.data ?? new Uint8Array(), words],
                         {type:'application/octet-stream'});
   const response = await fetch('/render', {method:'POST', body});
   if (!response.ok) throw Error(await response.text());

@@ -1,6 +1,6 @@
 # ProTreeLED Effect Studio
 
-Preview all 45 tree modes or write a new C++ effect on your computer. The player runs the firmware's renderer on a virtual 500 LED tree. You can work in silence, use the demo or compare shows against one recording. The ESP32 can stay powered off.
+Preview all 50 tree modes or write a new C++ effect on your computer. The player runs the firmware's renderer on a virtual 500 LED tree. You can work in silence, use the demo or compare shows against one recording. The ESP32 can stay powered off.
 
 ## Start
 
@@ -24,6 +24,10 @@ Only the browser and the local Python process handle recordings. The server bind
 2. Choose any effect from the menu. Scroll to see its controls. Silent previews and short clips render automatically after you release a control. For audio longer than 40 seconds use **Render changes** after making adjustments.
 3. Turn on **Compare A/B**. B starts with **Custom**. Drag either tree to rotate both. Each view has its own colors, settings and frame rate.
 4. For a scanned tree, save `/xyz-file` from your controller on your LAN. Choose **Load tree map** to use it in both views. The player validates the 500 LED T3D1 file. **Map view** defaults to **Placed** for a partial scan. It shows measured and estimated positions and hides missing or incomplete LEDs. Choose **Measured only** to hide estimates or **All** to put missing LEDs on a regular spiral. The footer gives the counts. Both previews use the same view. The renderer and LED timeline keep all 500 wire indices. Spatial modes that require coordinates leave missing pixels dark. Without a scan, the simulator supplies a spiral for spatial effects and preserves the audio renderer's built-in fallback.
+
+Open **Show Director** to build a sequence or preview the 2 minute 31 second Christmas demo. **Preview show** opens mode 49 with your sequence. Desktop Save and Load use browser storage. Export a JSON file to transfer the program to the tree. The preview is limited to ten minutes. See the [effects and installation guide](../docs/christmas-director.md).
+
+Select modes 45–48 for Snow Globe, Ignition, Magic Wand and Frozen Christmas. Lightning Storm stays at 41. Snow Globe and Wand use automatic movement in the simulator. Switch Auto demo off for a stationary input. For the audio overlay, choose a music track and enable Audio waves.
 
 Select **44 · Show Off** in **Silent loop** for the full 60-second show. Use the scene buttons to jump to any cue. Both previews use the longer loop when comparing effects. **Flash level** controls the added bursts. At zero, moving colors and twinkles continue. On the tree, select **Show Off** and press **Apply**. Changing modes and returning restarts the show. The sequence runs independently of the microphone.
 
@@ -80,7 +84,7 @@ The Custom slot exists only on desktop. To ship an effect, move its logic into a
 
 ## What matches the tree
 
-The desktop executable calls the firmware's `renderEffect` for modes 0–44. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 1,024-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
+The desktop executable uses the firmware’s `Stage::frame` and `renderEffect` for modes 0–49. The simulator uses the default wrap and group configurations. Liquid Slosh has a simulated tilt control in place of live motion readings. The silent loop skips microphone processing. For audio playback the host build uses `src/mic.cpp`, FastLED's audio processor, the firmware's auto gain, spectrum and tempo tracking, choreography, palettes and audio renderer. It simulates I2S input in 1,024-sample blocks on a virtual clock. Only completed blocks contribute to each frame. The last partial block is audible but never passed to the detectors.
 
 The browser draws the RGB frames before hardware brightness and color correction. The player starts from firmware defaults and has no access to saved board preferences. It cannot reproduce ESP32 scheduling, Wi-Fi stalls, LED transmission time, room acoustics absent from the recording, or physical brightness. Browser audio and display latency can affect perceived timing. Use clock and cue timestamps for timing comparisons.
 
@@ -89,7 +93,8 @@ The browser draws the RGB frames before hardware brightness and color correction
 With Node.js 20+ installed, run from the repository root
 
 ```sh
-make -C simulator -j4
+make -C simulator -j4 build/replay build/stage-test
+simulator/build/stage-test
 node --test simulator/replay.test.mjs
 ```
 

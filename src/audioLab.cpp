@@ -1,4 +1,5 @@
 #include "audioLab.h"
+#include "stage.h"
 #include "musicChoreography.h"
 #include "reactorMix.h"
 #include "effectInternals.h"
@@ -405,7 +406,7 @@ void renderSpectrumAurora(const AudioFrame& audio, float dt, float gain, float s
   params.bpmSync = bpmSync;
   params.colorJump = colorJump;
   params.influence = 0.85f;
-  params.decayControl = labDecay.load() * 0.01f;
+  params.decayControl = Stage::parameter(Stage::P2, labDecay.load()) * 0.01f;
   params.directMode = false;
   params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
   const ChoreographyFrame c = show.choreo.update(audio, dt, params);
@@ -500,9 +501,9 @@ static void renderAudioMix(int selected, const AudioFrame& audio, uint32_t elaps
                            bool entering, float gain) {
   const float dt = fminf(0.15f, elapsed * 0.001f);
   const bool reactor = selected == 36;
-  const float speed = (0.5f + labSpeed.load() * 0.02f) * (reactor ? 0.85f : 1.f);
+  const float speed = (0.5f + Stage::parameter(Stage::P1, labSpeed.load()) * 0.02f) * (reactor ? 0.85f : 1.f);
 
-  const int configuredStyle = reactor ? reactorMix[ReactorStyle].value.load() : StyleStageShow;
+  const int configuredStyle = reactor ? Stage::parameter(Stage::P3, reactorMix[ReactorStyle].value.load()) : StyleStageShow;
   const float contrast = reactorMix[ReactorContrast].value.load() * 0.01f;
   const float bpmSync = selected == 35 ? 0.25f : (reactorMix[ReactorBpmSync].value.load() * 0.01f);
   const float colorJump = reactorMix[ReactorColorJump].value.load() * 0.01f;
@@ -537,7 +538,7 @@ static void renderAudioMix(int selected, const AudioFrame& audio, uint32_t elaps
   params.bpmSync = bpmSync;
   params.colorJump = colorJump;
   params.influence = influence;
-  params.decayControl = labDecay.load() * 0.01f;
+  params.decayControl = Stage::parameter(Stage::P2, labDecay.load()) * 0.01f;
   params.directMode = (selected == 35);
   params.useSpectralRise = reactor;
   params.leadSeconds = reactorMix[ReactorShowLead].value.load() * 0.001f;
@@ -1068,7 +1069,7 @@ static void renderAudioMix(int selected, const AudioFrame& audio, uint32_t elaps
 void renderAudioLab(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
   // Below unity, fade the finished frame so even saturated accents and
   // idle lights obey the fader. Above unity retain the per-layer boost.
-  const int percent = labGain.load();
+  const int percent = Stage::parameter(Stage::P0, labGain.load());
   renderAudioMix(selected, audio, elapsed, entering, fmaxf(1.f, percent * 0.01f));
   if (percent < 100) {
     const uint8_t scale = uint8_t(255 * percent / 100);

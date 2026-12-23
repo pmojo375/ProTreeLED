@@ -1,3 +1,4 @@
+#include "stageSpace.h"
 #include "ledFunctions.h"
 #include "effectInternals.h"
 #include "spatialMap.h"
@@ -11,7 +12,7 @@ using EffectInternals::effectDirection;
 
 void colorWaves(bool increment_gHue, uint32_t elapsedMs) {
   static float hue = 0;
-  const EffectLook look = getEffectLook(1);
+  const EffectLook look = Stage::look(1);
   if (increment_gHue)
     hue = fmodf(hue + look.direction * motionFrames(elapsedMs), 256.f);
   fill_palette(leds, NUM_LEDS, uint8_t(int(floorf(hue))), 7, currentPalette,
@@ -19,7 +20,7 @@ void colorWaves(bool increment_gHue, uint32_t elapsedMs) {
 }
 
 void twinklingStars(CRGB color1, uint32_t elapsedMs) {
-  const EffectLook look = getEffectLook(2);
+  const EffectLook look = Stage::look(2);
   static float fadeDebt = 0;
   static float sparkDebt = 0;
   const float frames = motionFrames(elapsedMs);
@@ -40,7 +41,7 @@ void twinklingStars(CRGB color1, uint32_t elapsedMs) {
 
 void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs, bool entering) {
   static SpatialRotation::RotationTracker rot;
-  const EffectLook look = getEffectLook(3);
+  const EffectLook look = Stage::look(3);
   const float totalDeg = rot.advance(
       elapsedMs, float(getModeBaseRotation(3)),
       float(getModeRotationSpeed(3)) * effectDirection(3), entering);
@@ -64,7 +65,7 @@ void candyCane(CRGB color1, CRGB color2, uint32_t elapsedMs, bool entering) {
 }
 
 void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
-    const EffectLook look = getEffectLook(4);
+    const EffectLook look = Stage::look(4);
     const float dir = effectDirection(4);
     static SpatialRotation::RotationTracker rot;
     const float rotTurns = rot.advance(
@@ -123,7 +124,11 @@ void risingSparklesEffect(uint32_t elapsedMs, bool entering) {
 void auroraBorealis(uint32_t elapsedMs, bool entering) {
     static float timeOffset = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(9);
+    const EffectLook look = Stage::look(9);
+    const int auroraSpeed = Stage::parameter(Stage::P0, ::auroraSpeed);
+    const int auroraIntensity = Stage::parameter(Stage::P1, ::auroraIntensity);
+    const int auroraWaveCount = Stage::parameter(Stage::P2, ::auroraWaveCount);
+    const int auroraColorRange = Stage::parameter(Stage::P3, ::auroraColorRange);
     const float dir = effectDirection(9);
     const float totalDeg = rot.advance(
         elapsedMs, float(getModeBaseRotation(9)),
@@ -137,7 +142,7 @@ void auroraBorealis(uint32_t elapsedMs, bool entering) {
     
     // Base hue for Aurora (green-blue-purple range)
     // Typical Aurora colors: green (~96), cyan (~128), blue (~160), purple (~192)
-    uint8_t baseHue = rgb2hsv_approximate(color1).hue; // Start with green
+    uint8_t baseHue = rgb2hsv_approximate(CRGB(Stage::primary())).hue; // Start with green
     
     // Create multiple wave layers for depth
     for (int i = 0; i < NUM_LEDS; i++) {
@@ -191,12 +196,12 @@ void breathingEffect(uint32_t elapsedMs) {
     static uint32_t cycleMs = 0;
     static float tempo = 1;
     // Half-cycle from 5 s to 0.5 s; vary the next breath once per cycle.
-    uint32_t ramp = (5000 - 45 * breathingRate) * tempo;
-    uint32_t hold = breathHoldTime * 20;
+    uint32_t ramp = (5000 - 45 * Stage::parameter(Stage::P0, breathingRate)) * tempo;
+    uint32_t hold = Stage::parameter(Stage::P2, breathHoldTime) * 20;
     cycleMs += elapsedMs;
     if (cycleMs >= 2 * ramp + hold) {
         cycleMs %= 2 * ramp + hold;
-        tempo = 1 + (int(random8()) - 128) * breathingVariability / 25600.0f;
+        tempo = 1 + (int(random8()) - 128) * Stage::parameter(Stage::P1, breathingVariability) / 25600.0f;
     }
     float phase = cycleMs < ramp ? cycleMs / float(ramp) :
         (cycleMs < ramp + hold ? 1.0f : (2 * ramp + hold - cycleMs) / float(ramp));

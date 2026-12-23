@@ -10,6 +10,7 @@ LDFLAGS += -Wl,--gc-sections
 endif
 FASTLED := fl.audio+ fl.gfx+ fl.math+ fl.stl+ fl.log+ fl.system+ fl.task+ third_party+
 TREE := classicEffects effectRenderer fireEffect ledFunctions legacyAudioEffects liquidSlosh \
+        stage stageSpace stageSettings winter wand storm composite \
         ringEffects ringGeometry showOff spatialEffects spatialRenderer twinkleEffect volumetricEffects \
         palettes mic audioAnalysis audioLab musicChoreography runtimeSettings
 OBJECTS := $(addprefix build/,$(addsuffix .o,$(FASTLED) platforms $(TREE) settings custom replay))
@@ -34,3 +35,11 @@ build/replay.o build/custom.o build/settings.o: build/%.o: %.cpp Makefile | buil
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Ihost -I../src -c $< -o $@
 
 -include $(OBJECTS:.o=.d)
+
+build/stage.test.o: stage.test.cpp Makefile | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Ihost -I../src -c $< -o $@
+
+build/stage-test: $(filter-out build/replay.o,$(OBJECTS)) build/stage.test.o
+	$(CXX) $(LDFLAGS) $^ -o $@
+
+-include build/stage.test.d

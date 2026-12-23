@@ -1,6 +1,6 @@
 #pragma once
 namespace EffectModes {
-constexpr int kCount = 45;
+constexpr int kCount = 50;
 constexpr int kLegacySpatialSettingsCount = 35;
 constexpr bool valid(int id) { return id >= 0 && id < kCount; }
 constexpr bool spatial(int id) { return (id >= 25 && id <= 34) || (id >= 38 && id <= 43); }
@@ -61,6 +61,11 @@ constexpr Descriptor descriptors[] = {
   {"Lava Lamp", Mapping::Required, Fallback::Standard}, // 42
   {"Liquid Slosh", Mapping::Required, Fallback::Standard}, // 43
   {"Show Off", Mapping::Optional, Fallback::Standard}, // 44
+  {"Interactive Snow Globe", Mapping::Optional, Fallback::Standard}, // 45
+  {"Christmas Tree Ignition", Mapping::Optional, Fallback::Standard}, // 46
+  {"Interactive Magic Wand", Mapping::Optional, Fallback::Standard}, // 47
+  {"Frozen Christmas", Mapping::Optional, Fallback::Standard}, // 48
+  {"Show Director", Mapping::Optional, Fallback::Standard}, // 49
 };
 static_assert(sizeof(descriptors)/sizeof(descriptors[0]) == kCount, "Every effect needs metadata");
 }

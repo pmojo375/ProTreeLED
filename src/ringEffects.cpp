@@ -1,3 +1,4 @@
+#include "stageSpace.h"
 #include "ledFunctions.h"
 #include "ringCalibration.h"
 #include "effectInternals.h"
@@ -13,7 +14,7 @@ using EffectInternals::effectDirection;
 // Spiral Rings - rotating pattern that spirals up the tree
 void spiralRings(uint32_t elapsedMs, bool entering) {
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(10);
+    const EffectLook look = Stage::look(10);
     const float totalDeg = rot.advance(
         elapsedMs, float(getModeBaseRotation(10)),
         float(getModeRotationSpeed(10)) * effectDirection(10), entering);
@@ -61,7 +62,7 @@ void spiralRings(uint32_t elapsedMs, bool entering) {
 void expandingRings(uint32_t elapsedMs, bool entering) {
     static float pulseOffset = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(11);
+    const EffectLook look = Stage::look(11);
     const float dir = effectDirection(11);
     const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(11)),
         float(getModeRotationSpeed(11)) * dir, entering) / 360.0f;
@@ -99,7 +100,7 @@ void expandingRings(uint32_t elapsedMs, bool entering) {
 void chasingRings(uint32_t elapsedMs, bool entering) {
     static float chaseOffset = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(12);
+    const EffectLook look = Stage::look(12);
     const float dir = effectDirection(12);
     const float turns = rot.advance(elapsedMs, float(getModeBaseRotation(12)),
         float(getModeRotationSpeed(12)) * dir, entering) / 360.0f;
@@ -132,7 +133,7 @@ void chasingRings(uint32_t elapsedMs, bool entering) {
         }
         
         uint8_t ringBrightness = intensity * ringIntensity;
-        CRGB color = color1;
+        CRGB color = CRGB(Stage::primary());
         color.nscale8_video(ringBrightness);
         leds[i] = color;
     }
@@ -142,7 +143,7 @@ void chasingRings(uint32_t elapsedMs, bool entering) {
 void gradientRings(uint32_t elapsedMs, bool entering) {
     static float gradientOffset = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(13);
+    const EffectLook look = Stage::look(13);
     const float dir = effectDirection(13);
     const float rotTurns = rot.advance(
         elapsedMs, float(getModeBaseRotation(13)),
@@ -198,7 +199,7 @@ void twinklingRings(uint32_t elapsedMs, bool entering) {
         for (int r = 0; r < count; ++r) states[r] = EffectMotion::RingTwinkle{};
         previousCount = count;
     }
-    const EffectLook look = getEffectLook(14);
+    const EffectLook look = Stage::look(14);
     const float dt = fminf(elapsedMs * .001f, .2f);
     const float life = 2.f * 5.f / max(1, ringSpeed);
     const float fraction = .12f + .48f * look.density / 100.f;
@@ -230,7 +231,7 @@ void twinklingRings(uint32_t elapsedMs, bool entering) {
 void waveRings(uint32_t elapsedMs, bool entering) {
     static float waveOffset = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(15);
+    const EffectLook look = Stage::look(15);
     const float dir = effectDirection(15);
     const float rotTurns = rot.advance(
         elapsedMs, float(getModeBaseRotation(15)),
@@ -314,7 +315,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
     static float phases[14];
     static bool seeded = false;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(21);
+    const EffectLook look = Stage::look(21);
     const float dir = effectDirection(21);
     const float rotTurns = rot.advance(elapsedMs, float(getModeBaseRotation(21)),
         float(getModeRotationSpeed(21)) * dir, entering) / 360.0f;
@@ -322,7 +323,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
     const float turb = look.turbulence / 40.0f;
     const float reach = 0.065f * fmaxf(look.width / 16.0f, look.persistence / 45.0f);
     const int rings = getRingCount();
-    CRGB bg = color1;
+    CRGB bg = CRGB(Stage::primary());
     bg.nscale8(look.background);
     fill_solid(leds, NUM_LEDS, look.background ? bg : CRGB::Black);
     float mappedY[14], mappedAngle[14];
@@ -345,7 +346,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
             if (ring < 0 || ring >= rings) continue;
             int pixel = getFirstLEDInRing(ring) + int(angle * getLEDsInRing(ring));
             if (pixel < 0 || pixel >= NUM_LEDS) continue;
-            CRGB light = color1;
+            CRGB light = CRGB(Stage::primary());
             light.nscale8(uint8_t(ringIntensity * (1.0f - fabsf(height - ring))));
             leds[pixel] += light;
         }
@@ -360,7 +361,7 @@ void snowfallEffect(uint32_t elapsedMs, bool entering) {
             if (dy >= reach) continue;
             const float da = fabsf(remainderf(p.angle / 65536.0f - mappedAngle[flake], 1.0f));
             const float light = (1 - dy / reach) * Animation::linearPulse(da, angularWidth);
-            CRGB color = color1;
+            CRGB color = CRGB(Stage::primary());
             color.nscale8(uint8_t(ringIntensity * light));
             leds[i] += color;
         }
@@ -375,7 +376,7 @@ void bassRippleEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering
     static float baseline = 0;
     static bool armed = true;
     static uint32_t lastHit = 0;
-    const EffectLook look = getEffectLook(22);
+    const EffectLook look = Stage::look(22);
     const float dir = effectDirection(22);
     const float gain = look.audio / 50.0f;
     static SpatialRotation::RotationTracker rot;
@@ -465,7 +466,7 @@ void drawSideEffect(bool zipper, uint32_t elapsedMs, bool entering) {
   static float phase = 0;
   static SpatialRotation::RotationTracker rot;
   const int modeId = zipper ? 24 : 23;
-  const EffectLook look = getEffectLook(modeId);
+  const EffectLook look = Stage::look(modeId);
   const float dir = look.direction < 0 ? -1.0f : 1.0f;
   const float totalDeg = rot.advance(
       elapsedMs, float(getModeBaseRotation(modeId)),
@@ -484,10 +485,10 @@ void drawSideEffect(bool zipper, uint32_t elapsedMs, bool entering) {
     if (zipper) {
       float trail = fmodf(phase - h + n, span);
       float glow = fmaxf(0, 1 - trail / trailLen);
-      light = h % 2 ? color2 : color1;
+      light = h % 2 ? CRGB(Stage::secondary()) : CRGB(Stage::primary());
       light.nscale8(uint8_t(ringIntensity * glow * glow));
     } else {
-      light = blend(color1, color2, h % 2 ? 255 - swap : swap);
+      light = blend(CRGB(Stage::primary()), CRGB(Stage::secondary()), h % 2 ? 255 - swap : swap);
       light.nscale8(ringIntensity);
     }
     if (boundaries[h] > start) fill_solid(&leds[start], boundaries[h] - start, light);
@@ -506,10 +507,10 @@ void drawSideEffect(bool zipper, uint32_t elapsedMs, bool entering) {
       const int h = r * 2 + (rightSide ? 1 : 0);
       const float trail = fmodf(spatialPhase - h + spatialSpan, spatialSpan);
       const float glow = fmaxf(0, 1 - trail / trailLen);
-      light = rightSide ? color2 : color1;
+      light = rightSide ? CRGB(Stage::secondary()) : CRGB(Stage::primary());
       light.nscale8(uint8_t(ringIntensity * glow * glow));
     } else {
-      light = blend(color1, color2, rightSide ? 255 - swap : swap);
+      light = blend(CRGB(Stage::primary()), CRGB(Stage::secondary()), rightSide ? 255 - swap : swap);
       light.nscale8(ringIntensity);
     }
     leds[i] = light;
