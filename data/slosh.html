@@ -178,6 +178,19 @@
     const byId = id => document.getElementById(id);
     const wsStatus = byId('wsStatus');
     const modeBanner = byId('modeBanner');
+    const snow = location.hash === '#snow';
+    if (snow) {
+      document.title = 'Snow Globe · ProTreeLED';
+      const link = document.createElement('a');
+      link.href = '/director#live45';
+      link.textContent = 'Snow Globe settings →';
+      document.querySelector('.subtitle').replaceChildren(link);
+      modeBanner.querySelector('strong').textContent = 'Ready to shake the globe?';
+      modeBanner.querySelector('p').textContent = 'Switch to Snow Globe to control the snow.';
+      byId('activateModeBtn').textContent = 'Activate Snow Globe';
+      byId('styleChips').closest('section').hidden = true;
+      byId('shakeBtn').textContent = 'Shake snow';
+    }
     const sensorBadge = byId('sensorBadge');
     const sensorHelp = byId('sensorHelp');
     byId('originHint').textContent = location.origin;
@@ -432,7 +445,7 @@
       transmitMotion(true);
     });
     byId('activateModeBtn').addEventListener('click', () => {
-      sendJson({ type: 'Mode', value: '43' });
+      sendJson({ type: 'Mode', value: snow ? '45' : '43' });
     });
 
     // Style & physics sliders
@@ -633,14 +646,14 @@
       ctx.stroke();
 
       // Keep motion lease alive when phone sensors or touch are active
-      if (sensorsActive || pointerDown) transmitMotion(false);
+      if (sensorsActive || pointerDown || (snow && upsideDown)) transmitMotion(false);
       requestAnimationFrame(animate);
     }
 
     function applyStateValues(values) {
       if ('Mode' in values) {
         currentMode = Number(values.Mode);
-        modeBanner.hidden = currentMode === 43;
+        modeBanner.hidden = currentMode === (snow ? 45 : 43);
       }
       if ('Slosh Fill' in values) {
         fillPct = Number(values['Slosh Fill']);
@@ -679,7 +692,7 @@
         if (msg.type === 'State' && msg.values) applyStateValues(msg.values);
         else if (msg.type === 'Mode') {
           currentMode = Number(msg.value);
-          modeBanner.hidden = currentMode === 43;
+          modeBanner.hidden = currentMode === (snow ? 45 : 43);
         }
       };
       socket.onclose = () => {

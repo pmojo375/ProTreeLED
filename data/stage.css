@@ -1,0 +1,73 @@
+:root{color-scheme:dark;--bg:#0b1119;--card:#131c28;--line:#29394b;--ink:#edf3fc;--dim:#a0b2c8;--mint:#74edc5;--gold:#ffcc7e}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);background:#0e1620}
+.wrap{width:min(1120px,94%);margin:auto}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+header .row{min-height:68px;padding:12px 0;gap:18px}
+a{color:var(--mint);text-decoration:none}
+.brand{display:flex;align-items:center;font-size:18px;font-weight:750;color:white;letter-spacing:-.6px}
+.brand svg{margin-right:8px}
+.brand svg,.brand span,output{color:var(--mint)}
+nav{display:flex;gap:8px}
+nav a{color:var(--dim);padding:.45rem .75rem;border-radius:7px;font-weight:600}
+[aria-current]{background:#193a39;color:var(--mint);border-color:#40867a}
+small{margin-left:auto;color:var(--dim)}
+h1,h2{margin:0;letter-spacing:-.04em;margin-right:auto}
+h1{font-size:clamp(24px,3vw,32px);font-weight:660}
+h2{font-size:19px}
+.title,#wand,#workspace{margin-top:24px}
+.title h1{margin:0}
+#total{font:13px monospace;color:var(--gold);margin-right:auto}
+button,select,input[type=number]{background:#1c2938;color:var(--ink);border:1px solid #34485d;border-radius:8px;font:600 13px system-ui;cursor:pointer;padding:9px 12px;min-height:37px}
+button:hover,select:hover{border-color:var(--mint)}
+button:disabled{opacity:.4;cursor:default}
+.primary{color:#07251f;background:var(--mint);border-color:transparent}
+.panel{border:1px solid var(--line);border-radius:15px;background:var(--card);padding:20px;min-width:0}
+.transport{margin-top:16px}
+#ribbon{display:flex;gap:3px;margin-bottom:16px}
+#ribbon button{padding:0;border:0;overflow:hidden;min-width:0;height:38px;color:white;text-shadow:0 1px 5px black;border-radius:5px;opacity:.72}
+#ribbon button[aria-current]{opacity:1;outline:2px solid var(--mint);outline-offset:1px}
+#playhead{margin-left:auto;font:13px monospace}
+.columns{display:grid;grid-template-columns:minmax(310px, .86fr) 1.5fr;gap:18px;align-items:start;padding-bottom:40px}
+#message{display:block;margin:12px 0;white-space:pre-wrap}
+#message:empty{display:none}
+#steps{margin-top:14px;display:grid;gap:6px}
+#steps button{display:grid;grid-template-columns:30px 6px 1fr auto;gap:10px;align-items:center;text-align:left;padding:11px;font-size:14px}
+#steps i{height:29px;border-radius:5px}
+#steps span{font:13px monospace;color:var(--dim)}
+#steps button.playing span:first-child{color:var(--gold)}
+#steps button.playing span:first-child:before{content:'▸'}
+p,.note{font-size:13px;color:var(--dim);margin:12px 0 0}
+.group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 21px;margin-top:16px}
+label{font-size:13px;color:#c3d1e1}
+.group label{display:block}
+.group label.wide,.layers{grid-column:1/-1}
+.group output{float:right;font:13px monospace}
+select,input[type=color],input[type=range],input[type=number]{display:block;width:100%;margin:7px 0 0;accent-color:var(--mint)}
+input[type=range]{height:23px}
+input[type=color]{border:1px solid var(--line);border-radius:7px;background:#1d2c3a;height:34px;padding:3px}
+input[type=checkbox]{accent-color:var(--mint);vertical-align:middle;width:16px;height:16px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-size:14px;font-weight:650}
+.layers{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#actions,#startup{margin-top:20px}
+#startup button{margin-left:9px}
+#workspace.live{display:block;max-width:740px;margin:24px auto}
+#wand{max-width:540px;margin:18px auto}
+#pad{width:100%;height:min(61dvh,620px);display:block;margin:13px 0;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:22px;background:radial-gradient(ellipse at 50% 64%,#162a40,#080e17)}
+@media(max-width:760px){
+  .columns{grid-template-columns:1fr;gap:12px}
+  .panel{padding:14px}
+  #steps{max-height:216px;overflow:auto}
+  header .row{gap:8px}
+  nav{order:3;width:100%}
+  button{padding:9px;min-height:41px}
+  .group{gap:12px}
+  .title h1{width:100%}
+  #tools{gap:4px}
+  #tools button{font-size:12px}
+  .row{gap:6px}
+  #wand p{font-size:12px}
+}

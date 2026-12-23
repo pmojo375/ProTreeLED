@@ -19,6 +19,7 @@ Frame frame();
 Audio audio();
 void loadAudioSettings();
 void setMode(int value);
+void replaceMode(int expected, int value);
 void setFps(int value);
 void setFpsVariability(int value);
 void setBrightness(int value);

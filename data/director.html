@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1119">
+<title>Show Director · ProTreeLED</title>
+<link rel="stylesheet" href="/stage.css">
+<script type="module" src="/stage.mjs"></script>
+</head>
+<body>
+<header><div class="row wrap">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5"><path d="M3 25 16 4l13 21M9 26l7-12 7 12M16 24v5"/></svg>ProTree<span>LED</span></a>
+  <nav><a id="timelineLink" href="/director">Director</a><a id="liveLink" href="/director#live">Live effects</a><a id="wandLink" href="/wand">Wand</a></nav>
+  <small id="connection">Connecting…</small>
+</div></header>
+<main class="wrap">
+  <section id="wand" hidden>
+    <div class="row"><h1>Magic wand</h1><button class="primary" id="arm">Activate wand</button></div>
+    <p>Drag to paint, tap to ripple, hold and release to burst. Flick upward for fireworks. Bring two fingers together to collide.</p>
+    <canvas id="pad" aria-label="Touch the tree to move up to five lights"></canvas>
+    <div class="row"><button id="firework">Launch firework</button><button id="pulse">Send ripple</button><a href="/director#live47">Wand settings →</a></div>
+  </section>
+  <section id="sequence" hidden>
+    <div class="row title"><h1>Show Director</h1><span id="total"></span>
+      <button id="demo">Christmas demo</button><button id="load">Load</button><button id="save">Save</button>
+      <button id="download">Export</button><button id="upload">Import</button><input type="file" id="file" accept=".json" hidden>
+    </div>
+    <div class="panel transport">
+      <div id="ribbon" aria-label="Timeline"></div>
+      <div class="row">
+        <button class="primary" id="play">▶ Play on tree</button>
+        <button data-op="pause">Pause</button><button data-op="skip">Next</button><button data-op="restart">Restart</button><button data-op="stop">Stop</button>
+        <label><input id="loop" type="checkbox"> Loop</label><label><input id="shuffle" type="checkbox"> Shuffle</label>
+        <output id="playhead"></output>
+      </div>
+    </div>
+  </section>
+  <output id="message" role="status"></output>
+  <div class="columns" id="workspace" hidden>
+    <section class="panel" id="queue">
+      <div class="row"><h2>Sequence</h2><button id="add">＋ Add step</button></div>
+      <div id="steps"></div>
+      <p class="note" id="storage"></p>
+    </section>
+    <section class="panel" id="inspector">
+      <div class="row"><h2 id="heading">Step</h2><div class="row" id="tools">
+        <button id="up" aria-label="Move up">↑</button><button id="down" aria-label="Move down">↓</button>
+        <button id="duplicate">Duplicate</button><button id="remove">Remove</button>
+      </div></div>
+      <div id="fields"></div>
+      <div class="row" id="actions" hidden>
+        <button id="live" class="primary">Start effect</button>
+        <button id="apply">Apply settings</button>
+        <a id="interactive" hidden></a>
+      </div>
+      <div id="startup" hidden>
+        <label><input type="checkbox" id="boot"> Run ignition when the tree starts</label>
+        <button id="saveBoot">Save startup</button>
+      </div>
+    </section>
+  </div>
+</main>
+</body></html>

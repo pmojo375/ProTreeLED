@@ -58,6 +58,11 @@ Audio audio() {
   portEXIT_CRITICAL(&lock);
   return copy;
 }
+void replaceMode(int expected, int value) {
+  portENTER_CRITICAL(&lock);
+  if (frameSettings.mode == expected && EffectModes::valid(value)) frameSettings.mode = value;
+  portEXIT_CRITICAL(&lock);
+}
 void loadAudioSettings() {
 #ifndef TREE_SETTINGS_HOST_TEST
   Preferences prefs;

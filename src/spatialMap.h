@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "spatialEffects.h"
+#include "liquidSlosh.h"
 #include "spatialRotation.h"
 using EffectLook = SpatialRotation::EffectLook;
 void setupSpatialMap();
@@ -35,3 +36,4 @@ void updateSloshMotion(float gx, float gy, float gz, float ax, float ay, float a
 void triggerSloshImpulse(float ax, float ay, float az, float swirl);
 void setSloshConfig(int fill, int viscosity, int gain, int style);
 SloshConfig getSloshConfig();
+SloshInput readSnowMotion();

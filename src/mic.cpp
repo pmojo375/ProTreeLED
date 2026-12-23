@@ -1,4 +1,5 @@
 #include "mic.h"
+#include "stage.h"
 #include "audioRecorder.h"
 #include "effectModes.h"
 #include "ledFunctions.h"
@@ -207,7 +208,7 @@ void captureAudio() {
   const auto settings = RuntimeSettings::audio();
   const uint32_t chartStamp = lastChartPollMs.load();
   const bool chartOpen = chartStamp != 0 && uint32_t(millis() - chartStamp) < 2500;
-  const bool needEngine = EffectModes::usesAudio(selected) || autoBrightnessEnabled || chartOpen;
+  const bool needEngine = EffectModes::usesAudio(selected) || Stage::needsAudio() || autoBrightnessEnabled || chartOpen;
 
   const RawAudioStats rawStats = measureRawAudioStats(words, count);
   TempoSpectrumResult spec;

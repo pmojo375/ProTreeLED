@@ -1,3 +1,4 @@
+#include "stageSpace.h"
 #include "ledFunctions.h"
 #include "spatialMap.h"
 #include "spatialRotation.h"
@@ -20,13 +21,13 @@ float sampleCircular(const float* bands, float pos) {
 
 // A smooth, three-color VU meter with an antialiased leading edge and falling peak-hold cap.
 void audioAmplitudeEffect(const AudioFrame& audio) {
-    const EffectLook look = getEffectLook(18);
+    const EffectLook look = Stage::look(18);
     const float gain = look.audio / 50.0f;
     const float level = Animation::clamp01(audio.level * gain);
     const float peak = fmaxf(level, Animation::clamp01(audio.peakLevel * gain));
     const float bassPulse = 0.85f + 0.15f * Animation::clamp01(audio.bass * gain);
 
-    CRGB bg = color1;
+    CRGB bg = CRGB(Stage::primary());
     bg.nscale8(look.background);
 
     for (int i = 0; i < NUM_LEDS; ++i) {
@@ -39,7 +40,7 @@ void audioAmplitudeEffect(const AudioFrame& audio) {
             // Smooth antialiased edge avoids jumpy steps on sparse tree branches.
             const float fill = Animation::clamp01((level - y + 0.025f) / 0.05f);
             if (fill > 0.f) {
-                CRGB bar = blend(color1, color2, uint8_t(y * 255.f));
+                CRGB bar = blend(CRGB(Stage::primary()), CRGB(Stage::secondary()), uint8_t(y * 255.f));
                 const float crest = Animation::smoothPulse(y - level, 0.032f);
                 if (crest > 0.f) {
                     bar = blend(bar, color3, uint8_t(crest * 210.f));
@@ -65,13 +66,13 @@ void audioAmplitudeEffect(const AudioFrame& audio) {
 // Smooth 16-band radial FFT equalizer with angular interpolation and falling peak-hold caps.
 void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(19);
+    const EffectLook look = Stage::look(19);
     const float gain = look.audio / 50.0f;
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
         elapsedMs, float(getModeBaseRotation(19)),
         float(getModeRotationSpeed(19)) * effectDirection(19), entering));
 
-    CRGB bg = color1;
+    CRGB bg = CRGB(Stage::primary());
     bg.nscale8(look.background);
 
     for (int i = 0; i < NUM_LEDS; ++i) {
@@ -121,7 +122,7 @@ void fftEqualizerEffect(const AudioFrame& audio, uint32_t elapsedMs, bool enteri
 void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool entering) {
     static float hue = 0, phase = 0, beatFlash = 0;
     static SpatialRotation::RotationTracker rot;
-    const EffectLook look = getEffectLook(20);
+    const EffectLook look = Stage::look(20);
     const float gain = look.audio / 50.0f;
     const uint16_t angleOffset = SpatialRotation::angleOffset16(rot.advance(
         elapsedMs, float(getModeBaseRotation(20)),
@@ -145,7 +146,7 @@ void audioColorSpectrumEffect(const AudioFrame& audio, uint32_t elapsedMs, bool 
         Animation::clamp01((audio.mid * 0.75f + fmaxf(0.f, audio.vibeMid - 0.5f) * 0.35f) * gain),
         Animation::clamp01((audio.treble * 0.75f + fmaxf(0.f, audio.vibeTreble - 0.5f) * 0.35f) * gain),
     };
-    CRGB bg = color1;
+    CRGB bg = CRGB(Stage::primary());
     bg.nscale8(look.background);
 
     for (int i = 0; i < NUM_LEDS; ++i) {

@@ -1,4 +1,6 @@
 #include "frameMetrics.h"
+#include "stageWeb.h"
+#include "stage.h"
 #include "spatialMap.h"
 #include "audioLab.h"
 #include "audioRecorder.h"
@@ -255,12 +257,17 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
 
     String type = jsonDoc["type"];    // Get the type of message
 
+    if (type == "Stage") {
+      stageControl(jsonDoc,client);
+      return;
+    }
     // Lightweight telemetry poll handled entirely on async_tcp (zero cross-task WS races).
     if (type == "Poll") {
       if (client->queueIsFull()) return;
       const AudioFrame frame = latestTelemetry();
       JsonDocument doc;
       doc["type"] = "Audio Telemetry";
+      doc["mode"] = RuntimeSettings::frame().mode;
       doc["rms"] = lroundf(frame.rms);
       doc["bpm"] = lroundf(frame.bpm);
       doc["beat"] = frame.beatNumber;
@@ -398,7 +405,7 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
       labSpeed.store(constrain(value.toInt(),1L,100L));
     } else if (type == "Mode") {
       mode = constrain(value.toInt(), 0L, long(EffectModes::kCount - 1));
-      RuntimeSettings::setMode(mode);
+      Stage::activate(mode);
       sendMessageToClients("{\"type\":\"Mode\",\"value\":" + String(mode) + "}");
       sendMessageToClients("{\"type\":\"Effect Background Level\",\"value\":\"" + String(mode >= 0 && mode < SpatialRotation::kNumModes ? effectBackgroundLevels[mode] : 0) + "\"}");
       sendMessageToClients("{\"type\":\"Mode Base Rotation\",\"value\":\"" +
@@ -445,8 +452,18 @@ void onWebSocketControlEvent(AsyncWebSocket *server,
         effectBackgroundLevels[target] = constrain(value.toInt(), 0L, 255L);
     } else if (type == "Color 1") {
       color1 = hexToCRGB(value);
+      if (mode == Stage::Storm) {
+        auto step=Stage::configuration(Stage::Storm);
+        step[Stage::Primary]=(color1.r<<16)|(color1.g<<8)|color1.b;
+        Stage::configure(step);
+      }
     } else if (type == "Color 2") {
       color2 = hexToCRGB(value);
+      if (mode == Stage::Storm) {
+        auto step=Stage::configuration(Stage::Storm);
+        step[Stage::Secondary]=(color2.r<<16)|(color2.g<<8)|color2.b;
+        Stage::configure(step);
+      }
     } else if (type == "Color 3") {
       color3 = hexToCRGB(value);
     } else if (type == "Color 4") {
@@ -836,5 +853,6 @@ void setupWebSockets() {
 
   setupRingCalibration();
   setupSpatialMap();
+  setupStageWeb();
   server.begin();
 }

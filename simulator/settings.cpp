@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include "studio.h"
+#include "stage.h"
 #include "showOff.h"
 #include "audioLab.h"
 #include "reactorMix.h"
@@ -11,7 +12,7 @@ bool simulateMotion = true;
 
 namespace {
 EffectLook look;
-int baseRotation, rotationSpeed;
+int baseRotation, rotationSpeed, selected;
 
 // One list drives the browser controls and the native request decoder.
 // Request values are signed little-endian 32-bit integers in display order.
@@ -55,6 +56,20 @@ struct Controls {
   void configure(int m) {
     look = SpatialRotation::defaultEffectLook(m);
     rotationSpeed = SpatialRotation::defaultModeRotationSpeed(m);
+    if (m == Stage::Director) return;
+    if ((m >= Stage::Globe && m <= Stage::Frozen) || m == Stage::Storm) {
+      Stage::Step s=Stage::defaults(m);
+      for(int i=Stage::Primary;i<Stage::Count;i++) {
+        if(i==Stage::Brightness || i==Stage::Speed || i==Stage::Reveal || i==Stage::FadeMs) continue;
+        auto f=Stage::field(m,i);
+        if(!f.name) break;
+        if(m==Stage::Globe && i==Stage::P5) s[i]=1;
+        s[i]=value(i==Stage::Tint?"Layer tint":f.name,f.low,f.high,s[i]);
+      }
+      if(!Stage::valid(s)) valid=false;
+      if(!describe && valid) Stage::configure(s);
+      if (m != Stage::Storm) return;
+    }
     if (m == 44) return slider("Flash level", look.intensity, 0, 255);
     if (EffectModes::audioLab(m)) return reactor(m);
     const auto oneOf = [m](std::initializer_list<int> modes) {
@@ -66,9 +81,9 @@ struct Controls {
       color1 = CRGB(0, 235, 185);
       color2 = CRGB(255, 35, 105);
     }
-    if (oneOf({0,2,3,9,12,18,19,20,21,23,24}) || spatial || custom)
+    if (oneOf({0,2,3,9,12,18,19,20,21,23,24}) || (spatial && m!=Stage::Storm) || custom)
       color("Color 1", color1);
-    if (oneOf({0,3,18,23,24}) || spatial || custom)
+    if (oneOf({0,3,18,23,24}) || (spatial && m!=Stage::Storm) || custom)
       color("Color 2", color2);
     if (m == 0 || m == 18) color("Color 3", color3);
     if (m == 0) color("Color 4", color4);
@@ -155,6 +170,14 @@ void describeModes() {
            EffectModes::usesAudio(m) ? "true" : "false");
     Controls{true}.configure(m);
     printf("]");
+    if(m==Stage::Director) {
+      Stage::Show show;
+      Stage::christmas(show);
+      int duration=0;
+      for(int i=0;i<show.count;i++) duration+=show.steps[i][Stage::Seconds];
+      printf(",\"duration\":%d",duration);
+    }
+    if(m==Stage::Ignition || m==Stage::Frozen || m==Stage::Globe) printf(",\"duration\":30");
     if (m == 44) {
       printf(",\"duration\":%u,\"chapters\":[", ShowOff::duration);
       for (const auto& cue : ShowOff::score)
@@ -167,6 +190,7 @@ void describeModes() {
 }
 
 bool readSettings(int mode) {
+  selected=mode;
   Controls c{false};
   c.configure(mode);
   return c.valid;
@@ -174,9 +198,9 @@ bool readSettings(int mode) {
 
 // One mode per process. Start with uncalibrated wraps and the same five
 // ten-LED groups as the controller at boot.
-EffectLook getEffectLook(int) { return look; }
+EffectLook getEffectLook(int m) { return m==selected?look:SpatialRotation::defaultEffectLook(m); }
 int getModeBaseRotation(int) { return baseRotation; }
-int getModeRotationSpeed(int) { return rotationSpeed; }
+int getModeRotationSpeed(int m) { return m==selected?rotationSpeed:SpatialRotation::defaultModeRotationSpeed(m); }
 int copyMeasuredEnds(uint16_t*) { return 0; }
 int copySideEnds(uint16_t*) { return 0; }
 void copyGroups(LedGroup* snapshot) {

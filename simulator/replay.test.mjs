@@ -22,13 +22,15 @@ test('every native setting and preview control has help for its effect', () => {
   assert.match(settingHelp(27, 'Width'), /snowflake/);
 });
 
-function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}} = {}) {
+function run(words, {fps=30, mode=36, style=0, map, silent=false, changes={}, program} = {}) {
   const fields = schema[mode].fields;
   const values = Buffer.alloc(4 * fields.length);
   fields.forEach(([name,,,v],i) =>
     values.writeInt32LE(changes[name] ?? (name === 'Reactor Style' ? style : v), i * 4));
   const input = Buffer.concat([
-    Buffer.from([mode, 0, fps, +!!map | (silent ? 2 : 0)]), values,
+    Buffer.from([mode, 0, fps, +!!map | (silent ? 2 : 0) | (program ? 4 : 0)]), values,
+    ...(program ? [Buffer.from([program.steps.length,+program.loop,+program.shuffle]),
+      Buffer.from(Int32Array.from(program.steps.flat()).buffer)] : []),
     Buffer.from(map ?? []),
     Buffer.from(words.buffer, words.byteOffset, words.byteLength)
   ]);
@@ -340,7 +342,7 @@ test('Show Off follows mapped height and keeps a fallback for unplaced pixels', 
 
 test('all firmware renderers and the playground light the virtual tree', () => {
   const words = demo().words.subarray(0,rate * 4);
-  assert.equal(schema.length, 46);
+  assert.equal(schema.length, 51);
   for (const [mode,{name}] of schema.entries()) {
     const frames = run(words,{mode});
     let lit = false;
@@ -360,6 +362,86 @@ test('silent animation, indexed ranges, color changes and validation', () => {
   assert.throws(() => run(silence,{mode:25,changes:{Width:1000}}), e => e.status === 1);
   const range = run(silence,{mode:7,changes:{'Start LED':1,'End (exclusive)':2}});
   assert.deepEqual([...range.subarray(-1500,-1491)], [0,0,0,255,255,255,0,0,0]);
-  const custom = run(silence,{mode:45,silent:true});
-  assert.ok(custom.equals(run(silence,{mode:45,silent:true})));
+  const custom = run(silence,{mode:50,silent:true});
+  assert.ok(custom.equals(run(silence,{mode:50,silent:true})));
+});
+
+function preview(mode, seconds, options={}) {
+  const data = run(new Int32Array(seconds*rate), {mode,silent:true,...options});
+  return t => {
+    const start = prefix + Math.round(t*(options.fps || 30))*stride + 32;
+    return data.subarray(start,start+1500);
+  };
+}
+function countLights(frame, condition) {
+  let n=0;
+  for(let i=0;i<frame.length;i+=3) if(condition(frame[i],frame[i+1],frame[i+2])) n++;
+  return n;
+}
+test('Slosh samples the middle of a measured tree at half height', () => {
+  const points = Array.from({length:500}, () => ({x:null,y:null,z:null,status:'unmapped',c:0}));
+  [.22,.49,.84].forEach((y,i)=>points[i]={x:.21,y,z:.11,status:'mapped',c:1});
+  const frame=preview(43,1,{map:pack(points),changes:{'Simulate tilt':0}})(0);
+  assert.ok(frame[2]>0 && frame[5]>frame[2]);
+  assert.equal(frame.subarray(6).some(Boolean),false);
+});
+test('Ignition follows the score at 15 and 60 FPS and hands off to its destination', () => {
+  for(const fps of [15,60]) {
+    const f=preview(46,16,{fps,changes:{Destination:7}});
+    assert.ok(!f(1).some(Boolean));
+    assert.ok(f(2).subarray(0,300).some(Boolean) && !f(2).subarray(300).some(Boolean));
+    assert.ok(!f(5.8).subarray(0,900).some(Boolean) && f(5.8).subarray(1350).some(v=>v>200));
+    assert.ok(f(6.6).subarray(450,750).some(v=>v>190));
+    assert.equal(countLights(f(10),(r,g)=>r>80 || g>80),500);
+    assert.ok(f(15.6).every(v=>v===255));
+  }
+});
+test('Frozen Christmas spreads, shatters, restores and honors the hold time', () => {
+  const f=preview(48,15);
+  const blue=t=>countLights(f(t),(r,g,b)=>b>g && b>r);
+  assert.equal(blue(0),0);
+  assert.ok(blue(3)>10 && blue(3)<490);
+  assert.ok(blue(8)>450);
+  assert.ok(f(12).equals(f(0)));
+  const hold=preview(48,13,{changes:{'Frozen hold (s)':15}});
+  assert.ok(countLights(hold(12),(r,g,b)=>b>g && b>r)>450);
+});
+test('Storm has localized returns, optional rainfall and a quiet cloud layer', () => {
+  const f=preview(41,4), clouds=preview(41,4,{changes:{'Strike frequency':0,Rainfall:0}});
+  const bright=p=>countLights(p,(r,g,b)=>Math.min(r,g,b)>130);
+  const peaks=Array.from({length:120},(_,i)=>bright(f(i/30)));
+  assert.ok(Math.max(...peaks)<180);
+  assert.ok(peaks.filter((v,i)=>v>6 && !(peaks[i-1]>6)).length>=2);
+  assert.ok(!bright(clouds(.5)) && !clouds(1).equals(clouds(3)));
+  assert.ok(!f(1).equals(preview(41,2,{changes:{Rainfall:0}})(1)));
+});
+test('Independent layers obey opacity and leave untouched frames identical', () => {
+  const f=preview(47,2);
+  const layers=preview(47,2,{changes:{Overlays:31}});
+  const off=preview(47,2,{changes:{Overlays:31,'Overlay opacity':0}});
+  for(const t of [.2,.5,1,1.8]) {
+    assert.ok(f(t).equals(off(t)));
+    assert.ok(!f(t).equals(layers(t)));
+  }
+});
+test('Director accepts the shared program format, loops and rejects invalid steps', () => {
+  const {modes,demo}=JSON.parse(execFileSync(exe,['--stage']));
+  assert.equal(modes.length,49);
+  assert.equal(demo.reduce((total,s)=>total+s[1],0),schema[49].duration);
+  const steps=[0xff0000,0x0000ff].map(color=>{
+    const s=Array(22).fill(0);
+    modes[7][1].forEach((field,i)=>s[i]=field[3]);
+    s[1]=1; s[2]=color; s[6]=0;
+    return s;
+  });
+  const program={steps,loop:true,shuffle:false};
+  const f=preview(49,3,{program});
+  assert.deepEqual([...f(0).slice(0,3)],[255,0,0]);
+  assert.deepEqual([...f(1).slice(0,3)],[0,0,255]);
+  assert.ok(f(2).equals(f(0)));
+  for(const [key,value] of [[0,49],[1,0],[6,7],[8,64],[15,501]]) {
+    const bad=steps[0].slice();
+    bad[key]=value;
+    assert.throws(()=>preview(49,1,{program:{...program,steps:[bad]}}), e=>e.status===1);
+  }
 });

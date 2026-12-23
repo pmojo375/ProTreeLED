@@ -6,6 +6,7 @@
 #include "mic.h"
 #include "audioLab.h"
 #include "studio.h"
+#include "stage.h"
 #include "spatialCodec.h"
 #include "fl/stl/chrono.h"
 
@@ -71,7 +72,10 @@ void render(int mode, unsigned elapsed, bool first) {
       const float tilt = .48f * sinf(2.2f * t);
       updateSloshMotion(sinf(tilt), -cosf(tilt), 0, 0, 0, 0, 0);
     }
-    renderEffect(mode, a, elapsed, first);
+    static int last=-1;
+    int selected=RuntimeSettings::frame().mode;
+    Stage::frame(selected,a,elapsed,first || last!=selected);
+    last=selected;
   }
   Telemetry t{};
   t.bpm100 = uint16_t(lroundf(a.bpm * 100));
@@ -93,16 +97,30 @@ int main(int argc, char** argv) {
     describeModes();
     return 0;
   }
+  if(argc==2 && !strcmp(argv[1],"--stage")) {
+    Stage::describe([](const char* s,void*) { fputs(s,stdout); },nullptr);
+    return 0;
+  }
   // Mode, palette, FPS and flags, followed by this mode's controls,
   // optional T3D1 map and signed 32-bit I2S slots.
   const int mode = getchar(), palette = getchar(), fps = getchar(), flags = getchar();
   if ((!EffectModes::valid(mode) && mode != customMode) || palette < 0 || palette > 15 ||
-      (fps != 15 && fps != 30 && fps != 60) || flags < 0 || flags > 3) return 1;
+      (fps != 15 && fps != 30 && fps != 60) || flags < 0 || flags > 7) return 1;
   if (!readSettings(mode)) return 1;
+  if(flags&4) {
+    if(mode!=Stage::Director) return 1;
+    Stage::Show program{};
+    program.count=getchar(); program.loop=getchar(); program.shuffle=getchar();
+    if(program.count>Stage::Capacity ||
+       fread(program.steps,sizeof(Stage::Step),program.count,stdin)!=program.count ||
+       !Stage::valid(program)) return 1;
+    Stage::load(program);
+  }
   const bool mapped = flags & 1, silent = flags & 2;
   MapReader reader;
   if (mapped && !SpatialCodec::decode(reader, NUM_LEDS, points)) return 2;
   writePositions(!mapped && !EffectModes::audioLab(mode));
+  Stage::prepare(renderMapPoints());
   if (EffectModes::needsRingMap(mode)) prepareRingMap();
   RuntimeSettings::setMode(mode == customMode ? 36 : mode);
   RuntimeSettings::setFps(fps);

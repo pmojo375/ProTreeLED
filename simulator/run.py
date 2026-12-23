@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent
 REPLAY = ROOT / "build/replay"
 MAX_BYTES = 600 * 32000 * 4 + 8192
 ASSETS = {
+    "/director": ("../data/director.html", "text/html"),
+    "/stage.mjs": ("../data/stage.mjs", "text/javascript"),
+    "/stage.css": ("../data/stage.css", "text/css"),
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/data/spatial-core.mjs": ("../data/spatial-core.mjs", "text/javascript"),
@@ -84,6 +87,9 @@ class Player(BaseHTTPRequestHandler):
             self.send_error(403)
         elif self.path == "/build":
             self.reply(json.dumps(self.server.status).encode(), "application/json")
+        elif self.path == "/show-schema":
+            schema = subprocess.check_output([REPLAY, "--stage"], timeout=10)
+            self.reply(b'{"desktop":true,' + schema[1:], "application/json")
         elif self.path == "/controls":
             self.reply(self.server.controls, "application/json")
         elif self.path in ASSETS:

@@ -1,6 +1,7 @@
 #include "ledFunctions.h"
 #include "audioLab.h"
 #include "showOff.h"
+#include "stageSpace.h"
 #include "spatialMap.h"
 #include "ringCalibration.h"
 #include "ledGroups.h"
@@ -15,8 +16,8 @@ struct RenderFrame {
 using RenderFn = void (*)(const RenderFrame&);
 
 void renderGlitter(const RenderFrame& frame) {
-    const EffectLook look = getEffectLook(0);
-    CRGB sparkA = color2, sparkB = color3, sparkC = color4, bg = color1;
+    const EffectLook look = Stage::look(0);
+    CRGB sparkA = CRGB(Stage::secondary()), sparkB = color3, sparkC = color4, bg = CRGB(Stage::primary());
     sparkA.nscale8(look.intensity);
     sparkB.nscale8(look.intensity);
     sparkC.nscale8(look.intensity);
@@ -36,11 +37,11 @@ void renderColorWaves(const RenderFrame& frame) {
 }
 
 void renderStars(const RenderFrame& frame) {
-    twinklingStars(color1, frame.elapsed);
+    twinklingStars(CRGB(Stage::primary()), frame.elapsed);
 }
 
 void renderCandyCane(const RenderFrame& frame) {
-    candyCane(color1, color2, frame.elapsed, frame.entering);
+    candyCane(CRGB(Stage::primary()), CRGB(Stage::secondary()), frame.elapsed, frame.entering);
 }
 
 void renderRisingSparkles(const RenderFrame& frame) {
@@ -69,11 +70,11 @@ void renderRange(const RenderFrame& frame) {
     fill_solid(leds, NUM_LEDS, CRGB::Black);
 
     // Bounds check to prevent array overflow
-    const int safeStart = constrain(startRange, 0, NUM_LEDS);
-    const int safeEnd = constrain(endRange, 0, NUM_LEDS);
+    const int safeStart = constrain(Stage::parameter(Stage::P0,startRange), 0, NUM_LEDS);
+    const int safeEnd = constrain(Stage::parameter(Stage::P1,endRange), 0, NUM_LEDS);
 
     for (int i = safeStart; i < safeEnd; i++) {
-      leds[i] = CRGB::White;
+      leds[i] = Stage::directing ? CRGB(Stage::primary()) : CRGB::White;
     }
 }
 
@@ -164,7 +165,11 @@ void renderShowOff(const RenderFrame& frame) {
   static uint32_t positionMs = 0;
   constexpr uint32_t period = ShowOff::duration * 1000;
   positionMs = frame.entering ? 0 : (positionMs + frame.elapsed % period) % period;
-  ShowOff::render(positionMs, getEffectLook(frame.selected).intensity);
+  ShowOff::render(positionMs, Stage::look(frame.selected).intensity);
+}
+
+void renderStage(const RenderFrame& frame) {
+  Stage::renderScene(frame.selected, frame.elapsed, frame.entering);
 }
 
 constexpr RenderFn renderers[] = {
@@ -209,17 +214,23 @@ constexpr RenderFn renderers[] = {
   renderMapped, // 38 Orbital Energy
   renderMapped, // 39 Liquid Fill
   renderMapped, // 40 Gravity Well
-  renderMapped, // 41 Lightning Storm
+  renderStage, // 41 Lightning Storm
   renderMapped, // 42 Lava Lamp
   renderMapped, // 43 Liquid Slosh
   renderShowOff, // 44 Show Off
+  renderStage, // 45 Interactive Snow Globe
+  renderStage, // 46 Christmas Tree Ignition
+  renderStage, // 47 Interactive Magic Wand
+  renderStage, // 48 Frozen Christmas
+  nullptr, // 49 Director resolves to an existing renderer in Stage::frame
+
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,
               "Every effect must have a renderer");
 } // namespace
 
 void renderEffect(int selected, const AudioFrame& audio, uint32_t elapsed, bool entering) {
-  if (!EffectModes::valid(selected)) return;
+  if (!EffectModes::valid(selected) || !renderers[selected]) return;
   renderers[selected]({selected, audio, elapsed, entering});
   // Stateless effects can safely receive a background without feeding it
   // into the next frame's particle/trail state.

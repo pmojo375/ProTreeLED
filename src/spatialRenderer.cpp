@@ -1,3 +1,4 @@
+#include "stageSpace.h"
 #include "ledFunctions.h"
 #include "spatialMap.h"
 #include "volumetricEffects.h"
@@ -67,6 +68,18 @@ SloshConfig getSloshConfig() {
   return cfg;
 }
 
+SloshInput readSnowMotion() {
+  portENTER_CRITICAL(&sloshLock);
+  const SloshShared s = sloshShared;
+  sloshShared.impAx = sloshShared.impAy = sloshShared.impAz = sloshShared.impSwirl = 0.f;
+  sloshShared.hasImpulse = false;
+  portEXIT_CRITICAL(&sloshLock);
+  const bool live = s.lastMotionMs && uint32_t(millis()-s.lastMotionMs) < 1200;
+  return {live?s.gx:0.f, live?s.gy:-1.f, live?s.gz:0.f,
+          (live?s.ax:0.f)+s.impAx, (live?s.ay:0.f)+s.impAy, (live?s.az:0.f)+s.impAz,
+          (live?s.yawRate:0.f)+s.impSwirl, 0,0,0,0,live||s.hasImpulse};
+}
+
 int rotatingSegmentCount = 4;
 void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   const SpatialPoint* renderPoints = renderMapPoints();
@@ -75,14 +88,12 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
   static LiquidSlosh slosh;
   static SpatialRotation::RotationTracker volumeRotation;
   static int lastVolumeMode = -1;
-  static uint32_t lastSloshMs = 0;
+
 
   if (selected == 43) {
     lastVolumeMode = -1;
     const uint32_t now = millis();
-    const float dt = lastSloshMs ? fminf(0.08f, fmaxf(0.004f, float(uint32_t(now - lastSloshMs)) * 0.001f))
-                                 : 0.033f;
-    lastSloshMs = now ? now : 1;
+    const float dt = fminf(0.08f, elapsed * .001f);
 
     SloshShared snap;
     portENTER_CRITICAL(&sloshLock);
@@ -94,6 +105,10 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     sloshShared.hasImpulse = false;
     portEXIT_CRITICAL(&sloshLock);
 
+    if (Stage::directing) {
+      const auto& s=*Stage::directing;
+      snap.fill=s[Stage::P0]; snap.viscosity=s[Stage::P1]; snap.gain=s[Stage::P2]; snap.style=s[Stage::P3];
+    }
     if (snap.hasImpulse) {
       slosh.triggerImpulse(snap.impAx, snap.impAy, snap.impAz, snap.impSwirl);
     }
@@ -135,9 +150,9 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
         foamColor = CRGB(255, 228, 110);
         break;
       case 4:  // Custom Colors
-        deepColor = color1;
-        surfColor = color2;
-        foamColor = blend(color2, CRGB::White, 180);
+        deepColor = CRGB(Stage::primary());
+        surfColor = CRGB(Stage::secondary());
+        foamColor = blend(CRGB(Stage::secondary()), CRGB::White, 180);
         break;
       default:  // 0: Ocean Water
         deepColor = CRGB(0, 56, 178);
@@ -146,7 +161,7 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
         break;
     }
 
-    const EffectLook look = getEffectLook(selected);
+    const EffectLook look = Stage::look(selected);
     const float baseRad = float(getModeBaseRotation(selected)) * SpatialRotation::kDegToRad;
     const float rc = cosf(baseRad), rs = sinf(baseRad);
     CRGB background = effectBackgroundColor;
@@ -159,7 +174,7 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
       }
       const float rx = renderPoints[i].x * rc - renderPoints[i].z * rs;
       const float rz = renderPoints[i].x * rs + renderPoints[i].z * rc;
-      const SloshSample s = slosh.sample(rx, renderPoints[i].y, rz);
+      const SloshSample s = slosh.sample(rx * .0001f, renderPoints[i].height(), rz * .0001f);
       CRGB pixel = deepColor;
       pixel.nscale8(s.body);
       if (s.surface) {
@@ -182,10 +197,10 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
     }
     return;
   }
-  lastSloshMs = 0;
+
 
   const bool newEffect = EffectModes::volumetric(selected);
-  const EffectLook look = getEffectLook(selected);
+  const EffectLook look = Stage::look(selected);
   const float direction = look.direction < 0 ? -1.f : 1.f;
   const float audioGain = look.audio / 50.f;
   const float bassEnergy = fminf(1.5f,
@@ -208,13 +223,13 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
                     float(getModeRotationSpeed(selected)), direction,
                     look.turbulence / 40.f, fmaxf(.05f, look.width / 16.f),
                     fmaxf(.05f, look.persistence / 45.f),
-                    fmaxf(.05f, look.density / 100.f), rotatingSegmentCount, beatHit);
+                    fmaxf(.05f, look.density / 100.f), (Stage::directing && selected==33)?2*(*Stage::directing)[Stage::P0]:rotatingSegmentCount, beatHit);
   }
   if (!renderPoints) {
     fill_solid(leds, NUM_LEDS, CRGB::Black);
     return;
   }
-  CRGB wash = color1;
+  CRGB wash = CRGB(Stage::primary());
   wash.nscale8(look.background);
   CRGB background = effectBackgroundColor;
   background.nscale8(selected == 33 ? 0 : effectBackgroundLevels[selected]);
@@ -224,8 +239,8 @@ void renderSpatial(int selected, const AudioFrame &audio, uint32_t elapsed) {
       continue;
     }
     const auto levels = newEffect ? volume.sample(renderPoints[i]) : effects.sample(renderPoints[i]);
-    CRGB primary = color1,
-         secondary = color2;
+    CRGB primary = CRGB(Stage::primary()),
+         secondary = CRGB(Stage::secondary());
     primary.nscale8(levels.first);
     secondary.nscale8(levels.second);
     primary.nscale8(look.intensity);
