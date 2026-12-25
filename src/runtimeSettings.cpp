@@ -1,6 +1,8 @@
 #include "runtimeSettings.h"
 #include "effectModes.h"
-#ifdef TREE_SETTINGS_HOST_TEST
+#if defined(TREE_SETTINGS_HOST_TEST) && defined(__wasi__)
+#include <Arduino.h>  // Single-threaded simulator host provides no-op critical sections.
+#elif defined(TREE_SETTINGS_HOST_TEST)
 #include <mutex>
 using portMUX_TYPE = std::mutex;
 #define portMUX_INITIALIZER_UNLOCKED {}

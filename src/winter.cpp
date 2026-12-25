@@ -222,6 +222,71 @@ struct Frost {
 };
 Frost frost;
 
+// The integral of a travelling wind field gives each flake a continuous
+// trajectory. Sample that same trajectory in the past for short, curved tails.
+void blizzard(const Step& s, float t) {
+  const CRGB snow{uint32_t(s[Primary])}, sky{uint32_t(s[Secondary])};
+  const float wind = s[P1] * .01f, surge = s[P2] * .01f;
+  const float clock = t * s[P3] * .01f;
+  const float storm = ease(.45f + .45f * sinf(.84f*t) + .24f * sinf(1.49f*t + 1));
+  const float gust = storm * surge;
+  const float drift = wind * (.135f*t - surge*(.173f*cosf(.84f*t) + .054f*cosf(1.49f*t+1)));
+  const float sweep = wind * (.135f + surge*(.145f*sinf(.84f*t) + .08f*sinf(1.49f*t+1)));
+  const float mist = s[P5] * .01f;
+  const CRGB veil = mix(sky, snow, .36f);
+
+  // A low sheet of blue spindrift and a softer curtain travelling up the slope.
+  for (int j=0; j<placed; ++j) {
+    const int i=indices[j];
+    float h=points[i].p.y;
+    float a=points[i].angle-drift;
+    float ridge = .035f + .065f*wave(a+.23f*h);
+    float bank = smoothPulse(h-ridge, .115f+.06f*gust);
+    float ribbon = stripe(a+.63f*h+.09f*wave(.093f*t+h),.245f);
+    float shade = (.14f+.12f*wave(a-h-.056f*t)+.45f*bank+.52f*ribbon*(.35f+gust));
+    leds[i] = dim(sky, mist*shade);
+    leds[i] += dim(veil, mist*bank*(.16f+.53f*gust)*ribbon);
+  }
+
+  const int count = s[P0];
+  const float tail = s[P7]*.01f;
+  for (int i=0; i<count; ++i) {
+    float size=hash(i,93), phase=hash(i,87), seed=hash(i,11);
+    // Small distant crystals linger. Larger clusters tumble through the front.
+    float fall=.153f+.26f*size+.09f*phase;
+    float cycle=clock*fall+hash(i,20);
+    float u=fract(cycle);
+    float h=1.09f-1.18f*u;
+    float flutter=t*(2.6f+1.7f*phase)+tau*seed;
+    float twist=.55f+.65f*phase;
+    float a=seed+floorf(cycle)*.381966f + drift*twist + .036f*sinf(flutter)
+            + wind*.16f*sinf(3*u+tau*phase);
+    float lift=.026f*sinf(flutter*.73f)+.046f*gust*sinf(flutter+phase);
+    h+=lift;
+    float fade=ease(u*11.f)*ease((1-u)*11.f);
+    // As the shell narrows a fixed footprint would bleach adjacent turns
+    // of the LED spiral. Keep the tip granular even during a gust.
+    float taper=ease((h-.42f)/.62f);
+    float width=(.061f+.035f*size)*(.55f+.009f*s[P4])*(1-.52f*taper);
+    float shimmer=stripe(phase+t*(.58f+.26f*seed),.10f);
+    float light=(.31f+.72f*size+.21f*gust)*fade*(1-.23f*taper);
+    CRGB c=mix(veil,snow,.18f+.82f*size);
+    Vec head=shell(h,a);
+    glow(head,width,c,light);
+    if (shimmer>0 && s[P6])
+      glow(head,width*1.26f,CRGB::White,light*shimmer*s[P6]*.026f);
+    if (tail>0 && size>.32f) {
+      const float da=sweep*twist + .036f*(2.6f+1.7f*phase)*cosf(flutter)
+                     + wind*.48f*fall*s[P3]*.01f*cosf(3*u+tau*phase);
+      for (int k=1; k<=2; ++k) {
+        float lag=k*tail*(.066f+.041f*gust);
+        glow(shell(h+lag*1.18f*fall*s[P3]*.01f,a-lag*da),width*.86f,c,
+             light*tail*(k==1?.54f:.21f));
+      }
+    }
+  }
+}
+
 void ignite(const Step& s, float age) {
   const float t = 14.f * age / s[P0];
   const float rise = clamp01((t - 3.f) * .5f);
@@ -259,6 +324,8 @@ void ignite(const Step& s, float age) {
 }
 } // namespace
 void winter(const Step& s, float t, float dt, bool entering) {
+  if (s[ModeId] == Blizzard)
+    blizzard(s, t);
   if (s[ModeId] == Frozen)
     frost.update(s, dt, entering);
   if (s[ModeId] == Globe) {

@@ -4,7 +4,7 @@
 
 namespace Stage {
 namespace {
-constexpr Field common[] = {{"Effect", 0, Director - 1, 0},
+constexpr Field common[] = {{"Effect", 0, EffectModes::kCount - 1, 0},
                             {"Duration (s)", 1, 600, 12},
                             {"Color 1", 0, 0xffffff, 0xe91631},
                             {"Color 2", 0, 0xffffff, 0x00a34e},
@@ -22,7 +22,7 @@ constexpr Field globe[] = {{"Snow density", 1, 100, 76}, {"Gravity", 10, 200, 95
                            {"Drag", 0, 100, 46},         {"Sensitivity", 0, 200, 100},
                            {"Accumulation", 0, 100, 76}, {"Auto demo", 0, 1, 0}};
 constexpr Field ignition[] = {{"Sequence (s)", 4, 60, 14},
-                              {"Destination", 0, Director, 44},
+                              {"Destination", 0, EffectModes::kCount - 1, 44},
                               {"Intensity", 0, 100, 95},
                               {"Ember color", 0, 0xffffff, 0xff930e}};
 constexpr Field wand[] = {{"Orb size", 10, 150, 70},           {"Trail persistence", 0, 100, 62},
@@ -36,6 +36,10 @@ constexpr Field frozen[] = {{"Spread speed", 10, 200, 90},
                             {"Shatter intensity", 0, 100, 85},
                             {"Ice color", 0, 0xffffff, 0x1052ff},
                             {"Crystal color", 0, 0xffffff, 0x33e8ff}};
+constexpr Field blizzard[] = {{"Flake density", 0, 100, 68}, {"Wind", -100, 100, 76},
+                              {"Gusts", 0, 100, 85}, {"Fall speed", 15, 180, 94},
+                              {"Flake size", 10, 100, 58}, {"Sky glow", 0, 100, 49},
+                              {"Ice glints", 0, 100, 68}, {"Snow trails", 0, 100, 67}};
 constexpr Field storm[] = {{"Storm intensity", 0, 100, 90},  {"Strike frequency", 0, 100, 65},
                            {"Branching", 0, 100, 72},        {"Bolt width", 5, 100, 44},
                            {"Cloud brightness", 0, 100, 47}, {"Rainfall", 0, 100, 45},
@@ -75,7 +79,9 @@ Field field(int m, int key) {
       f.initial = 14;
     if (key == Primary || key == Secondary) {
       bool first = key == Primary;
-      if (m == Wand)
+      if (m == Blizzard)
+        f.initial = first ? 0xc9faff : 0x1644ce;
+      else if (m == Wand)
         f.initial = first ? 0x37ebff : 0xfa23ac;
       else if (m == Storm)
         f.initial = first ? 0xc9edff : 0x6525de;
@@ -94,6 +100,8 @@ Field field(int m, int key) {
     return param(wand, i);
   case Frozen:
     return param(frozen, i);
+  case Blizzard:
+    return param(blizzard, i);
   case Storm:
     return param(storm, i);
   case 5:
@@ -126,6 +134,7 @@ Step defaults(int mode) {
   return s;
 }
 bool valid(const Step& s) {
+  if (s[ModeId] == Director) return false; // No recursive sequences.
   for (int i = 0; i < Count; ++i) {
     Field f = field(s[ModeId], i);
     if (s[i] < f.low || s[i] > f.high)
@@ -167,7 +176,7 @@ void christmas(Show& show) {
 void describe(void (*write)(const char*, void*), void* ctx) {
   char buf[160];
   write("{\"modes\":[", ctx);
-  for (int m = 0; m < Director; m++) {
+  for (int m = 0; m < EffectModes::kCount; m++) {
     snprintf(buf, sizeof(buf), "%s[\"%s\",[", m ? "," : "", EffectModes::descriptors[m].name);
     write(buf, ctx);
     // Legacy modes share the same parameter layout as mode zero.

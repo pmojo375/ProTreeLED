@@ -223,6 +223,7 @@ constexpr RenderFn renderers[] = {
   renderStage, // 47 Interactive Magic Wand
   renderStage, // 48 Frozen Christmas
   nullptr, // 49 Director resolves to an existing renderer in Stage::frame
+  renderStage, // 50 Blizzard
 
 };
 static_assert(sizeof(renderers) / sizeof(renderers[0]) == EffectModes::kCount,

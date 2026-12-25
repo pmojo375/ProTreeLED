@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070e19">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ProTree LED · Pocket Studio</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<div id="studio">
+<header>
+  <svg class="logo" viewBox="0 0 38 42" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3">
+    <path d="M11 17 19 5l8 12M7 26l6-9m12 0 6 9M9 25l-6 9h32l-6-9M19 34v5"/><circle cx="19" cy="21" r="2.7" fill="currentColor" stroke="none"/>
+  </svg>
+  <div class="brand">ProTree<span>LED</span><small>Pocket Studio</small></div>
+  <button id="sound" aria-label="Audio and music" data-icon="music"></button>
+  <button id="files" aria-label="Load a map or show" data-icon="folder"></button>
+</header>
+<main id="stage">
+  <canvas id="tree" aria-label="Interactive 3D tree"></canvas>
+  <div class="count"><i></i><span id="count">500 LEDs</span></div>
+  <button data-icon="rotate" id="rotate" aria-pressed="false" aria-label="Toggle automatic rotation"></button>
+  <div id="status" role="status">Loading renderer…</div>
+</main>
+<section id="panel">
+  <div class="bar">
+    <button id="choose" aria-label="Choose from all 51 effects"><strong id="name">Blizzard</strong><span data-icon="chevron"></span></button>
+    <button id="restart" data-icon="restart" aria-label="Restart effect"></button>
+    <button id="pause" data-icon="pause" aria-label="Pause"></button>
+    <button id="tune" data-icon="tune" aria-label="Adjust effect and view"></button>
+  </div>
+  <p id="hint"></p>
+  <div class="row" id="actions"></div>
+  <nav id="quick" aria-label="Quick effects"></nav>
+</section>
+</div>
+<dialog id="sheet">
+  <div id="sheetHead"><h2 id="sheetTitle"></h2><button id="close" aria-label="Close" data-icon="close"></button></div>
+  <div id="content"></div>
+</dialog>
+<input type="file" hidden id="map">
+<input type="file" hidden id="show" accept=".json,application/json">
+<input type="file" hidden id="song" accept="audio/*,.wav,.mp3,.m4a,.ogg">
+<script>
+'use strict';
+(async()=>{
+const schema=/*SCHEMA*/;
+const demoSteps=/*DEMO*/;
+const wasm='/*WASM*/';
+/*AUDIO*/
+/*CODE*/
+})().catch(error=>{
+  const s=document.getElementById('status');
+  s.hidden=false;
+  s.textContent='Could not start. Open in a modern browser. '+error.message;
+});
+</script>
+<!--LICENSES-->
+</body>
+</html>

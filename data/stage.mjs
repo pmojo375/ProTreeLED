@@ -25,7 +25,7 @@ function defaults(m) {
 function validShow(show) {
   return show && typeof show.loop==='boolean' && typeof show.shuffle==='boolean' &&
     Array.isArray(show.steps) && show.steps.length>0 && show.steps.length<=20 &&
-    show.steps.every(s => Array.isArray(s) && s.length===22 && modes[s[0]] &&
+    show.steps.every(s => Array.isArray(s) && s.length===22 && s[0]!==49 && modes[s[0]] &&
       !(s[0]===46 && s[15]===46) && s.every((v,i) => {
         const f=fields(s[0])[i];
         return Number.isInteger(v) && (f ? v>=f[1] && v<=f[2] : v===0);
@@ -33,7 +33,7 @@ function validShow(show) {
 }
 let steps=structuredCopy(demo), selected=0, socket, active=-1, playing=-1;
 let target=location.hash.length>5 ? Number(location.hash.slice(5)) : 45;
-if (!modes[target]) target=45;
+if (!modes[target] || target===49) target=45;
 if (wand) target=47;
 let profile=defaults(target);
 function structuredCopy(rows) { return rows.map(row=>row.slice()); }
@@ -162,9 +162,9 @@ function render() {
     if(!i) l.className='wide';
   }
   const basic=group(root);
-  control(basic,0,names);
+  control(basic,0,names.map((name,id)=>id===49?null:name));
   if(!live) { control(basic,1); control(basic,4); }
-  const extended=m===41 || (m>=45 && m<=48);
+  const extended=m===50 || m===41 || (m>=45 && m<=48);
   if(!live || extended) {
     control(basic,2); control(basic,3);
     control(basic,5);
@@ -174,7 +174,7 @@ function render() {
     const params=section('Effect settings',extended);
     for(let i=14;i<specs.length;i++) {
       if(m===46 && i===15) {
-        if(live) control(params,i,[...names,'Show Director'].map((n,j)=>j===46?null:n));
+        if(live) control(params,i,names.map((n,j)=>j===46?null:n));
         continue;
       }
       if(m===36 && i===17) control(params,i,['Stage Show','BPM Orbitals','Fireworks','Spectral Fountain','Club Beat Sync','Auto Mood']);

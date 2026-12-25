@@ -8,4 +8,4 @@ void renderCustom(const SpatialPoint* points, const AudioFrame& audio,
                   uint32_t elapsedMs, bool entering);
 extern bool simulateMotion;
 void describeModes();
-bool readSettings(int mode);
+bool readSettings(int mode, const int32_t* input = nullptr, int count = 0);

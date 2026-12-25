@@ -342,7 +342,7 @@ test('Show Off follows mapped height and keeps a fallback for unplaced pixels', 
 
 test('all firmware renderers and the playground light the virtual tree', () => {
   const words = demo().words.subarray(0,rate * 4);
-  assert.equal(schema.length, 51);
+  assert.equal(schema.length, 52);
   for (const [mode,{name}] of schema.entries()) {
     const frames = run(words,{mode});
     let lit = false;
@@ -426,7 +426,7 @@ test('Independent layers obey opacity and leave untouched frames identical', () 
 });
 test('Director accepts the shared program format, loops and rejects invalid steps', () => {
   const {modes,demo}=JSON.parse(execFileSync(exe,['--stage']));
-  assert.equal(modes.length,49);
+  assert.equal(modes.length,51);
   assert.equal(demo.reduce((total,s)=>total+s[1],0),schema[49].duration);
   const steps=[0xff0000,0x0000ff].map(color=>{
     const s=Array(22).fill(0);
@@ -444,4 +444,24 @@ test('Director accepts the shared program format, loops and rejects invalid step
     bad[key]=value;
     assert.throws(()=>preview(49,1,{program:{...program,steps:[bad]}}), e=>e.status===1);
   }
+});
+
+test('Blizzard follows elapsed time and wind, respecting gaps in the mapped tree', () => {
+  const normal=preview(50,5), left=preview(50,5,{changes:{Wind:-76}});
+  for(const fps of [15,60]){
+    const f=preview(50,5,{fps});
+    for (const t of [0,1,2,3,4]) assert.ok(f(t).equals(normal(t)));
+  }
+  assert.ok(!normal(2).equals(left(2)));
+  assert.ok(!normal(0).equals(normal(1)));
+  assert.ok(!preview(50,1,{changes:{'Sky glow':0,'Flake density':0}})(0).some(Boolean));
+  const points=Array.from({length:500},()=>({x:null,y:null,z:null,status:'unmapped',c:0}));
+  points[381]={x:.2,y:.4,z:.1,status:'mapped',c:1};
+  const f=preview(50,1,{map:pack(points)})(0);
+  assert.ok(f.slice(381*3,382*3).some(Boolean));
+  assert.equal(f.filter((v,i)=>Math.floor(i/3)!==381 && v).length,0);
+  const stage=JSON.parse(execFileSync(exe,['--stage']));
+  const s=stage.modes[50][1].map(field=>field[3]);
+  const sequence=preview(49,2,{program:{steps:[s],loop:false,shuffle:false}});
+  assert.ok(sequence(1).equals(normal(1)));
 });
