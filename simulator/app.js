@@ -23,7 +23,7 @@ function readProgram() {
     const show = JSON.parse(localStorage.getItem('tree-preview-v1'));
     if (Array.isArray(show?.steps) && show.steps.length > 0 && show.steps.length <= 20 &&
         show.steps.every(s => Array.isArray(s) && s.length === 22 && s.every(Number.isInteger) &&
-          s[0] >= 0 && s[0] < 49 && s[1] >= 1 && s[1] <= 600)) return show;
+          s[0] >= 0 && s[0] !== 49 && s[0] < modes.length-1 && s[1] >= 1 && s[1] <= 600)) return show;
   } catch { /* A broken or unavailable browser store can use the built-in demo. */ }
   return null;
 }
@@ -168,7 +168,7 @@ function options() {
       continue;
     }
     if (key === 'Destination') {
-      const ids = Array.from({length:50},(_,i)=>i).filter(i=>i!==46);
+      const ids = Array.from({length:modes.length-1},(_,i)=>i).filter(i=>i!==46);
       select(key,key,ids.map(i=>modes[i].name),ids);
       continue;
     }

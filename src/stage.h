@@ -4,7 +4,7 @@
 #include "audioAnalysis.h"
 
 namespace Stage {
-enum Mode { Storm = 41, Globe = 45, Ignition, Wand, Frozen, Director };
+enum Mode { Storm = 41, Globe = 45, Ignition, Wand, Frozen, Director, Blizzard };
 enum Transition { Instant, Crossfade, Bottom, Rotating, Dissolve, Sphere, Spiral };
 enum Overlay { Glitter = 1, Snow = 2, Stars = 4, Embers = 8, Bubbles = 16, Shock = 32 };
 // Stable wire format shared by the device, editor and desktop replay.

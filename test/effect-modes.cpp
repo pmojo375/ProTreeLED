@@ -2,7 +2,7 @@
 #include <cassert>
 #include <cstring>
 int main() {
-  static_assert(EffectModes::kCount == 50, "stable mode IDs");
+  static_assert(EffectModes::kCount == 51, "stable mode IDs");
   static_assert(EffectModes::kLegacySpatialSettingsCount == 35, "preserve flash layout");
   for (int id = 0; id < EffectModes::kCount; ++id) {
     const auto& d = EffectModes::descriptors[id];
@@ -13,8 +13,8 @@ int main() {
     for (int j = 0; j < id; ++j)
       assert(std::strcmp(d.name, EffectModes::descriptors[j].name) != 0);
   }
-  for (int id = -1; id <= 50; ++id) {
-    assert(EffectModes::valid(id) == (id >= 0 && id <= 49));
+  for (int id = -1; id <= 51; ++id) {
+    assert(EffectModes::valid(id) == (id >= 0 && id <= 50));
     assert(EffectModes::spatial(id) == ((id >= 25 && id <= 34) || (id >= 38 && id <= 43)));
     assert(EffectModes::audioLab(id) == (id >= 35 && id <= 37));
     assert(EffectModes::usesAudio(id) == ((id >= 18 && id <= 20) || id == 22 || id == 29 || (id >= 35 && id <= 37) || id == 39));

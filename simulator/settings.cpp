@@ -20,6 +20,8 @@ struct Controls {
   bool describe;
   bool first = true;
   bool valid = true;
+  const int32_t* input = nullptr;
+  int remaining = 0;
 
   int value(const char* key, int low, int high, int initial) {
     if (describe) {
@@ -28,7 +30,14 @@ struct Controls {
       return initial;
     }
     int32_t v;
-    if (fread(&v, sizeof(v), 1, stdin) != 1 || v < low || v > high) {
+    if (input && remaining > 0) {
+      v = *input++;
+      --remaining;
+    } else if (input || fread(&v, sizeof(v), 1, stdin) != 1) {
+      valid = false;
+      return initial;
+    }
+    if (v < low || v > high) {
       valid = false;
       return initial;
     }
@@ -57,7 +66,7 @@ struct Controls {
     look = SpatialRotation::defaultEffectLook(m);
     rotationSpeed = SpatialRotation::defaultModeRotationSpeed(m);
     if (m == Stage::Director) return;
-    if ((m >= Stage::Globe && m <= Stage::Frozen) || m == Stage::Storm) {
+    if ((m >= Stage::Globe && m <= Stage::Frozen) || m == Stage::Storm || m == Stage::Blizzard) {
       Stage::Step s=Stage::defaults(m);
       for(int i=Stage::Primary;i<Stage::Count;i++) {
         if(i==Stage::Brightness || i==Stage::Speed || i==Stage::Reveal || i==Stage::FadeMs) continue;
@@ -154,9 +163,12 @@ struct Controls {
       slider("Overlay level", effectBackgroundLevels[m], 0, 255);
     }
     if (EffectModes::needsRingMap(m)) {
+      const int bottom = bottomRingLEDs, middle = middleRingLEDs, top = topRingLEDs;
       slider("Bottom Ring LEDs", bottomRingLEDs, 20, 150);
       slider("Middle Ring LEDs", middleRingLEDs, 5, 50);
       slider("Top Ring LEDs", topRingLEDs, 5, 50);
+      if (bottom != bottomRingLEDs || middle != middleRingLEDs || top != topRingLEDs)
+        invalidateRingMap();
     }
   }
 };
@@ -177,7 +189,7 @@ void describeModes() {
       for(int i=0;i<show.count;i++) duration+=show.steps[i][Stage::Seconds];
       printf(",\"duration\":%d",duration);
     }
-    if(m==Stage::Ignition || m==Stage::Frozen || m==Stage::Globe) printf(",\"duration\":30");
+    if(m==Stage::Ignition || m==Stage::Frozen || m==Stage::Globe || m==Stage::Blizzard) printf(",\"duration\":30");
     if (m == 44) {
       printf(",\"duration\":%u,\"chapters\":[", ShowOff::duration);
       for (const auto& cue : ShowOff::score)
@@ -189,11 +201,13 @@ void describeModes() {
   puts("]");
 }
 
-bool readSettings(int mode) {
+bool readSettings(int mode, const int32_t* input, int count) {
   selected=mode;
   Controls c{false};
+  c.input = input;
+  c.remaining = count;
   c.configure(mode);
-  return c.valid;
+  return c.valid && c.remaining == 0;
 }
 
 // One mode per process. Start with uncalibrated wraps and the same five

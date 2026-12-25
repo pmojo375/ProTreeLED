@@ -8,7 +8,8 @@ CRGB previous[NUM_LEDS];
 const Step* directing = nullptr;
 namespace {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
-Step live[5]; // storm, globe, ignition, wand, frozen
+constexpr int liveModes[] = {Storm, Globe, Ignition, Wand, Frozen, Blizzard};
+Step live[sizeof(liveModes)/sizeof(liveModes[0])];
 Step mixer{};
 bool initialized = false;
 Show saved{};
@@ -19,14 +20,15 @@ std::atomic<int> retrigger{-1};
 Step current;
 uint32_t sceneMs = 0;
 int liveIndex(int mode) {
-  return mode == Storm ? 0 : mode >= Globe && mode <= Frozen ? mode - Globe + 1 : -1;
+  for (int i=0; i<int(sizeof(live)/sizeof(live[0])); ++i)
+    if (liveModes[i] == mode) return i;
+  return -1;
 }
 void init() {
   if (initialized)
     return;
   mixer = defaults(0);
-  for (int i = 0; i < 5; i++)
-    live[i] = defaults(i ? Globe + i - 1 : Storm);
+  for (int m : liveModes) live[liveIndex(m)] = defaults(m);
   initialized = true;
 }
 struct Player {

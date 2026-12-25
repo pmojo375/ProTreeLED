@@ -338,6 +338,7 @@ void setupSpatialMap() {
           bytes != 43 * entrySize &&
           bytes != 44 * entrySize &&
           bytes != 45 * entrySize &&
+          bytes != 50 * entrySize &&
           bytes != SpatialRotation::kNumModes * entrySize) return;
       spatialPrefs.getBytes(key, target, bytes);
     };

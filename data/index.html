@@ -156,6 +156,7 @@
               <option value="47">Interactive Magic Wand</option>
               <option value="48">Frozen Christmas</option>
               <option value="49">Show Director</option>
+              <option value="50">Blizzard</option>
             </select>
               <button id="applyMode">Apply</button>
             </div>
@@ -171,7 +172,7 @@
             <div class="row"><button id="ignite">Ignite tree</button> <a href="/director#live46">Startup settings</a></div>
             <p><a href="/director">Show Director</a> · <a href="/director#live45" id="liveSettings">Effects &amp; overlays</a></p>
             <p><a href="/slosh#snow">Snow Globe motion</a> · <a href="/wand">Magic Wand pad</a></p>
-            <p class="hint" data-modes="41,45,46,47,48" hidden>Use Effects &amp; overlays to adjust this animation and its transitions.</p>
+            <p class="hint" data-modes="41,45,46,47,48,50" hidden>Use Effects &amp; overlays to adjust this animation and its transitions.</p>
             <p class="hint" data-modes="49" hidden>Open Show Director to edit, save or control the sequence. Playback runs on the tree.</p>
           </section>
           <section class="primary" data-modes="44" hidden>
@@ -744,7 +745,7 @@
     let activeMode = null;
     let mapStatus = null;
     let mapRequest = 0;
-    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24,35,36,37,44,45,46,47,48,49]);
+    const mappedModes = new Set([3,4,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24,35,36,37,44,45,46,47,48,49,50]);
     const requiredModes = new Set([25,26,27,28,29,30,31,32,33,34,38,39,40,41,42,43]);
     const ringFallback = new Set([10,11,12,13,14,15,21,22]);
     const sideFallback = new Set([23,24]);
@@ -862,7 +863,7 @@
     }
 
     function showMode(value) {
-      byId('liveSettings').href = '/director#live' + (Number(value) < 49 ? value : 45);
+      byId('liveSettings').href = '/director#live' + (Number(value) !== 49 ? value : 45);
       const show = Number(value) === 44;
       document.querySelector('label[for="effectIntensity"]').textContent = show ? 'Flash level' : 'Intensity';
       byId('intensityHint').textContent = show

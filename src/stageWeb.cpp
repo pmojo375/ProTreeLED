@@ -108,7 +108,7 @@ void stageControl(JsonDocument& doc, AsyncWebSocketClient* client) {
     out["shuffle"] = bool(draft.shuffle);
   } else if (!strcmp(op, "profile")) {
     const int m = doc["mode"] | -1;
-    if (m < 0 || m >= Director)
+    if (!EffectModes::valid(m) || m == Director)
       return fail();
     putStep(out["step"].to<JsonArray>(), configuration(m));
     out["boot"] = boot;

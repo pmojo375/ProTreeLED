@@ -29,6 +29,7 @@ Reload the home page. Start at a modest master brightness. The storm, ignition, 
 | 47 | Interactive Magic Wand | Visit `/wand`, press **Activate wand**, then tap, drag, hold, flick upward or bring two fingers together. The pad follows the visible side of the tree. Use **View angle** to face another side after setting the global mapping rotation. There are five touch slots. Idle animation resumes after four seconds if Auto demo is on. |
 | 48 | Frozen Christmas | Try two origins first. More origins start independent fronts. Spread speed and branching control the growth. Frozen hold starts after the final LED freezes. Shatter intensity controls the flash and falling fragments. |
 | 49 | Show Director | Visit `/director` and press **Christmas demo** then **Play on tree** for the 2 minute 31 second show. It includes Double Helix and Orbital Energy, which need a map on the device. |
+| 50 | Blizzard | Color 1 sets the flakes and Color 2 sets the sky. Negative wind reverses the sweep. Turn up gusts and snow trails for streaks or reduce density and fall speed for a soft flurry. |
 
 The new scenes use measured and estimated LEDs from the current rotated XYZ map. With no map they use a virtual taper. Gaps in a partial scan stay dark in these scenes. The phone touchpad has a schematic outline. The renderer uses the scanned radius at each height and 3D distance to the actual LEDs. Phone motion permission can be unavailable on plain HTTP. All touch and button controls work without motion permission.
 

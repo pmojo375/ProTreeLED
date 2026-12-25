@@ -149,7 +149,18 @@ const specific = {
   46: {'Color 1':'First lit color after ignition.', 'Color 2':'Second lit color after ignition.'},
   47: {'Color 1':'First wand color.', 'Color 2':'Second wand color.'},
   48: {'Color 1':'First warm light color before freezing.', 'Color 2':'Second warm light color before freezing.'},
-  50: {Speed:'In the example, higher values spin the two strands faster. Your custom code reads this as ringSpeed.', Width:'The example widens both strands. Your custom code reads this as getEffectLook(customMode).width.'},
+  50: {
+    'Color 1':'Color of the largest foreground snowflakes.', 'Color 2':'Midnight sky and drifting haze.',
+    'Flake density':'Number of individual flurries. Set to zero to see only the sky.',
+    Wind:'Wind around the tree. Negative values reverse the direction and zero leaves only flutter.',
+    Gusts:'Adds passing squalls and quieter spells to the prevailing wind.',
+    'Fall speed':'Vertical speed of falling snow. Lower settings let the wind carry flakes farther.',
+    'Flake size':'Spread of each flake across nearby lights. Raise this for sparse maps.',
+    'Sky glow':'Brightness of the blue sky, mist and low snowdrifts.',
+    'Ice glints':'Intensity of brief white reflections on the spinning crystals.',
+    'Snow trails':'Length and brightness of the wake behind larger flakes.'
+  },
+  51: {Speed:'In the example, higher values spin the two strands faster. Your custom code reads this as ringSpeed.', Width:'The example widens both strands. Your custom code reads this as getEffectLook(customMode).width.'},
 };
 
 export function settingHelp(mode, key) {
