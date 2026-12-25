@@ -163,9 +163,12 @@ struct Controls {
       slider("Overlay level", effectBackgroundLevels[m], 0, 255);
     }
     if (EffectModes::needsRingMap(m)) {
+      const int bottom = bottomRingLEDs, middle = middleRingLEDs, top = topRingLEDs;
       slider("Bottom Ring LEDs", bottomRingLEDs, 20, 150);
       slider("Middle Ring LEDs", middleRingLEDs, 5, 50);
       slider("Top Ring LEDs", topRingLEDs, 5, 50);
+      if (bottom != bottomRingLEDs || middle != middleRingLEDs || top != topRingLEDs)
+        invalidateRingMap();
     }
   }
 };

@@ -6,6 +6,29 @@ const schema=JSON.parse(execFileSync('build/replay',['--controls'])).slice(0,-1)
 const wasm=readFileSync('build/phone/tree.wasm').toString('base64');
 const engine=readFileSync('mobile/engine.js','utf8');
 const load=new (Object.getPrototypeOf(async()=>{}).constructor)('wasm', engine+'; return tree;');
+// A slider edit reuses the running instance, including its cached ring map.
+// With the default taper and wrap sizes, rings 0, 5 and 11 start the zones.
+for (const [key,ring,size] of [['Bottom Ring LEDs',0,150],['Middle Ring LEDs',5,34],['Top Ring LEDs',11,25]]) {
+  const tree=await load(wasm);
+  tree.mapTree(0);
+  const {fields}=schema[16]; // Single Ring Test
+  const settings=Object.fromEntries(fields.map(([name,,,v])=>[name,v]));
+  settings['Test Ring Number']=ring;
+  const original=settings[key];
+  for (const [i,expected] of [original,size,original].entries()) {
+    settings[key]=expected;
+    const controls=new Int32Array(tree.memory.buffer,tree.controls(),fields.length);
+    controls.set(fields.map(([name])=>settings[name]));
+    assert.equal(tree.configure(16,fields.length,0,0,0,+(i===0)),1);
+    const ptr=tree.tick(32,0,0);
+    const rgb=new Uint8Array(tree.memory.buffer,ptr,1500);
+    let lit=0;
+    for (let j=0;j<rgb.length;j+=3) if (rgb[j]||rgb[j+1]||rgb[j+2]) lit++;
+    assert.equal(lit,expected,key+' after configuration '+i);
+  }
+}
+console.log('Live ring size changes update all three zones');
+
 // Deterministic input blocks for the analysis path. No playback.
 let bits=73;
 const words=Int32Array.from({length:120*1024},(_,i)=>{
